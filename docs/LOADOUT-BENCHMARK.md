@@ -1,7 +1,12 @@
-# Loadout benchmark — Stage 3.5 baseline
+# Loadout benchmark — Stage 3.5 baseline (HISTORICAL)
 
-A reproducible snapshot of what the current engine says about melee loadouts, so a later fidelity fix can be
-compared against it. This is reporting, not mechanics: every number comes from the production optimizer chain
+> **Historical.** The loadout benchmark was dropped by decision and is **not ported to the Rust CLI**. Everything
+> below — and every file in `docs/benchmark/` and `docs/charts/` — is the record of one run of the JavaScript engine.
+> It goes, with its harness (`npm run benchmark`, `tools/benchmark-loadouts.mjs`), when the JavaScript is removed. No
+> Rust command reads or regenerates these numbers; ask `dfo-forge loadout` for the current answer.
+
+A reproducible snapshot of what the engine said about melee loadouts at that revision, so a later fidelity fix could
+be compared against it. This is reporting, not mechanics: every number came from the production optimizer chain
 (`src/realBuild.js`) and the production seeded fight (`src/simulateFight.js`). No formula, constant or item was
 invented for it.
 
@@ -33,13 +38,16 @@ invented for it.
 7. **The top of the table is stable; the middle is not.** Over four disjoint 50-seed blocks the top two keep their
    ranks; ranks 3–8 shuffle, and block-to-block DPS moves by roughly 2–3%.
 
-## Reproduce
+## Reproduce (only while the JavaScript exists)
 
 ```bash
 npm run benchmark                                  # ~4 min; rewrites every artifact below
 node tools/benchmark-loadouts.mjs --check          # + determinism, immutability and artifact-agreement checks
 node tools/benchmark-loadouts.mjs --charts-only    # redraw charts/tables from the committed results.json
 ```
+
+These commands belong to the JavaScript tree. They cannot run once `tools/` is deleted, and the Rust CLI has no
+benchmark command.
 
 `--check` re-runs one cell twice and asserts identical metrics and an unchanged character, then reads the written
 files back: the JSON digest must match its payload, the leaderboard chart must contain the leaderboard's rounded
@@ -212,8 +220,9 @@ These are the engine's declared limits, not benchmark shortcuts:
 | `docs/benchmark/durability.csv` | The durability table and the condition sweep. |
 | `docs/benchmark/materials.csv`, `docs/benchmark/stages.csv` | The two sensitivity tables. |
 | `docs/benchmark/RESULTS.md` | Generated tables (the authoritative numbers; do not edit by hand). |
-| `tools/benchmark-loadouts.mjs` | The harness. |
-| `test/benchmark.test.js` | Harness contracts: one construction, validated options, condition semantics, determinism, no mutation. |
+| `docs/benchmark/HISTORICAL.md` | The note that this directory is history, not a live claim. |
+| `tools/benchmark-loadouts.mjs` | The harness (goes with the JavaScript). |
+| `test/benchmark.test.js` | Harness contracts: one construction, validated options, condition semantics, determinism, no mutation (goes with the JavaScript suite). |
 
 ## Verification record
 
