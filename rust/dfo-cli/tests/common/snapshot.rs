@@ -2,9 +2,9 @@
 //!
 //! With `DFO_ORACLE` unset EVERY JS call is answered from `<DFO_SNAPSHOT_DIR>/<test binary>.snap` and nothing spawns;
 //! `snapshot` forces that. `record` runs the real JS and writes one part file per test under `DFO_SNAPSHOT_STAGE`; the
-//! committed files are written only by `node tools/snapshots.mjs record`, from a run in which every test passed (so each
-//! stored answer agreed with the Rust binary, or with the test's own expectation of a deliberate difference). No test
-//! run ever writes `tests/snapshots/`.
+//! committed files are written only by `cargo xtask bless` (or `snapshots record`) from a run in which every test passed
+//! (so each stored answer agreed with the Rust binary, or with the test's own expectation of a deliberate difference).
+//! No test run ever writes `tests/snapshots/`.
 //!
 //! A call's identity is (test name, call number in that test); its argv, cwd, extra env, stdin and the fixture's file
 //! contents are stored beside the answer and must match on replay, so a stale answer cannot be used for new inputs.
@@ -458,7 +458,7 @@ fn parse(mut at: &[u8]) -> Option<Entries> {
 /// The stored JS answer: output, exit status and written files. Spawns nothing.
 pub fn replay(call: &Call) -> Output {
     let (test, index) = next_call();
-    let regenerate = "see `node tools/snapshots.mjs record` in rust/README.md";
+    let regenerate = "see `cargo xtask bless` in rust/README.md";
     let entries = match entries() {
         Ok(entries) => entries,
         Err(why) => panic!("snapshot replay: {why}; {regenerate}"),

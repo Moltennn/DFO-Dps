@@ -2,7 +2,7 @@
 //!
 //! Local invariant, not an oracle check: the "oracle" here is a fixed shell line, so no Node and no committed snapshot
 //! is needed. `the_inner_differential` is the call under test; the outer test runs this binary again to record it into
-//! a temp directory and then to replay damaged copies.
+//! a temp directory and then to replay damaged copies. The committed files are re-recorded with `cargo xtask bless`.
 
 mod common;
 
@@ -59,7 +59,7 @@ fn inner(mode: &str, snapshots: &Path, answer: &str) -> Output {
         .expect("the inner test runs")
 }
 
-/// The manifest line `tools/snapshots.mjs` writes, for `bytes`.
+/// The manifest line `cargo xtask bless` writes, for `bytes`.
 fn seal(dir: &Path, bytes: &[u8]) {
     fs::write(dir.join("snapshot_replay.snap"), bytes).expect("snapshot");
     let sum = sha256_hex(bytes);

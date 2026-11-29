@@ -29,8 +29,10 @@ branch <name> <kind> <field> <values, comma-joined>
 
 `module` pins the exact bytes and the case count. `kind` records how many cases of each family the sample keeps. `branch`
 records, per kind and named option field, the values the sample keeps of the fields the tests branch on (the game build,
-`core`, `dual`, `durability`, `rri`, `pair`, `relay`, `warded`, `carry`, and the combinations set together). The freeze
-tool's `--audit` fails if the full set has a witnessed value of one of those fields that the sample lacks.
+`core`, `dual`, `durability`, `rri`, `pair`, `relay`, `warded`, `carry`, and the combinations set together).
+
+`kind ... total` and every `branch` line describe the full generated set as it stood when the sample was frozen: they are
+a historical record, not a live claim (`cargo xtask frozen --update` never rewrites them).
 
 ## How the sample is chosen
 
@@ -48,8 +50,9 @@ tool's `--audit` fails if the full set has a witnessed value of one of those fie
    record, and a hand-written record is kept whole. `merge_raw` names the last build, so the last `build` row is kept.
 4. `real_build` addresses its `shortlist` cases by index, so that file is kept whole.
 
-Sample totals: 31 modules, gzipped to about 29 MiB (a little under the 30 MiB cap the owner fixed); the freeze tool fails
-outside the 20-30 MiB band. Regenerating it from unchanged inputs is byte-identical (`node tools/gate.mjs freeze`).
+Sample totals: 31 modules, gzipped to about 29 MiB (a little under the 30 MiB cap the owner fixed). While the JavaScript
+generators existed, the freeze tool failed outside the 20-30 MiB band and regenerating from unchanged inputs was
+byte-identical (`node tools/gate.mjs freeze`); both checks went with the generators, so the band is history now.
 
 ## What the sample does not claim
 
@@ -59,17 +62,23 @@ outside the 20-30 MiB band. Regenerating it from unchanged inputs is byte-identi
 
 ## Regenerate
 
+The generators (`tools/rust-vectors.mjs`, `tools/vector-freeze.mjs`) read the JavaScript source. They still run while
+`src/save.js` exists (`node tools/gate.mjs freeze` regenerates into a scratch dir and proves the sample byte-identical,
+and `node tools/vector-freeze.mjs --audit` checks hand cases, branch values and the size band); they go with the
+JavaScript. What survives that deletion is verification and the manifest recompute:
+
 ```sh
-node tools/rust-vectors.mjs              # writes rust/tests/vectors/ (needs Node, ~4 min, synthetic spellbook)
-node tools/vector-freeze.mjs             # rewrites this directory and MANIFEST, then audits it
-node tools/vector-freeze.mjs --verify    # check the committed sample against its own MANIFEST
-node tools/vector-freeze.mjs --check     # prove the sample is what the generators' output would produce now
-node tools/vector-freeze.mjs --audit     # audit the committed sample: hand cases, branch values, size band
-node tools/vector-freeze.mjs --archive   # write the full set (with the .hand files and .spellbook) to the archive
-node tools/gate.mjs freeze               # verify, regenerate, and prove the sample is byte-identical
-node tools/gate.mjs freeze --write       # rewrite the committed sample from the generated vectors and audit it
+cargo xtask frozen                 # check the committed sample against its own MANIFEST
+cargo xtask frozen --update --reason ID   # recompute the `module` rows; --allow-fewer if cases drop
+cargo xtask frozen --oracle        # the same pair for oracle/ (verify); --update rewrites
+cargo test -p dfo-core --test frozen_sample    # the loader's own floors and digests
 ```
 
-The generators stamp the book they were made with (`.spellbook` beside the vectors); the freeze tool refuses a set made
-with `DFO_REAL_SPELLS=1`, because the sample ships the synthetic book only. Expected outputs are copied from the
-generators' output byte for byte; nothing is recomputed, so a sampled case is still the JS's own answer.
+`kind ... total` and every `branch` line are **history**: they describe the full generated set as it stood when the
+sample was frozen, and nothing can recompute them once the generators are gone. A sample change replaces a
+`<module>.txt.gz`, runs `cargo xtask frozen --update --reason ID` (which rewrites `module` rows only, refuses a case
+count drop without `--allow-fewer`, and records the reason), reviews the diff, and runs the frozen tests.
+
+The generators stamped the book they were made with (`.spellbook` beside the vectors); the sample ships the synthetic
+book only. Expected outputs are copied from the generators' output byte for byte; nothing is recomputed, so a sampled
+case is still the JS's own answer.

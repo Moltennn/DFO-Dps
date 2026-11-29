@@ -1,0 +1,650 @@
+//! The Rust replacement for the surviving JavaScript tooling: the gate, the committed snapshot recorder, the generated
+//! table lock, the frozen-manifest tools, the dist pin records and the mutation tool.
+//!
+//! Everything here needs `cargo`, the Rust test binaries and the committed files. Nothing spawns `node`, and no
+//! external cargo subcommand is used.
+#![deny(unsafe_code)]
+
+pub mod cap;
+pub mod dist;
+pub mod gate;
+pub mod manifests;
+pub mod mutate;
+pub mod snapshots;
+
+use std::path::{Component, Path, PathBuf};
+
+/// `<repo>/rust`: the workspace this tool is a member of (`rust/xtask`).
+pub fn rust_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .canonicalize()
+        .expect("the workspace directory exists")
+}
+
+/// The repository root: `<repo>/rust/..`.
+pub fn repo_root() -> PathBuf {
+    rust_dir()
+        .join("..")
+        .canonicalize()
+        .expect("the repository root exists")
+}
+
+/// A fresh scratch directory under the system temp dir, removed by the caller.
+pub fn scratch(label: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("dfo-xtask-{label}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    dir
+}
+
+/// The gzip -9 bytes of `raw` (the committed form of a snapshot, sample module or oracle answer).
+pub fn gzip(raw: &[u8]) -> Vec<u8> {
+    use flate2::write::GzEncoder;
+    use std::io::Write;
+    let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(raw).expect("gzip writes to memory");
+    encoder.finish().expect("gzip finishes")
+}
+
+/// The decoded bytes of a committed file: gunzipped when it carries the gzip magic, else as they are.
+pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, std::io::Error> {
+    use std::io::Read;
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut raw = Vec::new();
+        flate2::read::GzDecoder::new(bytes).read_to_end(&mut raw)?;
+        Ok(raw)
+    } else {
+        Ok(bytes.to_vec())
+    }
+}
+
+/// SHA-256 (FIPS 180-4). One routine for every manifest this tool reads or writes, so a digest cannot disagree with
+/// itself between commands. `dfo-core`'s tests carry their own copy for the plain-`cargo test` lock check.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    const H0: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&(data.len() as u64).wrapping_mul(8).to_be_bytes());
+    let mut state = H0;
+    for chunk in message.chunks(64) {
+        let mut words = [0u32; 64];
+        for (i, word) in words.iter_mut().take(16).enumerate() {
+            let at = 4 * i;
+            *word = u32::from_be_bytes([chunk[at], chunk[at + 1], chunk[at + 2], chunk[at + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = words[i - 15].rotate_right(7)
+                ^ words[i - 15].rotate_right(18)
+                ^ (words[i - 15] >> 3);
+            let s1 = words[i - 2].rotate_right(17)
+                ^ words[i - 2].rotate_right(19)
+                ^ (words[i - 2] >> 10);
+            words[i] = words[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(words[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(words[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *s = s.wrapping_add(v);
+        }
+    }
+    let mut out = [0u8; 32];
+    for (i, word) in state.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// [`sha256`] as lowercase hex.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// [`sha256`] as lowercase hex.
+pub fn sha256_hex(data: &[u8]) -> String {
+    hex(&sha256(data))
+}
+
+/// The command line after the subcommand: `--name value` options and bare flags.
+///
+/// [`Args::validate`] is how every command refuses a flag it does not implement: an unknown option fails loudly instead
+/// of being silently dropped (a `--live` that changed nothing is the bug this prevents).
+pub struct Args {
+    argv: Vec<String>,
+}
+
+impl Args {
+    pub fn new(argv: &[String]) -> Args {
+        Args {
+            argv: argv.to_vec(),
+        }
+    }
+
+    /// The raw words, for a command that must look at them itself.
+    pub fn words(&self) -> &[String] {
+        &self.argv
+    }
+
+    /// Check the command line against what this command implements. `flags` are the value-less options, `opts` the
+    /// value-taking ones, and `positionals` how many bare words are allowed.
+    pub fn validate(
+        &self,
+        command: &str,
+        flags: &[&str],
+        opts: &[&str],
+        positionals: usize,
+    ) -> Result<(), String> {
+        let mut bare = 0;
+        let mut i = 0;
+        while i < self.argv.len() {
+            let word = &self.argv[i];
+            let Some(name) = word.strip_prefix("--") else {
+                bare += 1;
+                i += 1;
+                continue;
+            };
+            if flags.contains(&name) {
+                i += 1;
+                continue;
+            }
+            if opts.contains(&name) {
+                match self.argv.get(i + 1) {
+                    Some(value) if !value.starts_with("--") => i += 2,
+                    _ => return Err(format!("--{name} needs a value")),
+                }
+                continue;
+            }
+            return Err(format!(
+                "unknown option --{name} for `{command}`; known flags: {}; known options: {}",
+                flags
+                    .iter()
+                    .map(|f| format!("--{f}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                opts.iter()
+                    .map(|o| format!("--{o} <value>"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if bare > positionals {
+            return Err(format!(
+                "`{command}` takes {positionals} positional argument(s), got {bare}"
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn flag(&self, name: &str) -> bool {
+        self.argv.iter().any(|a| a == &format!("--{name}"))
+    }
+
+    /// The word after `--name`, unless it is missing or another flag.
+    pub fn opt(&self, name: &str) -> Option<String> {
+        let at = self.argv.iter().position(|a| a == &format!("--{name}"))?;
+        let value = self.argv.get(at + 1)?;
+        if value.starts_with("--") {
+            None
+        } else {
+            Some(value.clone())
+        }
+    }
+
+    /// A comma-separated list option, empty words dropped.
+    pub fn list(&self, name: &str) -> Vec<String> {
+        self.opt(name)
+            .map(|text| {
+                text.split(',')
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The first positional word, skipping option values. A word right after an `--option` is that option's value and is
+    /// never the positional, which is how `rust-mutate.mjs` found `<file>` in `<file> --tests a,b`.
+    pub fn positional(&self) -> Option<String> {
+        let mut i = 0;
+        while i < self.argv.len() {
+            let a = &self.argv[i];
+            if a.starts_with("--") {
+                i += 1;
+                // Every long option here takes a value; a value is consumed either way, so a flag whose value is
+                // omitted simply leaves the next word for the option, not for the positional.
+                if self.argv.get(i).is_some_and(|v| !v.starts_with("--")) {
+                    i += 1;
+                }
+                continue;
+            }
+            return Some(a.clone());
+        }
+        None
+    }
+}
+
+/// Whether `src/save.js` still exists: the JavaScript tier. Its absence is the frozen-answer tier.
+pub fn js_present() -> bool {
+    repo_root().join("src").join("save.js").exists()
+}
+
+/// A path under `base` from a user-supplied relative name: no absolute path, no `..`, no `.`, no root or prefix. The
+/// returned path is inside `base` by construction, so a name can never reach outside it.
+pub fn inside(base: &Path, name: &str) -> Result<PathBuf, String> {
+    let candidate = Path::new(name);
+    if candidate.is_absolute() {
+        return Err(format!(
+            "{name:?} is absolute; give a path relative to {}",
+            base.display()
+        ));
+    }
+    let mut out = base.to_path_buf();
+    for component in candidate.components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {
+                return Err(format!("{name:?} contains `.`; give a plain relative path"))
+            }
+            Component::ParentDir => {
+                return Err(format!(
+                    "{name:?} climbs out of {}; give a path inside it",
+                    base.display()
+                ))
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("{name:?} is not a relative path"))
+            }
+        }
+    }
+    if out == base {
+        return Err(format!("{name:?} names nothing"));
+    }
+    Ok(out)
+}
+
+/// One finished child: its status, signal and combined output, and how long it ran.
+#[derive(Debug)]
+pub struct Finished {
+    pub status: Option<i32>,
+    pub signal: Option<i32>,
+    pub out: String,
+    pub secs: f64,
+    pub timed_out: bool,
+}
+
+impl Finished {
+    pub fn ok(&self) -> bool {
+        self.status == Some(0) && !self.timed_out
+    }
+}
+
+/// The live children, so a signal can kill every process group: `signal.rs` reads this table from the handler.
+pub mod live {
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    /// More concurrent groups than any command here starts; a slot is claimed at spawn and released at exit.
+    pub const MAX: usize = 128;
+    static PIDS: [AtomicI32; MAX] = [const { AtomicI32::new(0) }; MAX];
+
+    /// Claim a slot for process group `pgid`.
+    pub fn add(pgid: u32) -> Option<usize> {
+        for (slot, cell) in PIDS.iter().enumerate() {
+            if cell
+                .compare_exchange(0, pgid as i32, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                return Some(slot);
+            }
+        }
+        None
+    }
+
+    /// Release a slot claimed by [`add`].
+    pub fn remove(slot: usize) {
+        PIDS[slot].store(0, Ordering::SeqCst);
+    }
+
+    /// The process groups alive right now.
+    pub fn groups() -> Vec<i32> {
+        PIDS.iter()
+            .map(|cell| cell.load(Ordering::SeqCst))
+            .filter(|pid| *pid != 0)
+            .collect()
+    }
+}
+
+/// SIGINT/SIGTERM: kill every live child process group, then exit 130. A handler is the only way to reap children the
+/// moment the user interrupts, so the comment on [`run_in`] ("the caller's signal handler reaps its children too") is
+/// true rather than aspirational.
+#[allow(unsafe_code)]
+mod signal {
+    use std::sync::Once;
+
+    extern "C" fn handle(sig: i32) {
+        // `kill(2)` is async-signal-safe; nothing here allocates or locks.
+        for pgid in super::live::groups() {
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+        unsafe { libc::_exit(128 + sig) }
+    }
+
+    /// Install the handler once per process.
+    pub fn install() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| unsafe {
+            libc::signal(libc::SIGINT, handle as *const () as libc::sighandler_t);
+            libc::signal(libc::SIGTERM, handle as *const () as libc::sighandler_t);
+        });
+    }
+}
+
+/// Run `cmd args` with `env` added to this process's environment, in `cwd`, killing the whole process group after
+/// `timeout`. Every child is its own process group, and a SIGINT/SIGTERM handler kills them all, so neither a timeout nor
+/// an interrupt can leave a runaway mutant behind.
+///
+/// stdout and stderr are drained by their own threads as the child writes, so a child that prints more than a pipe
+/// buffer cannot block (and a build log is never mistaken for a hang).
+pub fn run_in(
+    cmd: &str,
+    args: &[String],
+    cwd: &std::path::Path,
+    env: &[(&str, &std::ffi::OsStr)],
+    timeout: Option<std::time::Duration>,
+) -> Finished {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    signal::install();
+    let started = std::time::Instant::now();
+    let mut command = Command::new(cmd);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            return Finished {
+                status: None,
+                signal: None,
+                out: format!("{cmd}: {e}"),
+                secs: started.elapsed().as_secs_f64(),
+                timed_out: false,
+            }
+        }
+    };
+    let pgid = child.id();
+    let slot = live::add(pgid);
+    let mut readers = Vec::new();
+    let mut take = |name: &'static str, pipe: Option<Box<dyn Read + Send>>| {
+        if let Some(mut pipe) = pipe {
+            readers.push(std::thread::spawn(move || {
+                let mut out = Vec::new();
+                let _ = pipe.read_to_end(&mut out);
+                (name, out)
+            }));
+        }
+    };
+    take(
+        "stdout",
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    take(
+        "stderr",
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let mut timed_out = false;
+    let deadline = timeout.map(|t| started + t);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                    timed_out = true;
+                    let _ = Command::new("kill")
+                        .args(["-s", "KILL", "--", &format!("-{pgid}")])
+                        .status();
+                    break child.wait().ok();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(_) => break None,
+        }
+    };
+    // The readers finish at EOF, which the child's exit (or the kill) guarantees.
+    let mut parts = std::collections::BTreeMap::new();
+    for reader in readers {
+        if let Ok((name, bytes)) = reader.join() {
+            parts.insert(name, bytes);
+        }
+    }
+    if let Some(slot) = slot {
+        live::remove(slot);
+    }
+    use std::os::unix::process::ExitStatusExt;
+    let stdout = parts.remove("stdout").unwrap_or_default();
+    let stderr = parts.remove("stderr").unwrap_or_default();
+    Finished {
+        status: status.and_then(|s| s.code()),
+        signal: status.and_then(|s| s.signal()),
+        out: format!(
+            "{}{}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        ),
+        secs: started.elapsed().as_secs_f64(),
+        timed_out,
+    }
+}
+
+/// [`run_in`] in [`repo_root`] with this process's environment.
+pub fn run(cmd: &str, args: &[String], timeout: Option<std::time::Duration>) -> Finished {
+    run_in(cmd, args, &repo_root(), &[], timeout)
+}
+
+/// The first `n` non-blank lines of `text`, with ANSI colour removed.
+pub fn head_lines(text: &str, n: usize) -> String {
+    let stripped = strip_ansi(text);
+    stripped
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(n)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Drop ANSI SGR sequences, so a failure excerpt is readable and comparable.
+pub fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The physical memory in bytes, from `/proc/meminfo`.
+pub fn total_memory() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|l| l.strip_prefix("MemTotal:"))
+                .and_then(|rest| rest.split_whitespace().next())
+                .and_then(|kb| kb.parse::<u64>().ok())
+                .map(|kb| kb * 1024)
+        })
+        .unwrap_or(0)
+}
+
+/// A process's live children as `(cmdline, pid)`, for a test or a message. Read from `/proc`; no dependency.
+pub fn processes_matching(needle: &str) -> Vec<u32> {
+    let self_pid = std::process::id();
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        if pid == self_pid {
+            continue;
+        }
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&cmdline).replace('\0', " ");
+        if text.contains(needle) {
+            out.push(pid);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Item 1/5: a name that would escape the base is refused, and a plain nested relative name resolves inside it.
+    #[test]
+    fn a_user_path_cannot_leave_its_base() {
+        let base = Path::new("/repo/rust/dfo-core/src");
+        assert_eq!(inside(base, "round.rs").unwrap(), base.join("round.rs"));
+        assert_eq!(
+            inside(base, "generated/allowance.rs").unwrap(),
+            base.join("generated").join("allowance.rs")
+        );
+        // The BLOCKER case: an absolute path REPLACES the base in `Path::join`, so it must be refused by the absolute
+        // check itself, before any component walk.
+        let err = inside(base, "/etc/passwd").unwrap_err();
+        assert!(err.contains("absolute"), "{err}");
+        for bad in [
+            "../dfo-cli/src/main.rs",
+            "../../Cargo.toml",
+            "./round.rs",
+            "generated/../../round.rs",
+            "",
+            ".",
+        ] {
+            assert!(inside(base, bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    /// Item 2: a child that writes far more than one pipe buffer must not block, and its whole output is kept.
+    #[test]
+    fn a_child_that_floods_a_pipe_does_not_hang() {
+        let flood = "i=0; while [ $i -lt 20000 ]; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; i=$((i+1)); done";
+        let finished = run(
+            "sh",
+            &["-c".to_owned(), flood.to_owned()],
+            Some(std::time::Duration::from_secs(60)),
+        );
+        assert!(finished.ok(), "{:?}", finished);
+        // 20,000 lines of 40 characters is ~800 KiB: four times the usual 64 KiB pipe buffer.
+        assert!(
+            finished.out.len() > 700_000,
+            "only {} bytes came back",
+            finished.out.len()
+        );
+    }
+
+    /// Item 2: a timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH
+    /// carries no coreutils, so the test must not need `sleep`.
+    #[test]
+    fn a_timeout_kills_the_group() {
+        let started = std::time::Instant::now();
+        let finished = run(
+            "sh",
+            &["-c".to_owned(), "while :; do :; done".to_owned()],
+            Some(std::time::Duration::from_millis(300)),
+        );
+        assert!(finished.timed_out, "{finished:?}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// Item 6: an unknown flag, a missing value and an extra positional are all refused, by name.
+    #[test]
+    fn strict_flags_refuse_unknown_names_and_missing_values() {
+        let ok = Args::new(&["--quick".to_owned(), "--lines".to_owned(), "5".to_owned()]);
+        assert!(ok.validate("gate", &["quick"], &["lines"], 0).is_ok());
+        let unknown = Args::new(&["--live".to_owned()]);
+        let err = unknown
+            .validate("gate", &["quick"], &["lines"], 0)
+            .unwrap_err();
+        assert!(err.contains("unknown option --live"), "{err}");
+        let missing = Args::new(&["--lines".to_owned()]);
+        assert!(missing
+            .validate("gate", &[], &["lines"], 0)
+            .unwrap_err()
+            .contains("needs a value"));
+        let extra = Args::new(&["a.rs".to_owned(), "b.rs".to_owned()]);
+        assert!(extra.validate("mutate", &[], &[], 1).is_err());
+    }
+}

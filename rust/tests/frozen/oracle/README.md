@@ -16,11 +16,16 @@ or count mismatch and a short answer are hard failures, never skips.
 ## Re-record and compare while the JS exists
 
 ```sh
-node tools/oracle-freeze.mjs            # write this directory from the live scripts
-node tools/oracle-freeze.mjs --check    # compare: fails if a recorded answer would differ
-node tools/gate.mjs oracle              # the same check as a gate step (the rust gate runs it too)
-node tools/gate.mjs oracle --write      # the gate's spelling of a re-record
+node tools/gate.mjs oracle               # compare with the live scripts (tools/oracle-freeze.mjs --check)
+node tools/gate.mjs oracle --write       # re-record from the live scripts (while src/ exists)
+node tools/gate.mjs rust --live           # run the tests against the live JS instead of the frozen answers
+cargo xtask frozen --oracle              # verify this directory against MANIFEST (no Node)
+cargo xtask frozen --oracle --update --reason ID   # recompute the rows from the committed answers
 ```
+
+Recording from the live scripts needs the JavaScript. Once it is deleted the answers are the committed record, and
+`cargo xtask frozen --oracle --update --reason ID` only re-derives each row's digests and counts from the `.txt.gz`
+already here (a shorter answer needs `--allow-fewer`).
 
 ## Run the tests against the live JS instead
 

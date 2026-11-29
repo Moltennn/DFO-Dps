@@ -2,8 +2,8 @@
 //
 // `tests/planner_oracle.mjs`, `tests/probe_oracle.mjs` and `tests/sidebar_oracle.mjs` were run while the JavaScript
 // (`src/`, `vendor/`, the scripts) still existed; their stdout is stored gzip -9 in `rust/tests/frozen/oracle/` and
-// pinned by that directory's MANIFEST (gzip sha256, raw sha256, size and line count). `tools/oracle-freeze.mjs`
-// records the answers and `--check` re-runs the live JS against them.
+// pinned by that directory's MANIFEST (gzip sha256, raw sha256, size and line count). The answers are the record now:
+// `cargo xtask frozen --oracle` verifies them and `--update` re-derives the rows from the committed `.txt.gz`.
 //
 // `DFO_CORE_ORACLE=live` makes a test spawn the script again (the differential while the JS exists); the default reads
 // the frozen answer, so the suite needs no Node. A missing file, a corrupt gzip, a digest or count mismatch, or a short
@@ -225,8 +225,7 @@ pub fn oracle_from(dir: &std::path::Path, name: &str) -> Result<Vec<String>, Str
 pub fn frozen_oracle(name: &str) -> Vec<String> {
     oracle_from(&oracle_dir(), name).unwrap_or_else(|why| {
         panic!(
-            "{why}. The committed answers are rust/tests/frozen/oracle; re-record them with `node \
-             tools/oracle-freeze.mjs` while the JS exists."
+            "{why}. The committed answers are rust/tests/frozen/oracle; verify them with `cargo xtask frozen --oracle`."
         )
     })
 }

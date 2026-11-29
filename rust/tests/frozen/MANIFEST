@@ -3,6 +3,10 @@
 # outputs are the JS answers, copied byte for byte. The full set is archived outside the repository: see
 # rust/tests/frozen/README.md.
 #
+# HISTORICAL: `kind ... total` and every `branch` line describe the full generated set as it stood when the sample was
+# frozen. Once the generators are deleted the totals are a record, not a claim: a later sample change updates `module`
+# only (`cargo xtask frozen --update --reason ID`) and never rewrites `total` or `branch`.
+#
 # module <name> gzip-sha256 raw-sha256 raw-bytes cases
 # kind <name> <kind> kept/total <hand-picked|sampled>
 # branch <name> <kind> <field> <values, comma-joined>

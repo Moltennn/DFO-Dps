@@ -1,0 +1,24 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+# The workspace's floor: the same as dfo-core and dfo-cli.
+rust-version = "1.88"
+description = "The DFO Forge gates, snapshot recorder and mutation tool, in Rust: no Node, no external cargo tools"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[dependencies]
+# Reading and writing the gzip -9 sample, snapshots and oracle answers (already in the workspace lock).
+flate2 = "1.1"
+# The build plan (`cargo test --message-format=json`) and the pin records.
+serde_json = "1.0"
+# `kill(2)` and `signal(2)` from the SIGINT/SIGTERM handler, and `_exit`: the async-signal-safe way to reap children.
+libc = "0.2"

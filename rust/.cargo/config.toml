@@ -1,0 +1,3 @@
+[alias]
+# `cargo xtask <command>` from `rust/`: the project gates, in Rust, with no Node and no external cargo tool.
+xtask = "run --quiet --package xtask --"

@@ -2,26 +2,30 @@
 /*
  * tools/gate.mjs - the project gates as single commands, with compact output.
  *
+ * The Rust gate itself is `cargo xtask gate` (rust/xtask). This file stays the door the docs and older invocations use:
+ * while `src/save.js` exists it runs the JavaScript-tier checks AROUND the xtask gate, and once the JavaScript is gone it
+ * forwards and says which checks it skipped and why.
+ *
  *   node tools/gate.mjs js [--no-game]          npm test, then vendor:verify
- *   node tools/gate.mjs rust                    rust-data --check, frozen --verify, oracle --check, snapshots --check,
- *                                               rust-vectors, cargo fmt --check, cargo clippy, cargo test (every JS
- *                                               answer is replayed from the committed snapshots; no Node on the tests'
- *                                               PATH). `snapshots --check` re-records every CLI answer against the live
- *                                               JS and takes about 18 minutes while `src/` exists; it steps aside with
- *                                               it, and is skipped by `--snapshots`, `--quick` and `--tests`.
- *   node tools/gate.mjs oracle [--write]        compare (or re-record) rust/tests/frozen/oracle: the three dfo-core JS oracles
- *   node tools/gate.mjs isolated                prove the suite reads no src/, bin/, test/ or vendor/ and spawns no Node:
- *                                               run it in a mirror whose four trees are marker files and whose PATH has no node
- *   node tools/gate.mjs freeze                  frozen --verify, rust-vectors, then regenerate the sample into a scratch
- *                                               directory and prove it is byte-identical (no file in rust/ is written)
+ *   node tools/gate.mjs rust                    the JavaScript tier (rust-data --check, oracle --check, snapshots --check,
+ *                                               rust-vectors, frozen --check — each skipped with a printed reason once
+ *                                               src/ is gone), then `cargo xtask gate` (the generated-table lock, the
+ *                                               frozen sample and oracle MANIFESTs, the snapshot seal and coverage, cargo
+ *                                               fmt --check, cargo clippy, and the suite one process per test with the
+ *                                               frozen answers replayed and no Node on the tests' PATH), then
+ *                                               `cargo test -p xtask` for the tool's own command-line checks.
+ *   node tools/gate.mjs oracle [--write]        compare (or re-record) rust/tests/frozen/oracle with tools/oracle-freeze.mjs
+ *   node tools/gate.mjs isolated                prove the suite reads no src/, bin/, test/ or vendor/ and spawns no Node
+ *   node tools/gate.mjs freeze [--write]        frozen --verify, rust-vectors, then regenerate the sample into a scratch
+ *                                               directory and prove it is byte-identical (no file in rust/ is written).
+ *                                               Needs the JS generators; with src/ gone it runs `cargo xtask frozen` and
+ *                                               refuses --write, pointing at `cargo xtask frozen --update --reason ID`.
  *   node tools/gate.mjs all                     js, then rust (when rust/ exists on this branch)
- *   node tools/gate.mjs mutate <file> --tests a,b [--count N] [--seed S] [--max-mem SIZE] [--no-mem-cap] [--full]
- *                                               tools/rust-mutate.mjs: lists the mutants the tests do NOT kill; every
- *                                               mutant build and test run is memory-capped (tools/mem-cap.mjs).
- *                                               The default tier reads the committed frozen sample; --full reads the
- *                                               generated set, so a sample-only survivor can be checked against it.
- *                                               An inherited DFO_VECTORS_DIR / DFO_FROZEN_DIR is ignored: the tier
- *                                               comes from --full alone.
+ *   node tools/gate.mjs mutate <file> --tests a,b [--count N] [--seed S] [--lines a-b] [--jobs J] [--max-mem SIZE]
+ *                                               `cargo xtask mutate`: lists the mutants the tests do NOT kill; every
+ *                                               run is memory-capped, and there is no uncapped mode. The tier comes from
+ *                                               DFO_VECTORS_DIR; an inherited DFO_FROZEN_DIR is cleared. --full and
+ *                                               --no-mem-cap are refused by name.
  *   node tools/gate.mjs --help
  *
  * Why this exists: an agent whose shell allowlist is per command cannot run `cd rust && cargo test 2>&1 | grep ...`
@@ -29,36 +33,27 @@
  * `node tools/gate.mjs *`, runs the whole chain here, without a shell, and prints one line per step plus the first
  * failures. Exit code: 0 all steps passed, 1 a step failed, 2 usage.
  *
+ * JavaScript-tier flags (they need `src/`; with it gone the run FAILS rather than passing on skipped checks):
  *   --fresh        rust: regenerate the golden vectors even when their inputs are unchanged (cached by input hash)
- *                  the cache key is content-only and portable between copies of one revision (worktree, `git archive`);
- *                  a vectors directory that is a symlink into another tree is reused but never regenerated through it
- *                  also sets DFO_ORACLE=fresh (live JS: skip output-cache reads, still write entries)
- *   --live         rust: the opt-in run against the real JavaScript. The default replays the committed answers
- *                  (`rust/dfo-cli/tests/snapshots/` and `rust/tests/frozen/oracle/`) with no Node on the tests' PATH;
- *                  `--live` spawns `node` instead, so it needs `src/`, `bin/` and `vendor/` and fails once they are gone.
- *   --test-jobs N  rust: how many tests run at once (default about 1.2 x the core count, since a test mostly blocks
- *                  on the child CLI it spawns). The unit is the TEST, not the test binary: one process per test, and
- *                  workers take the next test as each finishes, so the longest suite cannot become the tail.
- *                  Use 1 on memory-constrained hosts
- *   --quick        rust: skip the heavy suites by full path (listed below), print each skipped path; the rest runs in
- *                  full, so this is a fast tier, never a subset of cases within a suite
+ *   --live         rust: run the suite against the real JavaScript instead of the frozen answers
  *   --no-oracle    rust: the older spelling of --live (a plain spawn, no output cache)
- *   --snapshots    rust: kept for the old invocations; the committed snapshots are the default now, so this only holds
- *                  the old PATH restriction (sh and head only). Record: tools/snapshots.mjs
- *   --spot F       rust: fraction of output-cache hits re-run against real JS and compared (0.05 default; 0.25 before a
- *                  push, 1.0 nightly; a mismatch fails the gate and deletes the entry). A spot check needs the real JS, so
- *                  giving --spot selects the live plan (like --live).
- *   --tests a,b    rust: run only these test targets (e.g. `--tests rank,doctor`); the build still compiles all
- *   --oracle-dir D rust: the JS-oracle cache directory (default the primary checkout's `.cache/oracle`, shared by every
- *                  worktree: the key is content-only, so each worktree starts warm instead of paying the cold JS cost)
- *   --keep-oracle-stats  rust: keep the per-call stats file the line above is summed from (deleted by default)
- *   --record-timings  rust: write each test binary's measured seconds to tools/gate-timings.json, which orders
- *                  later queues longest-first (unknown timings run first; without the file the build order is kept)
+ *   --spot F       rust: fraction of output-cache hits re-run against real JS and compared (0.05 default, 0.25 before a
+ *                  push); a mismatch fails the gate. A spot check needs the real JS, so it selects the live tier.
+ *   --oracle-dir D rust: the JS-oracle cache directory (default the primary checkout's `.cache/oracle`)
+ *   --keep-oracle-stats  rust: keep the per-call stats file (deleted by default)
+ *   --real-spells  the opt-in local tier: generators and tests read the launcher's real SPELLS.STD (DFO_REAL_SPELLS=1)
+ *   --snapshots    rust: kept for old invocations; the committed snapshots are the default, this only holds the old
+ *                  PATH restriction (sh and head only). Record: `cargo xtask bless`.
+ *
+ * Flags the two tiers share (forwarded to `cargo xtask gate`):
+ *   --test-jobs N  how many tests run at once (default about 1.2 x the core count; one process per TEST). At least 1.
+ *   --quick        skip the heavy test suites by full path, print each skipped path; the JavaScript-tier checks (vectors,
+ *                  frozen --check) still run
+ *   --tests a,b    run only these test targets; a name that matches nothing fails
+ *   --record-timings  write each test binary's measured seconds to tools/gate-timings.json, which orders later queues
+ *                  longest-first
  *   --keep-going   do not stop at the first failing step
- *   --full         rust: also run the opt-in slow tier (PLANNERS_SLOW=1: the sampled loadout/real-dps planner cases,
- *                  minutes each); the pre-push hook passes it, the default gate does not
- *   --real-spells  the opt-in local tier: generators and tests read the launcher's real SPELLS.STD instead of the
- *                  synthetic one (same as DFO_REAL_SPELLS=1; nothing it writes may be committed)
+ *   --full         also run the opt-in slow tier (PLANNERS_SLOW=1: the sampled loadout/real-dps planner cases)
  *   --no-game      run as a machine without the game's SPELLS.STD (js: an empty HOME; rust, Linux: an empty
  *                  XDG_CONFIG_HOME). Spell tests use the synthetic book; see test/harness/spellbook.mjs
  *   --lines N      how many lines of a failure to show (default 25)
@@ -533,78 +528,130 @@ function gateJs() {
   if (!stop()) stepVendorVerify();
 }
 
+/**
+ * The JavaScript-tier checks. While `src/save.js` exists these ALWAYS run, in the old order and under the old
+ * conditions, whatever the other flags: `--quick`, `--tests` and every live flag (`--live`, `--spot`, `--fresh`,
+ * `--no-oracle`, `--real-spells`) go through the same five steps. The only skip is `frozen --check` under
+ * `--real-spells`, whose sample is generated from the launcher book and cannot match the committed one. Each step steps
+ * aside with a printed reason once `src/` is gone; a live flag with no JavaScript to run it against is a FAILURE, not a
+ * pass with no tests.
+ */
+async function gateJsSteps() {
+  const liveFlags = ['live', 'no-oracle', 'fresh', 'spot', 'real-spells'].filter((k) => flag(k) || opt(k) !== undefined);
+  const live = liveFlags.length > 0;
+  if (!jsPresent()) {
+    for (const name of ['rust-data --check', 'oracle --check', 'snapshots --check', 'rust-vectors', 'frozen --check']) {
+      report(name, true, 'skipped: no src/ (the JavaScript tier is gone; the committed answers are the only evidence)');
+    }
+    if (live) {
+      // A live tier with no JavaScript to run it against proves nothing: fail rather than pass on skips.
+      report('live JavaScript tier', false, `--${liveFlags.join(', --')} needs src/, which is gone; the live tier cannot run`);
+      return false;
+    }
+    return true;
+  }
+  stepNode('rust-data --check', ['tools/rust-data.mjs', '--check']);
+  if (!stop()) stepOracleCheck();
+  if (!stop()) stepSnapshotsCheck();
+  // Every non-live step runs regardless of `--quick`/`--tests`. The OLD gate ran rust-vectors and frozen --check on
+  // every unnarrowed rust run, and only skipped frozen --check under --real-spells (the real tier's sample cannot match
+  // the committed one). rust-vectors is still meaningful with --real-spells (it regenerates from the launcher book), so
+  // it runs there too. A narrowed run does not narrow these: they do not depend on which test targets run.
+  if (!stop()) {
+    const vectorsOk = await stepVectors();
+    if (vectorsOk && !stop()) {
+      if (flag('real-spells')) {
+        report('frozen --check', true, 'skipped: the real tier does not match the committed sample');
+      } else {
+        stepFrozenCheck();
+      }
+    }
+  }
+  return !stop();
+}
+
 async function gateRust() {
   if (!existsSync(rustDir)) {
     console.log('no rust/ directory on this branch (the port lives on rust-rewrite)');
     results.push({ name: 'rust', ok: false });
     return;
   }
-  // The gate owns which vectors its tests read: an inherited tier variable would silently point the sample tests at a
-  // full set (or a scratch copy), so the run would prove the wrong thing. Clear them here and let the steps set them.
+  // The Rust gate lives in `rust/xtask` now: `cargo xtask gate` runs the generated-table lock, the frozen sample and
+  // oracle manifests, the snapshot seal and coverage, fmt, clippy, and the suite one process per test with the frozen
+  // replay in force. The JavaScript-tier checks above still run here, around it, while `src/` exists.
   for (const v of ['DFO_VECTORS_DIR', 'DFO_FROZEN_DIR', 'DFO_FROZEN_OUT']) delete process.env[v];
   if (flag('no-game')) {
-    // Linux user-data base (`src/save.js` userDataDir): an empty one, so no child finds a launcher config. HOME stays,
-    // cargo and rustup live under it.
     process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'gate-noconfig-'));
     delete process.env.DAGGER_USER_DATA;
     console.log('(rust gate without game data: XDG_CONFIG_HOME is empty, DAGGER_USER_DATA unset)');
   }
-  if (!jsPresent()) report('rust-data --check', true, 'skipped: no src/ (the generated files are already committed)');
-  else stepNode('rust-data --check', ['tools/rust-data.mjs', '--check']);
-  if (!stop()) stepFrozenVerify();
-  if (!stop()) stepOracleCheck();
-  if (!stop()) stepSnapshotsCheck();
-  if (!stop()) await stepVectors();
-  if (!stop()) {
-    // The real tier generates vectors from the game's book, so the committed sample cannot match them: `--check` only
-    // means anything for the synthetic book. Skipped, and said so, rather than failing every real-tier run. Without
-    // `src/` there are no generators to compare with either.
-    if (flag('real-spells')) report('frozen --check', true, 'skipped: the real tier does not match the committed sample');
-    else if (!jsPresent()) report('frozen --check', true, 'skipped: no src/ (the committed sample is the only evidence)');
-    else stepFrozenCheck();
-  }
-  if (!stop()) stepCargo('cargo fmt --check', ['fmt', '--check']);
-  if (!stop()) stepCargo('cargo clippy', ['clippy', '--all-targets', '--', '-D', 'warnings']);
-  const oracle = oraclePlan();
-  if (!stop()) await stepCargoTestParallel(flag('full') ? { ...oracle.env, PLANNERS_SLOW: '1' } : oracle.env);
-  if (!oracle.live) {
-    // The frozen replay DOES hold a snapshot, so every stored call must have been asked for and nothing may reach Node.
-    if (!stop() && !flag('quick') && !opt('tests', undefined)) stepSnapshotCoverage(oracle.stats);
-    rmSync(oracle.bin, { recursive: true, force: true });
-    return;
-  }
-  // The line comes after the cargo test step even when it did not run, so a floor of `0` is visible too.
-  const s = oracleSummary(oracle.stats);
-  if (s) {
-    console.log(`       oracle: ${s.hit} hit, ${s.miss} miss, ${s.uncacheable} uncacheable, ${s.corrupt} corrupt; ` +
-      `spot ${s.spot} checked, ${s.mismatch} mismatch; est. saved ${s.saved.toFixed(1)} s`);
-    // Why a call can never be cached, so a dirty fixture root or an outside path is visible instead of an unexplained
-    // miss count. Sorted by count; the reason text already names the file or the flag.
-    const top = [...s.reasons].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    for (const [reason, n] of top) console.log(`       uncacheable x${n}: ${reason}`);
-    if (s.mismatch > 0) report('oracle spot', false, `${s.mismatch} spot mismatch(es); the cache cannot hide JS drift`);
-  }
-  if (flag('keep-oracle-stats')) console.log(`       oracle stats: ${oracle.stats}`);
-  else rmSync(oracle.stats, { force: true });
-}
+  // `DFO_REAL_SPELLS` is set globally from `--real-spells` (line ~105) and reaches the tests; the xtask no longer clears it.
 
+  if (!(await gateJsSteps())) return;
+  if (stop()) return;
+
+  // The live tier: `DFO_ORACLE`/`DFO_CORE_ORACLE` are the test binaries' switches and the extra flags are the JS oracle
+  // cache's. `DFO_ORACLE_SALT` is a fresh UUID per run, exactly as the old gate set it, so a spot check samples different
+  // hits each run instead of re-checking the same ones. `cargo xtask gate` keeps an inherited live tier and replays
+  // otherwise.
+  const env = { ...process.env };
+  if (flag('live') || flag('no-oracle')) {
+    env.DFO_ORACLE = 'live';
+    env.DFO_CORE_ORACLE = 'live';
+  } else if (opt('spot') !== undefined || flag('fresh') || flag('real-spells')) {
+    env.DFO_ORACLE = flag('fresh') ? 'fresh' : 'use';
+    env.DFO_CORE_ORACLE = 'live';
+    env.DFO_ORACLE_DIR = opt('oracle-dir', sharedOracleDir());
+    env.DFO_ORACLE_SPOT = opt('spot', '0.05');
+    env.DFO_ORACLE_SALT = randomUUID();
+    env.DFO_ORACLE_STATS = join(env.DFO_ORACLE_DIR, `stats-${process.pid}.txt`);
+    rmSync(env.DFO_ORACLE_STATS, { force: true });
+    mkdirSync(env.DFO_ORACLE_DIR, { recursive: true });
+  } else {
+    delete env.DFO_ORACLE;
+    delete env.DFO_CORE_ORACLE;
+  }
+  if (env.DFO_ORACLE !== undefined) {
+    console.log(`       the tests run against the live JavaScript (DFO_ORACLE=${env.DFO_ORACLE}, DFO_CORE_ORACLE=${env.DFO_CORE_ORACLE})`);
+  }
+  const passthrough = [];
+  for (const k of ['quick', 'full', 'keep-going', 'no-game', 'record-timings']) if (flag(k)) passthrough.push(`--${k}`);
+  for (const k of ['test-jobs', 'lines']) if (opt(k) !== undefined) passthrough.push(`--${k}`, opt(k));
+  if (opt('tests', undefined) !== undefined) passthrough.push('--tests', opt('tests'));
+  const r = run('cargo', ['run', '--quiet', '--package', 'xtask', '--', 'gate', ...passthrough], { cwd: rustDir, env });
+  const text = strip(r.out);
+  const steps = text.split('\n').filter((l) => /^\[( ok |FAIL)\] |^GATE |^       /.test(l));
+  for (const line of steps) console.log(line);
+  const passed = r.status === 0 && text.includes('GATE PASSED');
+  report('cargo xtask gate', passed, passed ? 'passed' : `exit ${r.status}`, passed ? '' : first(r.out));
+}
 function gateMutate() {
   const file = argv[1];
   if (!file || file.startsWith('--')) {
-    console.error('usage: node tools/gate.mjs mutate <file under rust/dfo-core/src> --tests a,b [--count N] [--seed S] [--full]');
+    console.error('usage: node tools/gate.mjs mutate <file under rust/dfo-core/src> --tests a,b [--count N] [--seed S] [--lines a-b] [--jobs J] [--max-mem SIZE]');
     process.exit(2);
   }
-  // The gate owns the tier: an inherited variable must not decide whether the sweep compares against the sample or the
-  // full set (`--full` is the only way to get the full set).
+  // The sweep lives in `cargo xtask mutate` now. The gate clears the tier variables and forwards the flags it shares.
   for (const v of ['DFO_VECTORS_DIR', 'DFO_FROZEN_DIR', 'DFO_FROZEN_OUT']) delete process.env[v];
-  const passthrough = ['--tests', 'count', 'seed', 'timeout', 'jobs', 'max-mem'].flatMap((k) => {
-    const name = k.replace(/^--/, '');
-    const v = opt(name, undefined);
-    return v === undefined ? [] : [`--${name}`, v];
+  // Every flag this wrapper does not forward is refused by name: `--no-mem-cap` (there is no uncapped mode) and `--full`
+  // (the full tier is `DFO_VECTORS_DIR`) fail loudly.
+  for (const gone of ['no-mem-cap', 'full']) {
+    if (flag(gone)) {
+      report(`mutate ${file}`, false, `refused: --${gone} is gone; set DFO_VECTORS_DIR for the full tier, use --max-mem/--jobs for the cap`, '');
+      return;
+    }
+  }
+  const known = new Set(['tests', 'count', 'seed', 'timeout', 'jobs', 'max-mem', 'lines']);
+  const unknown = argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2)).filter((a) => !known.has(a));
+  if (unknown.length) {
+    report(`mutate ${file}`, false, `refused: unknown option(s) --${[...new Set(unknown)].join(', --')}`, '');
+    return;
+  }
+  const passthrough = ['tests', 'count', 'seed', 'timeout', 'jobs', 'max-mem', 'lines'].flatMap((k) => {
+    const v = opt(k, undefined);
+    return v === undefined ? [] : [`--${k}`, v];
   });
-  if (flag('no-mem-cap')) passthrough.push('--no-mem-cap');
-  if (flag('full')) passthrough.push('--full');
-  const r = run(process.execPath, ['tools/rust-mutate.mjs', file, ...passthrough]);
+  const r = run('cargo', ['run', '--quiet', '--package', 'xtask', '--', 'mutate', file, ...passthrough], { cwd: rustDir });
   const text = strip(r.out);
   const summary = text.split('\n').find((l) => new RegExp(`^${file.replace('.', '\\.')}:`).test(l)) ?? first(r.out, 6);
   const survivors = text.split('\n').filter((l) => /^\s+SURVIVOR /.test(l) || /^\s{6}\S/.test(l)).join('\n');
@@ -616,24 +663,34 @@ function gateMutate() {
 }
 
 async function gateFreeze() {
-  // The gate owns the tier variables: clear inherited ones before its own freeze/audit run.
+  // While the JavaScript exists this regenerates the sample into a scratch directory and proves it byte-identical; once
+  // it is gone only the manifest recompute survives, and the run says so instead of calling a dead command.
   for (const v of ['DFO_VECTORS_DIR', 'DFO_FROZEN_DIR', 'DFO_FROZEN_OUT']) delete process.env[v];
-  if (!stepFrozenVerify()) return;
   if (flag('write')) {
-    // Rewrite the committed sample from the generated vectors, then audit it (hand cases, branch values, size band). The
-    // generators must be current first: a stale full set would fold old answers into the sample.
+    if (!jsPresent()) {
+      report('frozen write', false, 'refused: --write regenerates the sample from the JS generators, which are gone; use `cargo xtask frozen --update --reason ID`', '');
+      return;
+    }
+    if (!stepFrozenVerify()) return;
     if (!(await stepVectors())) return;
     if (!stepNode('frozen write', ['tools/vector-freeze.mjs'], 'sample written')) return;
     stepFrozenAudit();
     return;
   }
-  // The sample's record: the same input bytes must produce the same sample bytes.
-  if (await stepVectors()) stepFrozenReproduce();
+  if (!jsPresent()) {
+    const r = run('cargo', ['run', '--quiet', '--package', 'xtask', '--', 'frozen'], { cwd: rustDir });
+    const ok = r.status === 0;
+    report('cargo xtask frozen', ok, ok ? strip(r.out).trim() : `exit ${r.status}`, ok ? '' : first(r.out));
+    console.log('       the generators are gone: a sample change is `cargo xtask frozen --update --reason ID` (see rust/tests/frozen/README.md)');
+    return;
+  }
+  if (!stepFrozenVerify()) return;
+  if (await stepVectors()) {
+    stepFrozenReproduce();
+    stepFrozenCheck();
+  }
 }
 
-/** The purity proof as a gate step: tools/js-isolation-check.mjs runs the suite in a mirror whose `src/`, `bin/`,
- *  `test/` and `vendor/` are marker files and whose PATH has no `node`. Extra arguments go to the script (and on to
- *  `cargo test`), so `--tests a,b` narrows it. */
 function gateIsolated() {
   const passthrough = argv.slice(1).filter((a) => a !== 'isolated');
   const r = run(process.execPath, ['tools/js-isolation-check.mjs', ...passthrough], { timeout: 0 });

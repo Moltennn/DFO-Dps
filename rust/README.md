@@ -1742,13 +1742,13 @@ missing fields); arbitrary JS prototype effects and malformed string arithmetic 
 the model boundary.
 
 ```
-node tools/rust-data.mjs
-node tools/gate.mjs rust
-node tools/gate.mjs rust --full          # plus the opt-in slow tier (PLANNERS_SLOW=1: sampled loadout/real-dps)
-node tools/gate.mjs mutate spells.rs --tests spells --count 1000 --seed 1 --timeout 120
-node tools/gate.mjs mutate enchants.rs --tests spells --count 1000 --seed 1 --timeout 120
-node tools/gate.mjs mutate boss_traits.rs --tests spells --count 1000 --seed 1 --timeout 120
-node tools/gate.mjs mutate generated/spell_tables.rs --tests spells --count 1000 --seed 1 --timeout 120
+cargo xtask gate
+cargo xtask gate --full                  # plus the opt-in slow tier (PLANNERS_SLOW=1: sampled loadout/real-dps)
+cargo xtask gate --quick                 # the fast tier: the ten heavy suites are skipped by name
+cargo xtask mutate spells.rs --tests spells --count 1000 --seed 1 --timeout 120
+cargo xtask mutate enchants.rs --tests spells --count 1000 --seed 1 --timeout 120
+cargo xtask mutate boss_traits.rs --tests spells --count 1000 --seed 1 --timeout 120
+cargo xtask mutate generated/spell_tables.rs --tests spells --count 1000 --seed 1 --timeout 120
 ```
 
 ## R5b: analysis cards, target builders and what-if ranks
@@ -1800,8 +1800,8 @@ proc. The 28 what-if cases compare the full ordered rank results and `with` card
 on missing files, a missing book or missing families.
 
 ```
-node tools/gate.mjs rust
-node tools/gate.mjs mutate analyze.rs --tests analyze --count 1000 --seed 1 --timeout 120 --jobs 8
+cargo xtask gate
+cargo xtask mutate analyze.rs --tests analyze --count 1000 --seed 1 --timeout 120 --jobs 8
 ```
 
 Mutation result (seed 1): 323 candidates, 303 killed, 7 invalid, and 13 equivalent survivors
@@ -1815,19 +1815,17 @@ decoded sha256, size and case count. `tests/common/oracle.rs` replays them; `DFO
 again while `src/` and `vendor/` exist. A missing, corrupt or short answer fails the test, never skips it.
 
 ```
-node tools/oracle-freeze.mjs             # re-record from the live JS
-node tools/oracle-freeze.mjs --check     # fail if a recorded answer would differ (also a gate step)
-node tools/gate.mjs rust --live          # the whole suite against the real JS
+cargo xtask frozen                        # verify the sample against its MANIFEST (also a gate step)
+cargo xtask frozen --oracle               # the same for the frozen oracle answers
+cargo xtask gate --live                   # a gate over the frozen replay: a bad live flag fails loudly
+node tools/gate.mjs rust --live           # the whole suite against the real JS, while src/ exists (needs Node)
 ```
 
 `tests/frozen_oracle.rs` damages copies of the answers (missing file, truncated gzip, a byte that moved behind the
 MANIFEST, a short answer, an empty MANIFEST) and proves each one fails loudly.
 
-`node tools/gate.mjs isolated` (or directly `node tools/js-isolation-check.mjs`) is the mechanical proof that the suite
-reads none of the JavaScript: it mirrors `rust/` (without `target/`, the generated `vectors/` and every `.mjs`) and
-`package.json` into `/tmp/opencode/js-isolation`, leaves `tools/` out entirely, replaces `src/`, `bin/`, `test/` and
-`vendor/` with plain files of those names (so any open below them is ENOTDIR), puts a PATH with no `node` in place and
-requires every test to pass.
+`cargo xtask gate` is the mechanical proof that the suite reads no JavaScript: every test runs with a PATH that holds
+only `sh` and `head`, so a stray `node` spawn fails instead of passing, and the frozen answers are the only oracle.
 
 ## CLI snapshots: the differential tests without Node
 
@@ -1839,31 +1837,47 @@ nothing in the CLI suite spawns Node. `DFO_ORACLE=live` (or the older `off`) and
 while the JS exists.
 
 ```
-node tools/gate.mjs rust                  # replay: no `node` on the tests' PATH, and every stored call must be used
-node tools/gate.mjs rust --live           # the opt-in run against the real JS (needs src/, bin/, vendor/)
-node tools/snapshots.mjs check            # run live against the JS and fail if a stored answer would differ
-node tools/snapshots.mjs record           # regenerate; add --only <targets> to limit it
-node tools/snapshots.mjs record --moved cli_scale,cli_spell::<test> --reason <changelog id>
+cargo xtask gate                         # replay: no `node` on the tests' PATH, and every stored call must be used
+cargo xtask gate --full                  # the same, plus the opt-in PLANNERS_SLOW suites
+cargo xtask bless --from js              # re-record from the live JavaScript (needs src/); print-only on an unchanged tree
+cargo xtask bless --from rust            # re-record from the Rust binary (works after the JavaScript is gone)
+cargo xtask snapshots check --from rust  # the same pass, writing nothing: fails if a stored answer would differ
+cargo xtask bless --from rust --moved cli_scale,cli_spell::<test> --reason <changelog id>
 ```
 
-- `record` writes only after every test of every selected target passed live, so a stored answer agreed with the Rust
-  binary (or with the test's own expectation of a deliberate difference). No test run writes the committed files.
+Which recorder to use, and what each proves:
+
+- **`--from js`** (the default while `src/save.js` exists) stores the real JavaScript CLI's answers: that is the parity
+  evidence the snapshots were committed from, and it is what makes "Rust agrees with JS" a claim rather than an echo.
+- **`--from rust`** (`DFO_ORACLE=record-rust` in the harness) runs the Rust binary through the same store: after the
+  JavaScript is deleted this is the only recorder, and it re-records an INTENDED Rust behaviour change. It proves the
+  store's contents, not parity with the JS — the old answers are gone, so a `--from rust` move always needs `--moved` and
+  a reason.
+- Both write only a changed decoded payload, so a run over an unchanged tree changes no file (the payload-identity proof
+  in `rust/xtask/tests/cli.rs`).
+
+- `record` writes only after every test of every selected target passed, so a stored answer agreed with the Rust binary
+  (or with the test's own expectation of a deliberate difference). No test run writes the committed files.
 - A changed or removed answer is refused unless `--moved` names it and `--reason` says why; a name under which nothing
   moved is refused too. New tests need no declaration. The reason is kept in the `MANIFEST`.
 - A call is identified by test name and call number; its argv, cwd, extra env, stdin and fixture contents must match.
-- Two recordings of the same tree are byte identical. A test whose JS call writes a page must pass `--out` into its own
-  fixture root: a call run from the repository cwd with no `--out` writes `graph.html` (or similar) into the checkout,
-  where every concurrently recording test sees a new file in its writable window and stores it for whichever call was
-  open. That was the one source of drift; `cli_scale` and `cli_imprints` now pin the path.
+- Two recordings of the same tree produce the same PAYLOAD, not the same file: the answers replay identically, but the
+  gzip container is the recorder's (Node zlib's `XFL=2, OS=3` versus `flate2`'s `OS=255`), and the MANIFEST digests the
+  container. `record` therefore compares decoded per-test bytes and rewrites only a file whose payload changed: a run over
+  an unchanged tree touches not one file. The first genuine rewrite of a changed file changes exactly one MANIFEST row.
+  A test whose JS call writes a page must pass `--out` into its own fixture root: a call run from the repository cwd with
+  no `--out` writes `graph.html` (or similar) into the checkout, where every concurrently recording test sees a new file
+  in its writable window and stores it for whichever call was open. That was the one source of drift; `cli_scale` and
+  `cli_imprints` now pin the path.
 - Evidence class: a snapshot proves what the JS answered when recorded (parity), not what the game does.
 - No game data: `record` runs with an empty `XDG_CONFIG_HOME`, no `DAGGER_USER_DATA`, and the synthetic `SPELLS.STD`
   (`tools/rust-synth-book.mjs`); a recorded answer naming the home directory aborts the run. The snapshots carry only
   made-up fixture names and spell names.
 - Not covered: the golden vectors; the `dfo-core` JS probes have their own frozen answers
-  (`rust/tests/frozen/oracle/`, recorded by `tools/oracle-freeze.mjs`, replayed by `tests/common/oracle.rs`) and
-  `DFO_CORE_ORACLE=live` turns them back into live differentials. The `HOME`-unset save listing is a host-dependent
-  answer: the replay asserts the frozen relation instead (unset reads the OS user database's home, never the working
-  directory), and only a live run asks the JS at all.
+  (`rust/tests/frozen/oracle/`, replayed by `tests/common/oracle.rs`; `cargo xtask frozen --oracle` checks them against
+  their MANIFEST) and `DFO_CORE_ORACLE=live` turns them back into live differentials. The `HOME`-unset save listing is a
+  host-dependent answer: the replay asserts the frozen relation instead (unset reads the OS user database's home, never
+  the working directory), and only a live run asks the JS at all.
 
 ## Plan after R2 (historical: every step shipped, kept as the record)
 

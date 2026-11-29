@@ -174,21 +174,46 @@ pub fn js_at(
     env: &[(&str, &OsStr)],
     stdin: Option<&[u8]>,
 ) -> Output {
+    // `DFO_ORACLE=record-rust` re-records from THIS binary's CLI instead of the JavaScript: the store's own record mode,
+    // so it still works after `src/` is deleted (item 13). The call's identity is unchanged, so the stored answer is the
+    // Rust answer under the same key and the replay path stays identical. Never a default: a normal run replays.
     let live = || {
-        let mut command = Command::new("node");
-        command
-            .arg(js_tree().join("bin").join("dfo-dps.js"))
-            .args(args)
-            .current_dir(cwd);
+        let (program, first) = if recording_rust() {
+            (env!("CARGO_BIN_EXE_dfo-forge").to_owned(), None)
+        } else {
+            (
+                "node".to_owned(),
+                Some(js_tree().join("bin").join("dfo-dps.js")),
+            )
+        };
+        let mut command = Command::new(&program);
+        if let Some(script) = first {
+            command.arg(script);
+        }
+        command.args(args).current_dir(cwd);
         apply_env(&mut command, env);
         finish(command, stdin)
     };
     run_js(cwd, root, args, env, stdin, &live)
 }
 
+/// True when the environment asks the store to record the RUST binary's answers (`DFO_ORACLE=record-rust`).
+pub fn recording_rust() -> bool {
+    std::env::var("DFO_ORACLE").ok().as_deref() == Some("record-rust")
+}
+
 /// A batch oracle: `node <args...>` with the call list on stdin (the `-e` program text is part of `args`). Its only
 /// fixture input is the code tree itself, so there is no fixture root to hash.
+///
+/// These oracles are JavaScript PROGRAMS (`node -e`), not CLI invocations: there is no Rust binary to record from, so a
+/// Rust recording run refuses them by name instead of storing a wrong answer.
 pub fn js_batch(args: &[&str], stdin: &[u8]) -> Output {
+    if recording_rust() {
+        panic!(
+            "DFO_ORACLE=record-rust: this oracle is a `node -e` program with no Rust equivalent; \
+             it cannot be re-recorded from the Rust binary"
+        );
+    }
     let cwd = repo_root();
     let live = || {
         let mut command = Command::new("node");
@@ -310,7 +335,8 @@ const PINNED_MTIME: Duration = Duration::from_secs(300);
 
 /// What the environment asks of the cache. With `DFO_ORACLE` unset the committed snapshots answer every JS call, so
 /// the suite needs no Node. `live` (or the older `off`) is the plain spawn with no cache, for a run against the real JS
-/// while it exists; `use`/`fresh` add the output cache, `record` writes a snapshot stage, `snapshot` forces the store.
+/// while it exists; `use`/`fresh` add the output cache, `record` writes a snapshot stage from the JavaScript,
+/// `record-rust` writes one from the Rust binary (the mode that survives the JavaScript), `snapshot` forces the store.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CacheMode {
     Off,
@@ -318,6 +344,7 @@ enum CacheMode {
     Fresh,
     Snapshot,
     Record,
+    RecordRust,
 }
 
 fn cache_mode() -> CacheMode {
@@ -326,9 +353,12 @@ fn cache_mode() -> CacheMode {
         Some("fresh") => CacheMode::Fresh,
         Some("snapshot") => CacheMode::Snapshot,
         Some("record") => CacheMode::Record,
+        Some("record-rust") => CacheMode::RecordRust,
         Some("live" | "off") => CacheMode::Off,
         Some(other) => {
-            panic!("DFO_ORACLE={other:?}: expected live, use, fresh, snapshot or record")
+            panic!(
+                "DFO_ORACLE={other:?}: expected live, use, fresh, snapshot, record or record-rust"
+            )
         }
         None => CacheMode::Snapshot,
     }
@@ -671,7 +701,10 @@ fn run_js(
     live: &dyn Fn() -> Output,
 ) -> Output {
     let mode = cache_mode();
-    if matches!(mode, CacheMode::Snapshot | CacheMode::Record) {
+    if matches!(
+        mode,
+        CacheMode::Snapshot | CacheMode::Record | CacheMode::RecordRust
+    ) {
         let call = super::snapshot::Call {
             cwd,
             root,
@@ -679,10 +712,9 @@ fn run_js(
             env,
             stdin,
         };
-        return if mode == CacheMode::Record {
-            super::snapshot::record(&call, live)
-        } else {
-            super::snapshot::replay(&call)
+        return match mode {
+            CacheMode::Record | CacheMode::RecordRust => super::snapshot::record(&call, live),
+            _ => super::snapshot::replay(&call),
         };
     }
     if mode == CacheMode::Off {
