@@ -355,7 +355,9 @@ The Rust CLI is the product; the JavaScript tree is its differential oracle and
 test reference, so development still needs Node 18+.
 
 ```bash
-node tools/gate.mjs rust    # the Rust gate: data check, vectors, fmt, clippy, cargo test
+cargo xtask gate            # the Rust gate (from rust/): fmt, clippy, manifests, snapshots, the suite (no Node)
+cargo xtask gate --quick    # the fast tier: ten heavy suites skipped by name
+node tools/gate.mjs rust    # the same gate through the old entry point (forwards to cargo xtask gate)
 node tools/gate.mjs js      # the JavaScript suite and vendor hash check
 npm test
 node tools/test-fast.mjs   # quick iteration pass: the suite minus the heavy files
