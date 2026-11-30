@@ -537,26 +537,49 @@ fn slot_number(v: &Value) -> Option<usize> {
 /// stale 0 key, but every reader is `?? 0`, so the two are the same number and the record a fresh `characterFromSave`
 /// builds is the one a GUI can compare.
 fn refold(old: &Value, before: &Value, after: &Value) -> Value {
-    let mut keys: Vec<String> = Vec::new();
+    // Index all three records once, then build the result in one pass. The previous version deduplicated with a set but
+    // still did `get`/`has`/`set` per key - each a linear scan - so a hand-made `_mods.stats` with N keys was O(N^2)
+    // (the audit's finding; 50,000 keys took 12 s). Order is still first-appearance across (old, before, after), and
+    // `Value::set`'s index-key placement is kept by inserting into the entry vector at the `set` position.
+    use std::collections::HashMap;
+    fn index(v: &Value) -> HashMap<&str, f64> {
+        v.entries()
+            .iter()
+            .map(|(k, val)| (k.as_str(), val.num_or(0.0)))
+            .collect()
+    }
+    let (was, from, to) = (index(old), index(before), index(after));
+    let mut seen = std::collections::HashSet::new();
+    let mut keys: Vec<&str> = Vec::new();
     for source in [old, before, after] {
         for (k, _) in source.entries() {
-            if !keys.contains(k) {
-                keys.push(k.clone());
+            if seen.insert(k.as_str()) {
+                keys.push(k);
             }
         }
     }
-    let mut out = Obj(vec![]);
+    let mut entries: Vec<(String, Value)> = Vec::new();
+    // Index keys are collected and sorted ONCE, then the string keys appended: a `position` per index-key insert is a
+    // linear scan per key, so a record with many integer-like keys was quadratic (50,000 took 53 s). Index keys are
+    // unique here.
+    let mut index: Vec<(u32, (String, Value))> = Vec::new();
     for k in keys {
-        let was = old.get(&k).num_or(0.0);
-        let from = before.get(&k).num_or(0.0);
-        let to = after.get(&k).num_or(0.0);
-        let value = was - from + to;
-        if value == 0.0 && !after.has(&k) {
+        let value = was.get(k).copied().unwrap_or(0.0) - from.get(k).copied().unwrap_or(0.0)
+            + to.get(k).copied().unwrap_or(0.0);
+        if value == 0.0 && !to.contains_key(k) {
             continue;
         }
-        out.set(&k, Num(value));
+        // The same placement `Value::set` gives: an index key goes among the index keys in ascending order, any other
+        // key is appended.
+        match crate::value::index_key(k) {
+            Some(n) => index.push((n, (k.to_owned(), Num(value)))),
+            None => entries.push((k.to_owned(), Num(value))),
+        }
     }
-    out
+    index.sort_by_key(|(n, _)| *n);
+    let mut out: Vec<(String, Value)> = index.into_iter().map(|(_, e)| e).collect();
+    out.append(&mut entries);
+    Obj(out)
 }
 
 /// `characterFromSave`'s reads of the worn list and bag (`src/save.js:260-305`), applied to an existing character. The
@@ -766,5 +789,47 @@ mod tests {
             .any(|it| it.get("equipSlot").strict_eq(&Num(19.5))));
         // A slot id cannot be a fraction either (`wearLeavers` answers whole slot ids by construction).
         assert_eq!(index_of_slot_id(19.5), None);
+    }
+
+    #[test]
+    fn a_huge_mods_record_refolds_within_a_generous_time_limit() {
+        // LOCAL INVARIANT (the audit's finding, not a JS number): `refold` deduplicated with a `Vec::contains`, then did
+        // a linear `get`/`has`/`set` per channel AND a linear `position` per index-key insert, so a hand-made `_mods` with
+        // N keys was O(N^2). 50,000 INTEGER-LIKE keys exercise the index-insert path too (they are the keys that took a
+        // `position` per insert); far past a quadratic pass, cheap on every gate.
+        use std::time::{Duration, Instant};
+        let stats: Vec<(String, Value)> = (0..50_000)
+            .map(|i| (format!("{i}"), Num(i as f64)))
+            .collect();
+        let skills: Vec<(String, Value)> = (0..50_000)
+            .map(|i| (format!("{i}"), Num(i as f64)))
+            .collect();
+        let mut real = obj([("group", s("Weapons")), ("templateIndex", Num(121.0))]);
+        real.set("equipSlot", Num(19.0));
+        let mut ch = obj([
+            ("worn", Arr(vec![real.clone()])),
+            ("items", Arr(vec![real])),
+        ]);
+        ch.set(
+            "_mods",
+            obj([("stats", Obj(stats)), ("skills", Obj(skills))]),
+        );
+        let mace = obj([("group", s("Weapons")), ("templateIndex", Num(124.0))]);
+        let started = Instant::now();
+        let preview = preview_equip_main_hand(&ch, &mace).expect("a mace is a main-hand piece");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "50,000 integer-like mods keys refolded in {elapsed:?}; it must be linear, not quadratic"
+        );
+        // Every non-zero channel survives, in ascending index order (key "0" is 0 and absent from `after`, so dropped).
+        let stats_out = preview.character.get("_mods").get("stats");
+        assert_eq!(
+            stats_out.entries().len(),
+            49_999,
+            "the fold keeps its channels"
+        );
+        assert_eq!(stats_out.entries()[0].0, "1", "index keys are ascending");
+        assert_eq!(stats_out.entries()[49_998].0, "49999");
     }
 }

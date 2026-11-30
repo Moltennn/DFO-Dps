@@ -583,6 +583,39 @@ fn objective_from_an_imported_save_matches_the_js_cli() {
 }
 
 #[test]
+fn a_trial_count_above_the_port_ceiling_is_refused_where_the_js_still_runs() {
+    // DELIBERATE DIFFERENCE, documented in `rust/FORGE-API.md` section 9: the JS accepts up to 1,000,000 trials, and a
+    // batch keeps every full row (many GB). The FLAG check keeps the JS wording for its own ceiling; the EFFECTIVE
+    // batch ceiling is the core's 100,000 (`simulate_fight::MAX_FIGHT_SEEDS`), so the refusal arrives from the core with
+    // its own "at most ... priced" line, exit 2. The JS RUNS this input, which is why this is a local invariant.
+    let root = temp_root("trials-ceiling");
+    let got = rust_env(
+        &[
+            "objective",
+            "--theory",
+            "--objective",
+            "kill-probability",
+            "--target",
+            "soft",
+            "--trials",
+            "100001",
+        ],
+        &root,
+    );
+    assert_eq!(
+        got.status.code(),
+        Some(2),
+        "rust: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    let err = String::from_utf8_lossy(&got.stderr);
+    assert!(err.contains("at most"), "{err}");
+    assert!(err.contains("100000"), "{err}");
+    assert!(got.stdout.is_empty(), "no stdout before a refusal");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn objective_usage_matches_the_js_cli() {
     same_usage(&["objective", "--theory", "--objective", "toString"]);
     same_usage(&[

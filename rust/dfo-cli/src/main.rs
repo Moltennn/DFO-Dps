@@ -314,7 +314,7 @@ fn main() -> ExitCode {
             } else {
                 (e.0.clone(), 1)
             };
-            eprintln!("{line}");
+            eprintln!("{}", for_terminal(&line));
             std::process::exit(code);
         }
         let line = {
@@ -332,7 +332,7 @@ fn main() -> ExitCode {
         };
         match line {
             Some(line) => {
-                eprintln!("{line}");
+                eprintln!("{}", for_terminal(&line));
                 std::process::exit(1)
             }
             None => default_hook(info),
@@ -344,18 +344,47 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    // Whether `--json` is on decides the strip: a JSON document must stay byte-identical (a control byte becomes its
+    // `\u` escape in the encoder, never U+FFFD), while a terminal card must not carry escape bytes.
+    let json = args.iter().any(|a| a == "--json");
     match run(args) {
         Ok(out) => {
             // Node's `console.log` swallows a stdout write error (`| head -c1`, a full disk) and keeps the command's
             // own exit status; `print!` would panic on the broken pipe instead.
-            let _ = std::io::Write::write_all(&mut std::io::stdout(), out.as_bytes());
+            let text = printed(json, &out);
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("{}", e.message);
+            eprintln!("{}", for_terminal(&e.message));
             ExitCode::from(e.code)
         }
     }
+}
+
+/// The text `main` writes to stdout: a `--json` document is passed through byte-identical (its control bytes are the
+/// encoder's own `\u` escapes, and a GUI parses it), a terminal card is control-stripped.
+fn printed(json: bool, out: &str) -> String {
+    if json {
+        out.to_owned()
+    } else {
+        for_terminal(out)
+    }
+}
+
+/// Strip control characters a save or capture can smuggle into terminal output: an escape byte (`\x1b`) in a boss or
+/// player name would drive a terminal's cursor, color or clipboard, and `\r`/`\x08` would rewrite the line already
+/// printed, so every control character but a newline and a tab is shown as U+FFFD (U+FFFD is the same replacement
+/// `readFileSync` uses, so the line still prints). The HTML pages already escape their text, and a `--json` document
+/// never passes through here; this is the text half (`main.rs`'s stdout and one-line errors).
+fn for_terminal(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\t' | '\n' => c,
+            c if c.is_control() => '\u{fffd}',
+            c => c,
+        })
+        .collect()
 }
 
 struct CliError {
@@ -2865,11 +2894,7 @@ fn spell_command(values: &Values) -> Result<String, CliError> {
         return Ok(spell::text(&ch, &pool, &spell_target, &opts));
     }
     if values.all_spells {
-        let mut out = spell::all_spells_text(&priced);
-        if values.json {
-            out.push_str(&format!("{}\n", json(&spell::all_spells_document(&priced))));
-        }
-        return Ok(out);
+        return Ok(all_spells_output(&priced, values.json));
     }
     let chosen = spell::select(&priced, &search_priced, values.spell_query.as_deref()).ok_or_else(|| {
         match values.spell_query.as_deref() {
@@ -2902,7 +2927,19 @@ fn spell_command(values: &Values) -> Result<String, CliError> {
     ))
 }
 
-/// The `spell`/`spells` branches' shared `spellTarget` and `opts` (`src/cli.js:1486-1491` and `:1527-1538`): the RAW
+/// `spell --all-spells`' output (`src/cli.js:1591`): a TEXT table, then (under `--json`) the document. The table can carry
+/// a control byte from a spell name, so it is control-stripped; the appended JSON document must stay byte-identical, so it
+/// is NOT stripped. A single `printed(json, ..)` at the boundary would let the table's escape byte through.
+fn all_spells_output(priced: &[spell::Priced], json: bool) -> String {
+    let mut out = for_terminal(&spell::all_spells_text(priced));
+    if json {
+        out.push_str(&format!(
+            "{}\n",
+            crate::json(&spell::all_spells_document(priced))
+        ));
+    }
+    out
+}
 /// `--target armoured` is the Breach gate (not the reference foe `target_of` prices), `traits` is the array itself even
 /// when empty, and the branch's `opts` carries the resolved level. The singular and plural branches build the same two
 /// records, field for field, so they share one reader.
@@ -3638,6 +3675,11 @@ fn compare(values: &Values) -> Result<String, CliError> {
 // ---------------------------------------------------------------------------------------------------------------
 // the objective command (src/cli.js printObjective, sampledOptions)
 // ---------------------------------------------------------------------------------------------------------------
+/// The CLI's `--trials` flag ceiling: the JS's own 1,000,000 (`src/cli.js:574`), so the usage message stays byte-identical
+/// to the JS. The EFFECTIVE sampled-batch ceiling is lower and lives in the core (`simulate_fight::MAX_FIGHT_SEEDS`,
+/// 100,000): every trial keeps a full row, so a million-trial batch is many GB. A `--trials` between the two is accepted
+/// by the flag check and refused by the core with its own message (`rust/FORGE-API.md` section 9). This split keeps the
+/// JS wording for the flag refusal that the CLI differentials pin.
 const MAX_STOCHASTIC_TRIALS: f64 = 1_000_000.0;
 
 fn safe_integer(x: f64) -> bool {
@@ -3721,6 +3763,9 @@ fn objective_error(message: String) -> CliError {
         "the build cannot empty the pool",
         "the relay fight does not terminate",
     ];
+    // The sampled batch's ceiling (`simulate_fight::MAX_FIGHT_SEEDS`) arrives as a `JsRangeError` PANIC, not a returned
+    // `String`, so `main`'s hook answers it (exit 2 under `RANGE_IS_USAGE`); it never reaches here. The `RangeError`
+    // class is treated as a usage failure at the hook, which is where `isUsageFailure` decides it for the JS.
     let usage_failure = message.starts_with("evaluateObjective(\"")
         && USAGE.iter().any(|tail| {
             message
@@ -5371,6 +5416,61 @@ mod tests {
 
     // Local invariants (not oracle checks): these pin the JS facts the formatters must reproduce, each read from the
     // real engine while writing this port (`(-0).toFixed(1)` is `"0.0"`, `String(-0)` is `"0"`).
+    #[test]
+    fn terminal_output_keeps_layout_whitespace_and_shows_other_control_bytes() {
+        // A save or capture string can carry an escape byte, which would drive a terminal. It is shown as U+FFFD; the
+        // card's own `\n`/`\t` stay (the layout) and `\r` is stripped (it would rewrite the line). A local invariant: the
+        // JS writes the bytes raw. A `--json` document never passes through this (see `main`'s `json` gate).
+        assert_eq!(for_terminal("a\nb\tc"), "a\nb\tc");
+        assert_eq!(for_terminal("a\rb"), "a\u{fffd}b");
+        assert_eq!(for_terminal("x\u{1b}[31my"), "x\u{fffd}[31my");
+        assert_eq!(for_terminal("bell\u{7}"), "bell\u{fffd}");
+        assert_eq!(for_terminal("plain"), "plain");
+    }
+
+    #[test]
+    fn json_output_is_never_control_stripped() {
+        // The gate `main` uses: a `--json` document keeps a raw control byte (the encoder writes `\u` escapes, and a
+        // reader parses the exact bytes); the terminal card replaces it. A local invariant.
+        assert_eq!(
+            printed(true, "{\"n\":\"a\u{1b}b\"}"),
+            "{\"n\":\"a\u{1b}b\"}"
+        );
+        assert_eq!(printed(false, "a\u{1b}b"), "a\u{fffd}b");
+        assert_eq!(printed(true, "a\rb"), "a\rb");
+        assert_eq!(printed(false, "a\rb"), "a\u{fffd}b");
+    }
+
+    #[test]
+    fn a_text_table_before_a_json_document_is_still_stripped() {
+        // `spell --all-spells --json` prints a TEXT table, then the JSON document, as ONE string (`all_spells_output`).
+        // The table can carry an escape byte from a spell NAME, so it must be stripped; the appended JSON document must
+        // stay byte-identical. `printed(true, ..)` at the boundary would let the table's byte through untouched.
+        let priced = vec![spell::Priced {
+            sp: obj([
+                ("name", Str("Bad\u{1b}[31mSpell".into())),
+                ("index", Num(1.0)),
+            ]),
+            r: obj([
+                ("school", Num(0.0)),
+                ("cost", Num(1.0)),
+                ("damage", Num(1.0)),
+                ("dps", Num(1.0)),
+                ("castSeconds", Num(1.0)),
+                ("castsPerPool", Num(1.0)),
+                ("poolDamage", Num(1.0)),
+            ]),
+        }];
+        let out = all_spells_output(&priced, true);
+        assert!(
+            !out.contains('\u{1b}'),
+            "the table's escape byte is stripped: {out:?}"
+        );
+        assert!(out.contains('\u{fffd}'), "shown as U+FFFD, not dropped");
+        // The JSON document appended after the table keeps the encoder's `\u001b` escape.
+        assert!(out.contains("\\u001b"), "the JSON escape stays: {out}");
+    }
+
     #[test]
     fn padded_zero_is_unsigned_like_to_fixed() {
         assert_eq!(fmt(&Num(-0.0)), "0.0");

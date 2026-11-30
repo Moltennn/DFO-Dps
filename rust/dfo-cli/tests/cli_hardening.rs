@@ -216,6 +216,296 @@ fn an_invalid_utf8_argument_is_a_usage_error() {
 }
 
 #[test]
+fn an_out_path_inside_the_game_data_folder_is_refused() {
+    // The audit's low gap: a page write could CREATE a new file in the game's user-data folder (an absent `config.json`,
+    // a `SaveData.txt` in an empty slot), which a tool that is never a save editor must not do (AGENTS.md rule 11). The
+    // JS `writeFileSync` would create it, so this is a local invariant, not a differential.
+    let root = temp_root("out-in-data");
+    // A valid save, so the command reaches the write rather than a read error.
+    write_save(
+        &root,
+        r#"{"name":"Bob","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    // A page where the launcher config would be created, and one in an empty save slot.
+    for target in [
+        root.join("config.json"),
+        root.join("Saves").join("SAVE7").join("SaveData.txt"),
+    ] {
+        let got = rust(
+            &[
+                "report",
+                "--save",
+                "SAVE1",
+                "--out",
+                target.to_str().unwrap(),
+            ],
+            &root,
+        );
+        assert_eq!(
+            got.status.code(),
+            Some(2),
+            "rust report {}: {}",
+            target.display(),
+            String::from_utf8_lossy(&got.stderr)
+        );
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(err.contains("refusing to write"), "{err}");
+        assert!(err.contains("game's data"), "{err}");
+        assert!(!err.contains("panicked"), "no panic report");
+        assert!(!target.exists(), "nothing is created in the game data");
+    }
+
+    // A report page elsewhere in the same user-data folder (the CLI's own supported layout) still writes.
+    let ok = root.join("report.html");
+    let got = rust(
+        &["report", "--save", "SAVE1", "--out", ok.to_str().unwrap()],
+        &root,
+    );
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "a page beside the saves writes: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert!(ok.exists(), "the page is written");
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_data_folder_reached_through_a_symlink_still_refuses_its_config() {
+    // The canonical comparison must canonicalise the DATA folder too: with `DAGGER_USER_DATA` itself a symlink, the
+    // lexical config (`<link>/config.json`) is not the real one, and `--out <real>/config.json` (the launcher config a
+    // symlinked data folder would read) used to slip through. LOCAL INVARIANT (a port guard; the JS would create it).
+    use std::os::unix::fs::symlink;
+    let real = temp_root("data-real");
+    write_save(
+        &real,
+        r#"{"name":"Bob","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    let link = real.with_extension("data-link");
+    let _ = fs::remove_file(&link);
+    symlink(&real, &link).expect("a symlink standing in for the data folder");
+    // `--out` names the REAL config path; the data folder the CLI reads is the LINK.
+    let target = real.join("config.json");
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dfo-forge"));
+    command
+        .args([
+            "report",
+            "--save",
+            "SAVE1",
+            "--out",
+            target.to_str().unwrap(),
+        ])
+        .current_dir(&real)
+        .env("HOME", common::home_root())
+        .env("DAGGER_USER_DATA", &link);
+    let got = command.output().expect("the Rust CLI runs");
+    assert_eq!(
+        got.status.code(),
+        Some(2),
+        "the real config behind a symlinked data folder is refused: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&got.stderr).contains("refusing to write"),
+        "{}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert!(!target.exists(), "nothing is created");
+    let _ = fs::remove_file(&link);
+    fs::remove_dir_all(&real).expect("cleanup");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_data_path_is_refused_by_its_canonical_form() {
+    // The refusal must compare CANONICAL forms too: a page written through a symlink into the game's saves folder is the
+    // same write as the lexical path. A lexical-only check would let `--out <link>/SAVE7/SaveData.txt` create a save.
+    // LOCAL INVARIANT (a port guard; the JS `writeFileSync` would create it): the symlinked data path and the slot under
+    // it are refused, and nothing is created behind the link.
+    use std::os::unix::fs::symlink;
+    let root = temp_root("out-symlink");
+    write_save(
+        &root,
+        r#"{"name":"Bob","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    // A link whose name shares NOTHING with the data folder's, pointing AT the data folder.
+    let link = root.with_extension("govia-link");
+    let _ = fs::remove_file(&link);
+    symlink(&root, &link).expect("a symlink to the data root");
+    let target = link.join("Saves").join("SAVE7").join("SaveData.txt");
+    let got = rust(
+        &[
+            "report",
+            "--save",
+            "SAVE1",
+            "--out",
+            target.to_str().unwrap(),
+        ],
+        &root,
+    );
+    assert_eq!(
+        got.status.code(),
+        Some(2),
+        "the symlinked save path is refused: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    let err = String::from_utf8_lossy(&got.stderr);
+    assert!(err.contains("refusing to write"), "{err}");
+    assert!(
+        !root.join("Saves").join("SAVE7").exists(),
+        "nothing is created behind the link"
+    );
+    let _ = fs::remove_file(&link);
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_config_parent_is_refused_by_its_canonical_form() {
+    // `config.json` may not exist yet, so its PARENT is what a canonical check has to resolve: a link to the data folder
+    // makes `<link>/config.json` the launcher config to create. Refused, and nothing is created.
+    use std::os::unix::fs::symlink;
+    let root = temp_root("out-symlink-config");
+    write_save(
+        &root,
+        r#"{"name":"Bob","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    let link = root.with_extension("cfgvia-link");
+    let _ = fs::remove_file(&link);
+    symlink(&root, &link).expect("a symlink to the data root");
+    let target = link.join("config.json");
+    let got = rust(
+        &[
+            "report",
+            "--save",
+            "SAVE1",
+            "--out",
+            target.to_str().unwrap(),
+        ],
+        &root,
+    );
+    assert_eq!(
+        got.status.code(),
+        Some(2),
+        "the symlinked config path is refused: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert!(
+        !root.join("config.json").exists(),
+        "nothing is created behind the link"
+    );
+    let _ = fs::remove_file(&link);
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[test]
+fn control_characters_in_a_save_name_are_not_written_to_the_terminal() {
+    // LOCAL INVARIANT: a save's `name` reaches the terminal card (`Fight … | <name>` and the doctor's label). An escape
+    // byte would drive the terminal; the JS writes it raw. The port substitutes U+FFFD, so the line still prints.
+    let root = temp_root("control");
+    write_save(
+        &root,
+        r#"{"name":"Bo\u001b[31mb","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    let got = rust(&["doctor", "--save", "SAVE1"], &root);
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "doctor: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    let out = String::from_utf8_lossy(&got.stdout);
+    assert!(
+        !out.contains('\u{1b}'),
+        "no escape byte reaches the terminal: {out:?}"
+    );
+    assert!(out.contains('\u{fffd}'), "the byte is shown, not dropped");
+    assert!(!String::from_utf8_lossy(&got.stderr).contains("panicked"));
+    // A `\r` in the name must be stripped (it rewrites the line on a terminal), shown as U+FFFD too.
+    assert!(!out.contains('\r'), "no carriage return reaches the line");
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[test]
+fn a_json_document_is_not_control_stripped() {
+    // LOCAL INVARIANT: the control-byte strip is for the TERMINAL card only. `--json` must stay byte-identical to what the
+    // card's writer produced, so an escape byte in a save name is the JSON `\u001b` escape, never U+FFFD, and a `\r` is
+    // `\r`. Stripping the terminal text globally would corrupt the JSON a GUI parses.
+    let root = temp_root("control-json");
+    write_save(
+        &root,
+        r#"{"name":"Bo\u001b\rX","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    );
+    let got = rust(&["build", "--save", "SAVE1", "--json"], &root);
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "build --json: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    let out = String::from_utf8_lossy(&got.stdout);
+    // The JSON encoder writes the control byte as its `\u` escape; neither the raw byte nor U+FFFD may appear in it.
+    assert!(
+        out.contains("\\u001b"),
+        "the escape byte is the JSON escape: {out}"
+    );
+    assert!(!out.contains('\u{1b}'), "no raw escape byte: {out}");
+    assert!(
+        !out.contains('\u{fffd}'),
+        "the JSON is not control-stripped: {out}"
+    );
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[test]
+fn an_explicit_save_path_names_that_save_not_the_newest_slot() {
+    // Pins the resolution order `resolve_save` keeps: a path that exists is read as given, before any slot is looked up
+    // by name, so a NEWER slot elsewhere in the folder does not shadow it. (The audit's related change - trying the path
+    // before LISTING every `SaveInfo.txt` - has no reachable red on a small fixture: a malformed `SaveInfo.txt` is
+    // already ignored by `list_saves`, and only a blocking FIFO would stall it, which is not safe to run. The ordering is
+    // verified by reading `resolve_save`; this test keeps the contract it relies on.)
+    let root = temp_root("explicit-save");
+    let older = root.join("Saves").join("SAVE1");
+    fs::create_dir_all(&older).expect("older slot");
+    fs::write(
+        older.join("SaveData.txt"),
+        r#"{"name":"Older","level":1,"stats":{},"skills":[],"items":[]}"#,
+    )
+    .expect("older save");
+    let good_dir = root.join("elsewhere");
+    fs::create_dir_all(&good_dir).expect("good folder");
+    let good = good_dir.join("SaveData.txt");
+    fs::write(
+        &good,
+        r#"{"name":"Good","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50},"skills":[100],"items":[]}"#,
+    )
+    .expect("good save");
+    // Make the OTHER slot the newest, so a listing-then-pick resolver would read it instead.
+    common::pin_mtime_at(&older.join("SaveData.txt"), 1_800_000_000);
+    common::pin_mtime(&good);
+    let got = rust(&["doctor", "--save", good.to_str().unwrap()], &root);
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "doctor: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    let out = String::from_utf8_lossy(&got.stdout);
+    assert!(out.contains("Good"), "the explicit save is read: {out}");
+    assert!(!out.contains("Older"), "the newest slot is not read");
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[test]
 fn a_corrupt_save_is_an_error_not_a_panic() {
     let root = temp_root("corrupt");
     // A save whose weapon `templateIndex` names an inherited property: the JS `WEAPONS["constructor"]` is a function,

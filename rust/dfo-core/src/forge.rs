@@ -272,12 +272,15 @@ pub fn preview_refund(tree: &Tree, key: &str, renown: f64) -> Result<RefundPrevi
         return Err(RefundFault::NotAllocated);
     }
     let removed = refund_takes(tree, key);
+    // `removed` is the same list `refund_takes` sorts; a set makes the filter linear instead of |keys| x |removed| (the
+    // audit's finding: an unvalidated, duplicate-filled key list is quadratic here).
+    let gone: std::collections::HashSet<&str> = removed.iter().map(String::as_str).collect();
     let resulting_tree = Tree {
         start: tree.start.clone(),
         keys: tree
             .keys
             .iter()
-            .filter(|k| !removed.iter().any(|r| r == *k))
+            .filter(|k| !gone.contains(k.as_str()))
             .cloned()
             .collect(),
     };

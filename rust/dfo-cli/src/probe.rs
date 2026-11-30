@@ -33,7 +33,7 @@ use dfo_core::probe::{chart_totals, summarize_probe};
 use dfo_core::value::{number_to_string, Value};
 
 use crate::graph::{self, escape, LineChart, Point, Section, Series};
-use crate::{fmt, json, pc, table, CliError};
+use crate::{fmt, json, pc, saves, table, CliError};
 
 /// `probe [capture.json]`, `--data <capture>`, `--old`, `--level`, `--players`, `--json`, `--out <file>`.
 ///
@@ -101,7 +101,24 @@ fn out_path(given: Option<&str>) -> PathBuf {
 /// The page write, create-only (`src/cli.js:868-873` with a deliberate difference, module doc): `O_CREAT|O_EXCL` never
 /// truncates an existing file, so the capture, an unrelated save and an alias all survive; the caller must pick a new
 /// path. A failed write may leave a partial report; do not unlink a path that may have been replaced.
+///
+/// A path inside the game's user-data folder is refused: a NEW file there (an absent `config.json`, a `SaveData.txt` in
+/// an empty slot) would be a write into the game's data by a tool that must never be a save editor (AGENTS.md rule 11).
 pub(crate) fn write_page(out: &Path, page: &str) -> Result<(), CliError> {
+    // Only a NEW file is the audit's case: an existing save or config is already refused by `create_new` below, as
+    // `EEXIST` naming the collision, and that refusal is what a caller should see for their own path.
+    if !out.exists() {
+        if let Some(dir) = inside_game_data(out) {
+            return Err(CliError {
+                message: format!(
+                    "refusing to write {}: it is inside the game's data ({}) (dfo-forge never creates a save or the launcher config; choose a path outside it)",
+                    out.display(),
+                    dir.display()
+                ),
+                code: 2,
+            });
+        }
+    }
     let created = OpenOptions::new().write(true).create_new(true).open(out);
     let mut file = created.map_err(|e| CliError {
         message: format!(
@@ -119,6 +136,119 @@ pub(crate) fn write_page(out: &Path, page: &str) -> Result<(), CliError> {
         ),
         code: 2,
     })
+}
+
+/// The game's data the tool must never write into, when `out` lands there: the `Saves` tree (where a `SaveData.txt`
+/// lives) and the launcher's `config.json` itself. The check is on the LEXICAL parent chain AND the canonical one: a `..`
+/// is already folded by [`normalized`], and a symlinked parent is caught by canonicalising the nearest existing ancestor
+/// (a path that does not exist yet cannot be canonicalised whole).
+///
+/// This is deliberately narrow. Refusing the whole user-data folder would hit the CLI's own supported layout (the tests
+/// and a user can run with `--out` in an empty `DAGGER_USER_DATA` root) and a report page there is not a save; what must
+/// never be created is a save-shaped file under `Saves` or the config the launcher reads. An absent `config.json` is
+/// `user_data_dir()/config.json`, and an empty slot's data is `Saves/<slot>/SaveData.txt`.
+fn inside_game_data(out: &Path) -> Option<PathBuf> {
+    let data = saves::user_data_dir();
+    let saves_dir = data.join("Saves");
+    let config = data.join("config.json");
+    // EVERY form of each side: the lexical path, its canonical form, and (for a file that may not exist yet) the
+    // canonical nearest ancestor with the tail re-joined. The data folder may itself be a symlink, so its own canonical
+    // form is compared too, not just the page's.
+    let out_forms = forms(out);
+    let data_forms = forms(&data);
+    let saves_forms = data_forms
+        .iter()
+        .map(|d| d.join("Saves"))
+        .chain(forms(&saves_dir))
+        .collect::<Vec<_>>();
+    let config_forms = data_forms
+        .iter()
+        .map(|d| d.join("config.json"))
+        .chain(forms(&config))
+        .collect::<Vec<_>>();
+    // A page in a save slot (any depth under `Saves`) is the save-editor case.
+    if out_forms
+        .iter()
+        .any(|o| saves_forms.iter().any(|dir| within(o, dir)))
+    {
+        return Some(saves_dir);
+    }
+    // The launcher config file itself (in any form of the data folder).
+    if out_forms
+        .iter()
+        .any(|o| config_forms.iter().any(|c| same(o, c)))
+    {
+        return Some(config);
+    }
+    None
+}
+
+/// Every comparable form of a path: as given, canonicalised, and the canonical nearest ancestor with the missing tail
+/// re-joined (a file that does not exist yet). Empty entries are dropped.
+fn forms(path: &Path) -> Vec<PathBuf> {
+    let mut out = vec![path.to_path_buf()];
+    if let Ok(real) = path.canonicalize() {
+        out.push(real);
+    }
+    if let Some(joined) = canonical_ancestor(path) {
+        out.push(joined);
+    }
+    out.dedup();
+    out
+}
+
+/// `a` is at or under `dir`, comparing component-wise. On Windows and macOS the filesystem folds case, so a path one
+/// case off is the same file; elsewhere the comparison is exact.
+fn within(a: &Path, dir: &Path) -> bool {
+    let (a, dir) = (a.components(), dir.components());
+    let dir_count = dir.clone().count();
+    if a.clone().count() < dir_count {
+        return false;
+    }
+    a.zip(dir).all(|(x, y)| same_component(&x, &y))
+}
+
+/// Two paths name the same file.
+fn same(a: &Path, b: &Path) -> bool {
+    let (a, b) = (a.components(), b.components());
+    a.clone().count() == b.clone().count() && a.zip(b).all(|(x, y)| same_component(&x, &y))
+}
+
+fn same_component(a: &std::path::Component<'_>, b: &std::path::Component<'_>) -> bool {
+    match (a, b) {
+        (std::path::Component::Normal(x), std::path::Component::Normal(y)) => {
+            if cfg!(any(target_os = "windows", target_os = "macos")) {
+                x.eq_ignore_ascii_case(y)
+            } else {
+                x == y
+            }
+        }
+        (x, y) => x == y,
+    }
+}
+
+/// `path` with its nearest existing ancestor canonicalised and the missing tail re-joined: the real location of a file
+/// that does not exist yet, so a symlinked parent resolves. `None` when no ancestor can be canonicalised (the root's
+/// parent, which does not exist).
+fn canonical_ancestor(path: &Path) -> Option<PathBuf> {
+    let mut tail: Vec<&std::ffi::OsStr> = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            let mut joined = real;
+            for part in tail.iter().rev() {
+                joined.push(part);
+            }
+            return Some(joined);
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name);
+                at = parent;
+            }
+            _ => return None,
+        }
+    }
 }
 
 /// Node's `writeFileSync` wording for the failures a create-only page write meets, where the OS fact is the same.

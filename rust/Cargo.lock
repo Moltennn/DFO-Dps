@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "dfo-core",
  "flate2",
+ "serde",
  "serde_json",
 ]
 

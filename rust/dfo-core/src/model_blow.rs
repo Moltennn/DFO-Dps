@@ -1403,6 +1403,12 @@ pub fn damage_model(
     } else {
         vec![0.0]
     };
+    // The enemy-type bonus multiplies the work the spread recurses over: `one()` runs once per (roll, add, bonus) and
+    // `shared.index.flatMap` lays all of them out. The JS would build the same product and die of OOM; this refuses at
+    // the spread's own stack cap instead. A legal card is a few thousand (124,500 is the cap `check_enumeration` uses).
+    if (rolls.len() as f64) * (bonuses.len() as f64) > MAX_ENUMERATED_BLOWS {
+        js_range_error("RangeError: Maximum call stack size exceeded");
+    }
     let mut bases = Vec::new();
     let mut values = Vec::new();
     let carry_bases = yes(opts, "carryBases");
@@ -1736,9 +1742,10 @@ pub struct BlowOutcome {
 
 /// The most echo powers one blow may carry. `afterShare` enumerates `1 << echoes.length` masks, so the JS hangs (or
 /// throws on a shift past 31) long before a GUI would; a real card carries one or two (the vendor's echo records are
-/// few), and a what-if list is a handful. 20 is 1,048,576 masks, far above any legitimate card, and it is checked
-/// before the enumeration so nothing spins. A longer list raises the JS-shaped `RangeError`.
-pub const MAX_ECHO_POWERS: usize = 20;
+/// few), and a what-if list is a handful. 8 is 256 masks, far above any legitimate card (the audit's finding: 20 masks
+/// is 1,048,576 outcomes held per distinct roll), and it is checked before the enumeration so nothing spins. A longer
+/// list raises the JS-shaped `RangeError`.
+pub const MAX_ECHO_POWERS: usize = 8;
 
 pub fn after_share(shared: f64, p: f64, weapon: &Value, opts: &Value) -> Vec<BlowOutcome> {
     let off_hand = on(opts, "offHand");
@@ -1990,6 +1997,15 @@ mod enumeration_guards {
         // itself must never run (a hang would time the test out).
         let payload = std::panic::catch_unwind(|| check_stepped_range(1.0, f64::INFINITY))
             .expect_err("an infinite max is refused");
+        let range = payload
+            .downcast_ref::<JsRangeError>()
+            .expect("the JS RangeError payload");
+        assert_eq!(range.0, "RangeError: Invalid array length");
+        // A max of EXACTLY 2^53: `hi >= MAX_STEPPED_RANGE` is the `>=` that matters, because at 2^53 `d + 1 == d` and
+        // the loop would stand still on the very first step. The port refuses it (the audit's finding at this site).
+        let payload =
+            std::panic::catch_unwind(|| expected_capped(1.0, 9_007_199_254_740_992.0, 50.0))
+                .expect_err("a max of exactly 2^53 never advances");
         let range = payload
             .downcast_ref::<JsRangeError>()
             .expect("the JS RangeError payload");

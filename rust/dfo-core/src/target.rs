@@ -436,14 +436,28 @@ pub fn enemy_type_bonus_value(
     }
 }
 
+/// The widest enemy-type bonus roll the port will enumerate. `enemyTypeBonusValues` collects one value per bonus point
+/// (`target.js:164-169`), and the bonus is `max(10 + will - trunc(level / 2), 0)` with `will = trunc((willpower - 50) /
+/// 5)` (`:143-152`): a save's live Willpower is clamped to `100 + statMax` (`save.js:167-181`), so a legal card's bonus
+/// is at most 23 (Willpower 115 against a level-1 foe) and most are 0..20. A hand-made record can put Willpower and
+/// `_mods.statMax` at 1e12, which the JS would try to allocate a terabyte for; this refuses first with the JS
+/// `Array.from` `RangeError`. 10,000 is ~435x the legal width and still only 80 KB.
+pub const MAX_ENEMY_TYPE_BONUS: f64 = 10_000.0;
+
 /// `enemyTypeBonusValues(attacker, target)` (target.js:164-169): every value the bonus roll can take, each equally
-/// likely: `0..bonus` for a bonus, `[-penalty]` for a phobia, `[0]` otherwise.
+/// likely: `0..bonus` for a bonus, `[-penalty]` for a phobia, `[0]` otherwise. A bonus wider than
+/// [`MAX_ENEMY_TYPE_BONUS`] raises the JS `Array.from` `RangeError` before anything is allocated.
 pub fn enemy_type_bonus_values(attacker: Option<&Attacker>, target: Option<&Target>) -> Vec<f64> {
     let r = enemy_type_bonus_range(attacker, target);
     if r.decoded == 1.0 {
         // mutation: equivalent - `enemy_type_bonus_range`'s bonus is the integer `10 + will - half`, so `bonus > 1` and
         // `bonus > 0` differ only at exactly 1; there `(0..1)` collects `[0]`, the same one-element list as the fallback.
         if r.bonus > 0.0 {
+            if r.bonus > MAX_ENEMY_TYPE_BONUS {
+                std::panic::panic_any(crate::model_blow::JsRangeError(
+                    "RangeError: Invalid array length".to_owned(),
+                ));
+            }
             (0..r.bonus as i64).map(|i| i as f64).collect()
         } else {
             vec![0.0]

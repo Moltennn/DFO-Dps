@@ -455,10 +455,11 @@ match guard(|| analyze(&character, &scenario, &book)) {
 It uses `catch_unwind` and installs ONE process-wide hook, once: the hook delegates to whatever hook was in place and
 skips that call only while the **current thread** is inside a `guard` (a thread-local depth). So a host's own panic hook
 is never taken away or put back, another thread's panics are still reported while this thread guards, and `guard` may be
-called from a `Drop` that runs during unwinding. Install your own hook before the first `guard` if you want it under the
-chain; a hook installed later replaces the chain (the panic is then reported normally, and `guard` still catches it). The
-depth is restored on the panic path by an RAII guard, so a caught fault never leaves the thread quiet. `JsRangeError`
-payloads arrive as `CoreFault::Range` with their JS message intact.
+called from a `Drop` that runs during unwinding (the hook install is skipped while the thread is panicking, and retried
+on a later, settled call - `take_hook` would otherwise double-panic and abort). Install your own hook before the first
+`guard` if you want it under the chain; a hook installed later replaces the chain (the panic is then reported normally,
+and `guard` still catches it). The depth is restored on the panic path by an RAII guard, so a caught fault never leaves
+the thread quiet. `JsRangeError` payloads arrive as `CoreFault::Range` with their JS message intact.
 
 **The caps.** The CLI accepts any positive finite `--max-seconds` and any positive safe-integer `--max-blows`
 (`dfo-cli`'s `sampled_options`), so the core never refuses the REQUEST: a fight or relay that ends early prices exactly
@@ -468,10 +469,18 @@ as the JS, however large the limit. What is bounded is WORK, and each bound sits
 |---|---|---|
 | `simulate_fight::MAX_FIGHT_BLOWS` | 1e8 blows that LAND | `maxBlows: 1e18` on a pool nothing kills keeps swinging for hours (the request is accepted; the work stops here) |
 | `simulate_fight::MAX_FIGHT_ROUNDS` | 1e6 rounds (5 s each) | a continuous effect with `roundsRemaining: 1e300`, or a horizon whose rounds cannot be stepped |
-| `simulate_fight::MAX_FIGHT_SEEDS` | 1,000,000 (the CLI's own `--trials` ceiling) | `seeds: 1e12` allocates until the process dies (also `loadout_shortlist`'s `trials`) |
+| `simulate_fight::MAX_FIGHT_SEEDS` | 100,000 (the CLI's `--trials` ceiling; **1,000,000 in the JS**) | `seeds: 1e12` allocates until the process dies (also `loadout_shortlist`'s `trials`) |
+| `simulate_fight::MAX_BATCH_BLOWS` | 600,000,000 blows that LAND across one batch | 1,000,000 trials of a long fight keeps every full row: many GB. Covers 100,000 trials x the 6,000-blow default, so no legitimate batch is refused; a huge `--max-blows` on a fight that kills early is not counted |
+| `simulate_fight::MAX_TRACE_ROWS` | 1,000,000 rows per fight (`trace`, `cwsTrace`, `claimLog`, relay `trace`/`traceAll`) | `trace: true` with a huge `maxBlows`/`health` runs out of memory long before the blow cap |
+| `simulate_fight::MAX_BATCH_TRACE_ROWS` | 1,000,000 rows for the whole BATCH (the rows the fights actually retain, checked after each) | a per-fight cap alone does not bound `trials x rows`: 100,000 traced fights x 1M rows is 1e11 rows |
+| `target::MAX_ENEMY_TYPE_BONUS` | 10,000 bonus points | a save's Willpower (`_mods.statMax` lifts it) sizes `enemyTypeBonusValues`' `0..bonus` allocation; 1e12 is a terabyte |
+| `model_blow::MAX_ECHO_POWERS` | 8 | `after_share` enumerates `2^n` masks |
+| `model_blow::MAX_ENUMERATED_BLOWS` | 124,500 (also caps `rolls x bonuses`) | the `--gear-lb` spread the JS itself throws on, and the bonus-width multiplier the spread recurses over |
+| `probe::MAX_PROBE_COPY_BYTES` | 64 MiB (fights x chart) | `summarizeProbe` puts the capture's chart on every fight: 10,000 fights x a 1 MB chart is ~10 GB |
+| `probe::MAX_PROBE_PLAYERS` | 1,000,000 filled players | `Array(count - known.length)` allocates a giant fill |
+| `js_json::MAX_JSON_NODES` | 8,000,000 values (+ string bytes) | a 64 MiB `[0,0,0,...]` grows several GB across two trees |
+| `value::MAX_PARSE_DEPTH` | 1,000 nested values | the recursive parser overflows the stack (a SIGSEGV `guard` cannot catch) on deep brackets |
 | `analyze::MAX_MATERIAL_ROWS` | 1,000 | `rank_weapons`' `for (m = 0; m < materials; m++)` prices forever |
-| `model_blow::MAX_ECHO_POWERS` | 20 | `after_share` enumerates `2^n` masks |
-| `model_blow::MAX_ENUMERATED_BLOWS` | 124,500 | the `--gear-lb` spread the JS itself throws on |
 | `analyze`'s array growth | 10,000 | a `skillId` of `1e9` would grow an array to a billion slots |
 | `simulate_fight`'s tier cache | 4,096 entries, one fight's wear keys at a time | a long durability fight, or a shared batch cache, grows the map without bound |
 
@@ -480,11 +489,46 @@ cap of 100000000"), which `guard` answers as `CoreFault::Range`. The drain to a 
 to bill is jumped rather than stepped (one round still drops expired effects), so a legal `--max-seconds 100000000` on
 a fight that did not kill costs no rounds at all.
 
+**Two deliberate differences from the JS, both documented and refused by name.** (1) A sampled batch: the JS accepts up
+to 1,000,000 trials; the port's effective ceiling is **100,000** (`simulate_fight::MAX_FIGHT_SEEDS`; the CLI's flag check
+stays at the JS's 1,000,000 so its usage wording is byte-identical, and the core refuses a count past 100,000 with "at
+most ... trials are priced", exit 2 in `objective`), and a batch that lands more than `MAX_BATCH_BLOWS`
+(600,000,000; it covers 100,000 trials x the 6,000-blow default, so a legitimate batch is not refused, and a huge
+`--max-blows` on a fight that kills early is not counted) is refused with a `RangeError` naming the budget. An explicit
+`seeds` list longer than 100,000 is refused on both batch paths. A `--trials 100001` run that the JS completes is
+refused by the
+port. (2) A page write: `--out` refuses a path inside the game's data (`Saves/**`, or the launcher's `config.json`) that
+`writeFileSync` would create; the tool is never a save editor. A page elsewhere in the same user-data folder still
+writes. Both are local invariants, not differentials.
+
+**What `guard` cannot cover.** It catches a panic in the thread that calls it, and nothing else. It cannot:
+- stop an **abort**: a build with `panic = "abort"`, a double panic inside a destructor, or an allocation failure. A
+  `Drop` that calls `guard` while the thread is already unwinding used to abort on `take_hook`; the hook install is now
+  skipped there (the first guard tries again on a later, settled call), but a `Drop` that itself panics still aborts;
+- stop a **stack overflow**: a recursive call deep enough to exhaust the thread's stack is a SIGSEGV, which no `catch`
+  sees. That is why the recursive `value::parse` has an explicit depth limit;
+- stop a **hang**: a loop that never ends holds the thread, and `guard` has no timeout. Every loop that could run
+  forever has its own cap in the table above; a GUI must give the call a WORK input (a horizon, a blow budget, a trial
+  count) and still bound its own wall-clock if it hosts untrusted records;
+- roll back **half-written state**: a panic may leave a partially filled `Value`, a `Carry` remainder or a stale cache
+  entry; drop the affected build after a fault (module header);
+- protect **another thread**: a panic on a worker thread is caught only if that thread calls `guard`; a host running
+  core calls on a pool must wrap each one there. The hook's quieting is thread-local for the same reason.
+
+So `guard` is a last resort for a crash class that cannot be pre-checked, not a substitute for the checked entry
+(`analyze_checked`) or the caps. The audit found this list (Willpower allocation, probe chart copies, quadratic save
+import and JSON conversion, surviving batch rows, echo width, traces) exactly where a cap or a linear rewrite was
+missing, and each now has one.
+
 **What moved in this API.** `simulate_fight::MAX_FIGHT_SECONDS` is **gone** (no horizon is refused any more); a GUI that
 referenced it should drop the check. `MAX_FIGHT_BLOWS` now bounds blows that LAND, not the requested budget, and
-`MAX_FIGHT_SEEDS` rose from 100,000 to 1,000,000 (the CLI's `--trials` ceiling), so `loadout_shortlist` accepts what the
-CLI accepts. `MAX_FIGHT_ROUNDS`, `past_work_cap`, `TierCache::cached_tiers` and `fault::chain_hook_for_test` are new;
-the last three are `#[doc(hidden)]` and exist for the tests, not for a GUI.
+`MAX_FIGHT_SEEDS` **fell from 1,000,000 to 100,000** (the deliberate batch ceiling above), so a GUI passing more than
+100,000 trials to `simulate_fights`/`loadout_shortlist` now gets a `RangeError` naming the cap. The CLI keeps its flag
+wording (1,000,000) and passes the count to the core, so the refusal is the core's message. `MAX_BATCH_BLOWS`,
+`MAX_BATCH_TRACE_ROWS`, `MAX_TRACE_ROWS`, `target::MAX_ENEMY_TYPE_BONUS`, `probe::MAX_PROBE_COPY_BYTES`,
+`js_json::MAX_JSON_NODES` and `value::MAX_PARSE_DEPTH` are new. `MAX_ECHO_POWERS` **fell from 20 to 8**. `MAX_FIGHT_ROUNDS`, `past_work_cap`,
+`check_batch_blows`, `check_batch_budget`, `check_batch_trace`, `batch_seeds_checked`, `limit_override`, `TierCache::cached_tiers` and `fault::chain_hook_for_test` are `#[doc(hidden)]` and exist for the
+tests, not for a GUI.
 
 The last two change nothing observable: a `skillId` that names no index is a no-op (a JS sparse property no reader
 sees), and a dropped tier is recomputed to the same distribution. The batch's per-fight clear only drops wear keys whose

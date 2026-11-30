@@ -75,6 +75,143 @@ CLI snapshots (JS stack-trace line numbers only, no values):
 `dist-pins` records. `node tools/gate.mjs rust` and `node tools/gate.mjs js` both green.
 
 
+## GUARD-CAPS: a save's Willpower, a probe chart per fight, and the batch, JSON and echo caps (2026-11-30)
+
+Audit follow-up (crash and hang findings), one writer. Every item is a guard or a linear-time rewrite; no number moves on
+any input the JavaScript prices, and the existing vectors and snapshots prove it (unchanged). Spellings of the sources:
+`src/target.js:143-169`, `src/model.js:1022-1041`, `src/probe.js:52-212`, `src/save.js:244-306`, `src/cli.js:574`, the
+`src/model.js:1032` echo mask.
+
+**GUARD-CAPS-1, a save's Willpower sizes an allocation.** `enemyTypeBonusValues` collects one value per enemy-type bonus
+point (`target.js:164-169`), and the bonus is `max(10 + will - trunc(level/2), 0)` with `will = trunc((willpower - 50)/5)`
+(`:143-152`); a save's live Willpower is `100 + statMax` (`save.js:167-181`), which a hand-made record can put at 1e12.
+`check_enumeration` never counted that multiplier, so `model_blow::damage_model` priced a terabyte-scale spread. Now
+`target::MAX_ENEMY_TYPE_BONUS` (10,000, ~435x the legal width) refuses first with the JS `Array.from` `RangeError`, and
+`damage_model` also refuses `rolls x bonuses` past `MAX_ENUMERATED_BLOWS`. Red first: Willpower 1e5 priced 20,000 blows
+(`tests/gui_faults.rs::a_willpower_past_the_cap_is_a_range_error_not_a_terabyte_allocation`); green: `CoreFault::Range`,
+and Willpower 100 still prices its 20.
+
+**GUARD-CAPS-2, a probe capture copies its chart into every fight.** `summarizeProbe` (`probe.js:194-212`) sets the
+capture's own `chart` and `chartTop` on EVERY fight, so the answer is fights x chart: 10,000 fights plus a 1 MB chart is
+~10 GB. `probe::summarize_probe` now bounds fights x (chart + chartTop) at `MAX_PROBE_COPY_BYTES` (64 MiB; a real capture
+is a few KiB per fight) before the first clone, with the JS `RangeError`. Red first: the same fixture was SIGKILLed by the
+OOM killer; green: a refusal, and the same 1,000 fights with a one-row chart still price.
+
+**GUARD-CAPS-3, a save import was quadratic.** `save::spread` built an object with one `Value::set` per element, and
+`set` rescans the entry list (and allocates in `index_key` per comparison); a 50,000-unit item took 65 s where the JS
+spread is linear. The entries are now built in one pass (index keys are already unique and ascending, the order `set`
+gives). Red first: 65 s for a 50,000-character item; green: 0.35 s
+(`tests/save.rs::a_long_spread_item_imports_within_a_generous_time_limit`).
+
+**GUARD-CAPS-4, sampled batches kept every row.** A batch keeps each full row (target, schedule, segments) and clones the
+kills, so the JS's 1,000,000-trial ceiling (`cli.js:574`) is many GB, and the per-fight caps never multiplied by the trial
+count. **A DELIBERATE difference, owner-decided:** the effective batch ceiling is now **100,000** trials
+(`simulate_fight::MAX_FIGHT_SEEDS`; 100x the default), and a batch refuses past `simulate_fight::MAX_BATCH_BLOWS`
+(100,000,000 blows summed over its rows) with a `RangeError` naming the budget. The CLI keeps its flag check at the JS's
+1,000,000 so the usage wording stays byte-identical; the core refuses a count past 100,000 with its own "at most ...
+trials are priced" `RangeError`, which the `objective` branch treats as a usage failure (exit 2). The JS runs a
+100,001-trial batch; the port refuses it by name. Local invariants:
+`tests/gui_faults.rs::a_batch_past_the_work_budget_is_a_range_error_not_a_gigabyte` (the guard's edge),
+`dfo-cli/tests/objective.rs::a_trial_count_above_the_port_ceiling_is_refused_where_the_js_still_runs` and
+`dfo-cli/tests/cli_loadout.rs::a_trial_count_above_the_port_ceiling_is_refused_before_the_shortlist_runs` (exit 2, the cap
+named, no page). The `--trials 1000001` differential cases stay (the CLI's flag wording is unchanged and still matches).
+
+**GUARD-CAPS-5, JSON conversion was quadratic and unbounded in memory.** `js_json::json_to_value` used one `Value::set`
+per key (200,000 integer-like keys stalled for minutes) and had no node cap, so a 64 MiB `[0,0,0,...]` grew several GB
+across two trees. It now partitions index keys (sorted, then the rest in document order, the same order `set` gives) and
+counts nodes; past `js_json::MAX_JSON_NODES` (8 million values plus string bytes; a real save or capture is well under
+1M) `parse_bytes` returns a read error naming the limit. `forge_gear::refold` used a `Vec::contains` per channel, also
+quadratic; it now uses a set. Red first: 50,000 integer keys took 31 s, and the node-cap test failed; green: both under a
+second.
+
+**GUARD-CAPS-6, the echo cap.** `model_blow::MAX_ECHO_POWERS` drops from 20 to 8: `after_share` enumerates `2^n` masks,
+and a real card carries one or two. 8 is 256 masks, ~4,000x below the old worst case.
+
+## GUARD-CAPS review: the per-fight budget, the batch budget and the tests that pin them (2026-11-30)
+
+An independent review of the above, all in `rust/`. Red first throughout; no number moves on a legal input.
+
+**GUARD-CAPS-R1, the probe budget counted only the chart.** `summarizeProbe` also copies `levels`, the gate,
+`playerEnd`/`playerStart`, the content and name/sub strings, and its own curve and dpsCurve per fight, all of which the
+chart-only guard ignored. `probe::value_bytes` now counts a `Value` tree's real heap (32-byte slots, string capacity,
+vector capacity) and `summarize_probe` charges every per-fight field plus the sample rows before the first clone, against
+`MAX_PROBE_COPY_BYTES` (64 MiB). Red first: 1,000 fights x a 5,000-long `levels` and a long `playerEnd` priced; green:
+refused, and a few fights still price.
+
+**GUARD-CAPS-R2, legitimate batches refused.** `MAX_BATCH_BLOWS` rises from 100,000,000 to **600,000,000**, which covers
+100,000 trials x the 6,000-blow default, so a maximum legitimate batch is not refused. It budgets the blows that LAND (the
+running `check_batch_blows`), not the requested `max-blows`: a `--max-blows` of 1e15 on a fight that kills in a dozen blows
+is a legal request the JS prices, so an early `trials x max-blows` check would wrongly refuse it. The trial COUNT is still
+bounded early by `simulate_fight::check_batch_budget`/`MAX_FIGHT_SEEDS`. Red first: the constant was 1e8.
+
+**GUARD-CAPS-R3, batch memory.** An explicit `seeds` list longer than the 100,000 ceiling is now refused on BOTH batch
+paths (`simulate_fight::batch_seeds_checked`), where only a generated count was bounded; `check_batch_budget` applies the
+same ceiling early. A `trace: true` batch is bounded across fights by `MAX_BATCH_TRACE_ROWS` (1,000,000 rows): the rows
+each fight actually RETAINS in `trace`/`cwsTrace` (or the relay's `traceAll`/`claimLog`) are summed after every fight
+(`check_batch_trace_rows`), so the check is live at the production constant, not dead behind a test-only override. The
+trace comment no longer claims the caps bound the rows.
+
+**GUARD-CAPS-R4, the `--out` refusal.** `inside_game_data` now compares every form of both sides (lexical, canonical, and
+the canonical nearest ancestor) and canonicalises the DATA folder too, so `--out <real>/config.json` behind a symlinked
+`DAGGER_USER_DATA` is refused; the component comparison folds case on Windows and macOS. Red first: the real config
+behind a symlinked data folder was written.
+
+**GUARD-CAPS-R5, control stripping.** `for_terminal` now strips `\r` as well (it rewrites the line) and never touches a
+`--json` document (`main`'s `printed` gate: a GUI parses the exact bytes). The one-line panic-hook messages run through it
+too. Red first: `printed(true, ..)` did not exist to be pinned.
+
+**GUARD-CAPS-R6, the JSON node cap.** The cap is enforced WHILE deserialising, through a `serde` `DeserializeSeed`
+visitor (`js_json::parse_bytes`), so a 64 MiB `[0,0,0,...]` is refused before a full `serde_json::Value` tree exists; the
+converter returns `Result`, not a `panic_any` with a `String`. Red first: the huge array was built then refused.
+
+**GUARD-CAPS-R7, tests that could not fail.** The trace cap, the batch trace cap and the running batch blow count are now
+driven through the REAL fight and batch paths with small test-visible limits (`simulate_fight::limit_override`), so
+removing a call site fails the test (each was proven red by deleting the site). The first-install guard-in-Drop case moved
+to its own binary, `tests/guard_in_drop.rs`, which re-executes itself in a child so the hook is genuinely uninstalled
+there (proven red: removing the skip aborts the child). The false comment is replaced.
+
+**GUARD-CAPS-R8, `refold` was still quadratic.** `forge_gear::refold` indexed the three records once (a `HashMap`) and
+built the result in one pass instead of `get`/`has`/`set` per key. Red first: 50,000 keys took 12 s; green: under a second.
+
+**GUARD-CAPS-R9, stale text.** The comments in `tests/gui_faults.rs` and `loadout_shortlist.rs` about the `--trials`
+ceiling now say the CLI flag keeps the JS's 1,000,000 and the core's batch cap is 100,000. The unreachable
+`--trials: at most` arm in `objective_error` is gone (that message is a `JsRangeError` panic the hook answers, not a
+returned `String`).
+
+## GUARD-CAPS second review: duplicate keys, a dead trace cap, and one more quadratic (2026-12-01)
+
+A second review of the above, all in `rust/`. Red first; no number moves on a legal input.
+
+**BLOCKER 1, duplicate keys answered the FIRST value.** The streaming `js_json::parse_bytes` visitor appended every
+duplicate key, and `Value::get` returns the first, so `{"a":1,"a":2}` read 1 where `JSON.parse` (and the old
+`serde_json::Value` path) reads 2 at the first key's position. The visitor now keeps first-seen position and last-seen
+value for both index and string keys (a `HashMap` of key -> slot). Red first: the fixture read 1 with two entries; green:
+2 with one. A new DIFFERENTIAL test runs the old `serde_json::Value` converter and the new visitor over tricky documents
+(large integers, `-0`, `1e400`, duplicates, nesting at the limit, trailing garbage, invalid UTF-8, surrogates) and requires
+the same `Value`.
+
+**BLOCKER 2, the batch trace cap was dead in release.** `MAX_BATCH_TRACE_ROWS` was never read: the test overrides
+defaulted to `usize::MAX` and the check only compared against the override. The batch now counts the rows each fight
+RETAINS in `trace`/`cwsTrace` (the relay's `traceAll`/`claimLog`) and refuses past `MAX_BATCH_TRACE_ROWS` after each fight
+(`check_batch_trace_rows`), so the production constant is live. `tests/trace_limits.rs` (its own binary) proves a small
+traced batch prices at production limits and that removing the call site fails the past-cap test.
+
+**BLOCKER 3, `limit_override` reachable by release callers.** `limit_override` is `#[doc(hidden)]`, and every read clamps
+to its production constant (`fight_trace_limit`, `batch_trace_limit`, `batch_blows_limit`), so a release caller can only
+LOWER a cap, never raise it.
+
+**BLOCKER 4, process-wide overrides made other tests flaky.** The override tests moved out of `tests/gui_faults.rs` into
+`tests/trace_limits.rs`, their own binary, and take a lock so they do not race each other.
+
+**BLOCKER 5, `refold` was still quadratic on integer-like keys.** It inserted each index key with a linear `position`
+scan; it now collects and sorts the index keys once and appends the string keys. Red first: 50,000 integer-like keys took
+53 s; green: under a second.
+
+**BLOCKER 6, a wrong memory comment and a mixed text/JSON output.** The `MAX_FIGHT_SEEDS` comment no longer claims `~3 MB
+a row`; a row is a few to a few hundred KiB. `spell --all-spells --json` prints a TEXT table then the JSON document as one
+string, and the `--json` boundary does not strip it, so the table's control bytes reached the terminal: the branch strips
+the table (`all_spells_output`) and leaves the appended JSON byte-identical. Red first: the table's escape survived.
+
 ## Rust parity: the reference-foe JSON document, the string `_mods` refusal and the loop guards (2026-11-29)
 
 **Source.** `src/cli.js:1943-2061` (`if (!values.json)` wraps the crashing TEXT card; the `--json` object at `:2063` has

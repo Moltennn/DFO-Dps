@@ -383,18 +383,57 @@ fn safe_seed(v: &Value) -> Option<f64> {
     }
 }
 
-/// The largest `trials`/`seeds` count the port will generate. It is the CLI's own `--trials` ceiling
-/// (`dfo-cli`'s `MAX_STOCHASTIC_TRIALS`: 1,000,000), so the core never refuses a count the CLI accepts; a GUI may pass
-/// the same. The JS `Array.from({ length: n }, ...)` would allocate until V8 throws or the process dies, so anything
-/// past this raises the JS `RangeError`, and 1,000,000 seeds is far below an allocation that hurts.
-pub const MAX_FIGHT_SEEDS: f64 = 1_000_000.0;
+/// The largest `trials`/`seeds` count a sampled batch will run. The JS accepts 1,000,000 (`src/cli.js:574`,
+/// `MAX_STOCHASTIC_TRIALS`), but a batch keeps every full row (target, schedule, segments) - a few to a few hundred KiB a
+/// row on a real card, not megabytes - so a million rows is still tens to hundreds of GB. 100,000 is 100x the default and
+/// keeps the answer in the low GB at most. It is a deliberate, documented difference from the JS. The CLI keeps its flag
+/// check at the JS's 1,000,000 so the usage wording stays byte-identical, and passes the count here, so a `--trials`
+/// between the two is refused with this message (a `RangeError` that the `objective` branch treats as a usage failure,
+/// exit 2). A GUI may pass the same. The JS `Array.from({ length: n }, ...)` would allocate until V8 throws or the process
+/// dies, so anything past this refuses.
+pub const MAX_FIGHT_SEEDS: f64 = 100_000.0;
 
+/// The most blows one SAMPLED BATCH will land across all its trials. Each fight is already bounded by
+/// [`MAX_FIGHT_BLOWS`], but that cap is per fight, so `trials x maxBlows` was unbounded work. OWNER DECISION: this is
+/// **600,000,000**, which covers the full default batch (100,000 trials x the 6,000-blow default `maxBlows`) so no
+/// legitimate run is refused. It budgets the blows the rows actually report (the running [`check_batch_blows`]), not the
+/// requested `max-blows`, because a `--max-blows` of 1e15 on a fight that kills in a dozen blows is a legal request the JS
+/// prices. The trial COUNT is bounded early by [`check_batch_budget`] and `MAX_FIGHT_SEEDS`.
+pub const MAX_BATCH_BLOWS: f64 = 600_000_000.0;
+
+/// Refuse a batch whose REQUESTED trial count is past the batch ceiling, BEFORE the first fight. This is the same
+/// 100,000 ceiling as [`MAX_FIGHT_SEEDS`], checked here so an explicit `seeds` list and a generated count are refused the
+/// same way and early. `#[doc(hidden)]`.
+#[doc(hidden)]
+pub fn check_batch_budget(trials: &Value) {
+    let requested = num(trials, 0.0);
+    if requested > MAX_FIGHT_SEEDS {
+        std::panic::panic_any(crate::model_blow::JsRangeError(format!(
+            "--trials: at most {} trials are priced (the port's batch ceiling)",
+            Num(MAX_FIGHT_SEEDS).to_js_string()
+        )));
+    }
+}
+
+/// Refuse a batch that has landed more than [`MAX_BATCH_BLOWS`] across its rows (the running check, for a request
+/// under the cap whose cuts still add up). The message names the cap, since the JS has no batch budget.
+#[doc(hidden)]
+pub fn check_batch_blows(blows: f64) {
+    let limit = batch_blows_limit();
+    if blows > limit {
+        std::panic::panic_any(crate::model_blow::JsRangeError(format!(
+            "RangeError: the batch ran past the port's blow cap of {} (across all trials)",
+            Num(limit).to_js_string()
+        )));
+    }
+}
 pub fn paired_fight_seeds(count: &Value, seed: &Value) -> Vec<Value> {
     let n = js_max(0.0, num(count, 0.0).floor());
     if n > MAX_FIGHT_SEEDS {
-        std::panic::panic_any(crate::model_blow::JsRangeError(
-            "RangeError: Invalid array length".to_owned(),
-        ));
+        std::panic::panic_any(crate::model_blow::JsRangeError(format!(
+            "--trials: at most {} trials are priced (the port's batch ceiling)",
+            Num(MAX_FIGHT_SEEDS).to_js_string()
+        )));
     }
     let n = n as usize;
     let mut rng = Rng::new(safe_seed(seed).unwrap_or(0.0)).unwrap();
@@ -689,6 +728,126 @@ impl Segment {
             ("wear", Num(self.wear)),
         ])
     }
+}
+
+/// The most rows ONE BATCH will hold across every fight's trace. A per-fight cap alone does not bound a batch: 100,000
+/// fights x 1,000,000 rows each is 1e11 rows, even though each fight alone is legal. The batch's trace row count is
+/// checked after each fight against the rows they actually retain (`check_batch_trace_rows`), so a traced batch is bounded
+/// to a single fight's worth of rows and a larger trial count is refused by name. A real batch traces one fight; 1,000,000
+/// rows is ~300x a real trace.
+pub const MAX_BATCH_TRACE_ROWS: usize = 1_000_000;
+
+/// A test-visible override of [`MAX_BATCH_TRACE_ROWS`]. It DEFAULTS to the production constant (so the check is live in
+/// release) and every read is clamped to it, so a release caller could only LOWER the cap.
+static BATCH_TRACE_LIMIT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(MAX_BATCH_TRACE_ROWS);
+
+/// A test-visible override of [`MAX_TRACE_ROWS`], so a real small fight can trip the per-fight cap. `usize::MAX` in every
+/// build but the tests that set it, and every read is CLAMPED to the production constant, so a release caller that set it
+/// could only make the cap LOWER, never raise it.
+static FIGHT_TRACE_LIMIT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// A test-visible override of [`MAX_BATCH_BLOWS`], so a real short batch can trip the running batch check. `0` (never
+/// taken) in every build but the tests that set it, and every read is CLAMPED to the production constant.
+static BATCH_BLOWS_LIMIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Set the trace / batch limits for the calling test, and return a guard that restores them on drop. Every read below
+/// clamps to the production constant, so a caller outside the tests can only LOWER a cap. `#[doc(hidden)]`.
+#[doc(hidden)]
+pub struct LimitOverride {
+    fight_trace: usize,
+    batch_trace: usize,
+    batch_blows: u64,
+}
+
+impl Drop for LimitOverride {
+    fn drop(&mut self) {
+        FIGHT_TRACE_LIMIT.store(self.fight_trace, std::sync::atomic::Ordering::Relaxed);
+        BATCH_TRACE_LIMIT.store(self.batch_trace, std::sync::atomic::Ordering::Relaxed);
+        BATCH_BLOWS_LIMIT.store(self.batch_blows, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Install small limits for a test and restore them when the guard drops. `fight_trace` bounds one fight's rows,
+/// `batch_trace` the whole batch's rows, `batch_blows` the running batch count. Each is clamped to its production constant
+/// on read. `#[doc(hidden)]`: a GUI sets none of these.
+#[doc(hidden)]
+pub fn limit_override(fight_trace: usize, batch_trace: usize, batch_blows: f64) -> LimitOverride {
+    LimitOverride {
+        fight_trace: FIGHT_TRACE_LIMIT.swap(fight_trace, std::sync::atomic::Ordering::Relaxed),
+        batch_trace: BATCH_TRACE_LIMIT.swap(batch_trace, std::sync::atomic::Ordering::Relaxed),
+        batch_blows: BATCH_BLOWS_LIMIT
+            .swap(batch_blows as u64, std::sync::atomic::Ordering::Relaxed),
+    }
+}
+
+fn fight_trace_limit() -> usize {
+    FIGHT_TRACE_LIMIT
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .min(MAX_TRACE_ROWS)
+}
+
+fn batch_trace_limit() -> usize {
+    BATCH_TRACE_LIMIT
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .min(MAX_BATCH_TRACE_ROWS)
+}
+
+fn batch_blows_limit() -> f64 {
+    let set = BATCH_BLOWS_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+    if set == 0 {
+        MAX_BATCH_BLOWS
+    } else {
+        (set as f64).min(MAX_BATCH_BLOWS)
+    }
+}
+
+/// Refuse a batch that has retained more than [`MAX_BATCH_TRACE_ROWS`] trace rows across its fights, checked after each
+/// fight (the rows are the ones the rows' `trace`/`cwsTrace` (and the relay's `claimLog`/`traceAll`) actually hold, not a
+/// worst case). A per-fight cap does not multiply out, so this is the batch's own ceiling. `pub(crate)` callers are the
+/// two batch engines.
+pub(crate) fn check_batch_trace_rows(retained: usize) {
+    if retained > batch_trace_limit() {
+        std::panic::panic_any(crate::model_blow::JsRangeError(format!(
+            "RangeError: the batch ran past the port's {} trace rows (turn off trace or lower the trial count)",
+            Num(batch_trace_limit() as f64).to_js_string()
+        )));
+    }
+}
+
+/// The trace rows a retained fight row holds in `trace` and `cwsTrace` (the keys the plain engine writes).
+#[doc(hidden)]
+pub fn trace_rows_of(row: &Value) -> usize {
+    [row.get("trace"), row.get("cwsTrace")]
+        .into_iter()
+        .map(|v| v.items().len())
+        .sum()
+}
+
+/// The trace rows a retained RELAY row holds in `trace`, `traceAll` and `claimLog`.
+pub(crate) fn relay_trace_rows_of(row: &Value) -> usize {
+    [row.get("trace"), row.get("traceAll"), row.get("claimLog")]
+        .into_iter()
+        .map(|v| v.items().len())
+        .sum()
+}
+
+/// The most rows one fight's `trace`, `cwsTrace`, `claimLog`, `trace` (relay) or `traceAll` will hold. A trace is one
+/// row per blow or magic round (and the relay's per claim), so `trace: true` with a large `maxBlows` and a large `health`
+/// runs out of memory long before any blow cap; the CAPS bound the work, not the rows. A debugging trace of a real fight
+/// is a few thousand rows; 1,000,000 is ~300x that and still bounded (a row is a few hundred bytes, so ~300 MB at worst,
+/// and a real trace much less). Past it the fight raises the JS-shaped `RangeError` naming the trace. A single fight's
+/// rows are also bounded across a batch by [`MAX_BATCH_TRACE_ROWS`].
+pub const MAX_TRACE_ROWS: usize = 1_000_000;
+
+/// Push one trace row, refusing past [`MAX_TRACE_ROWS`].
+pub(crate) fn push_trace(rows: &mut Vec<Value>, row: Value) {
+    let limit = fight_trace_limit().min(MAX_TRACE_ROWS);
+    if rows.len() >= limit {
+        past_work_cap("trace row", limit as f64);
+    }
+    rows.push(row);
 }
 
 struct FightState {
@@ -1231,7 +1390,7 @@ pub fn simulate_fight_cached(
                     ] {
                         row.set(key, value);
                     }
-                    trace.push(row);
+                    push_trace(trace, row);
                 }
                 if killed && !durability {
                     break;
@@ -1353,7 +1512,7 @@ pub fn simulate_fight_cached(
                     row.set(key, value);
                 }
             }
-            trace.push(row);
+            push_trace(trace, row);
         }
         if f.hp <= 0.0 {
             f.ttk = Some(t);
@@ -1664,23 +1823,45 @@ fn batch_seeds(args: &Value) -> Vec<Value> {
     paired_fight_seeds(&Num(count), &Num(num(args.get("seed"), 0.0)))
 }
 
-pub fn simulate_fights(ch: &Value, args: &Value, book: &Spellbook) -> Result<Value, String> {
+/// A batch's seed list, refusing one longer than [`MAX_FIGHT_SEEDS`] whether it was GENERATED (which
+/// [`paired_fight_seeds`] already bounds) or passed EXPLICITLY. An explicit `seeds` list is cloned whole, so its length
+/// is checked here before any row is built - the same ceiling, and the same "at most ... trials are priced" message, as a
+/// generated count past it. Returns `None` on `seeds: []` (the caller reports the "at least one seed" error).
+#[doc(hidden)]
+pub fn batch_seeds_checked(args: &Value) -> Option<Vec<Value>> {
     let seeds = batch_seeds(args);
+    if seeds.len() as f64 > MAX_FIGHT_SEEDS {
+        std::panic::panic_any(crate::model_blow::JsRangeError(format!(
+            "--trials: at most {} trials are priced (the port's batch ceiling)",
+            Num(MAX_FIGHT_SEEDS).to_js_string()
+        )));
+    }
+    Some(seeds)
+}
+
+pub fn simulate_fights(ch: &Value, args: &Value, book: &Spellbook) -> Result<Value, String> {
+    let seeds = batch_seeds_checked(args).unwrap_or_default();
     if seeds.is_empty() {
         return Err("simulateFights: at least one seed is required".into());
     }
+    // The batch's REQUEST is refused before the first fight: a request under the cap whose rows then land past it is the
+    // running check's job (below). `trials` here is the count actually run (the explicit seeds' length included).
+    check_batch_budget(&Num(seeds.len() as f64));
     let mut cache = create_tier_cache();
     let mut opts = args.clone();
     let mut rows = Vec::with_capacity(seeds.len());
+    // The running checks: the per-fight caps do not multiply by the trial count, so the blows and the trace ROWS the
+    // rows actually retain are summed here and the batch refuses before another row is kept.
+    let mut blows = 0.0;
+    let mut trace_rows = 0usize;
     for seed in &seeds {
         opts.set("seed", seed.clone());
-        rows.push(simulate_fight_cached(
-            ch,
-            &opts,
-            book,
-            &mut cache,
-            FightRolls::default(),
-        )?);
+        let row = simulate_fight_cached(ch, &opts, book, &mut cache, FightRolls::default())?;
+        blows += row.get("blows").to_number();
+        check_batch_blows(blows);
+        trace_rows += trace_rows_of(&row);
+        check_batch_trace_rows(trace_rows);
+        rows.push(row);
     }
     drop(cache);
     if rows.iter().any(|r| matches!(r, Null)) {
@@ -1756,7 +1937,7 @@ pub fn simulate_paired_fights(
     if entries.is_empty() {
         return Err("simulatePairedFights: at least one entry is required".into());
     }
-    let seeds = batch_seeds(args);
+    let seeds = batch_seeds_checked(args).unwrap_or_default();
     let n = seeds.len() as f64;
     let mut opts = Value::Obj(args.entries().to_vec());
     opts.set("seeds", Arr(seeds.clone()));

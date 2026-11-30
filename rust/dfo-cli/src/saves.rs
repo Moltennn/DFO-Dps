@@ -269,10 +269,14 @@ pub fn list_saves() -> Result<Vec<SaveEntry>, String> {
 
 /// Resolve a save argument: a path, a save folder name, or a slot number (`src/save.js:72-94`). An empty reference
 /// takes the newest save.
+///
+/// A reference that is a PATH is tried first, before `list_saves`: an explicit `--save /…/SaveData.txt` should not read
+/// every `SaveInfo.txt` under the user-data folder (the audit's finding: one bad file there could stall an explicit
+/// path). The JS lists first because it passes a `home` default; the observable resolution is the same, and a path that
+/// exists wins on both sides.
 pub fn resolve_save(reference: &str) -> Result<SaveEntry, String> {
-    let saves = list_saves()?;
     if reference.is_empty() {
-        return saves
+        return list_saves()?
             .into_iter()
             .next()
             .ok_or_else(|| format!("no saves found under {}", saves_dir().to_string_lossy()));
@@ -303,6 +307,7 @@ pub fn resolve_save(reference: &str) -> Result<SaveEntry, String> {
             character: String::new(),
         });
     }
+    let saves = list_saves()?;
     let wanted = if reference.chars().all(|c| c.is_ascii_digit()) {
         format!("SAVE{reference}")
     } else {
@@ -386,7 +391,7 @@ mod tests {
         let json = serde_json::from_str("1.00000000000000011102230246251565404236316680908203126")
             .unwrap();
         assert_eq!(
-            crate::js_json::json_to_value(&json),
+            crate::js_json::json_to_value(&json).expect("a small document"),
             Value::Num(f64::from_bits(1.0f64.to_bits() + 1))
         );
     }

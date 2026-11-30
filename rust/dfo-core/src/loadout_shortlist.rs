@@ -201,8 +201,8 @@ pub fn shortlist_loadouts_with(
         )));
     }
     // A sampled shortlist prices every candidate on this many fights; the JS `Array.from` would allocate until V8 throws.
-    // The cap is the CLI's own `--trials` ceiling (`simulate_fight::MAX_FIGHT_SEEDS`), so the core never refuses a count
-    // the CLI accepts, and it sits far below an allocation that hurts.
+    // The batch ceiling (`simulate_fight::MAX_FIGHT_SEEDS`, 100,000) is lower than the CLI flag's JS-shaped 1,000,000, a
+    // deliberate difference: every trial keeps a full row. A larger count is refused here with the core's message.
     if opts.trials > crate::simulate_fight::MAX_FIGHT_SEEDS {
         return Err(err(format!(
             "--trials: at most {} trials are priced",

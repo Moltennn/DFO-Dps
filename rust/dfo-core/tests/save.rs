@@ -6,6 +6,39 @@ mod common;
 use dfo_core::save::*;
 use dfo_core::value::Value;
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// LOCAL INVARIANT (the audit's finding, not a JS number): `characterFromSave` spreads `save.items`, `save.spells` and
+/// every array field through `spread`, and the port built that object with one `Value::set` per element - each `set`
+/// scanned the whole entry list and allocated in `index_key`, so a long item or string was quadratic (minutes for
+/// 200,000 units). The JS spread is linear. 50,000 units is small enough to run on every gate and large enough that a
+/// quadratic pass would miss a generous ceiling; a legal save's items are a few hundred units.
+#[test]
+fn a_long_spread_item_imports_within_a_generous_time_limit() {
+    let long: String = std::iter::repeat_n('a', 50_000).collect();
+    let save = Value::Obj(vec![
+        (
+            "items".into(),
+            Value::Arr(vec![Value::Str(long.clone()), Value::Str(long)]),
+        ),
+        (
+            "stats".into(),
+            Value::Obj(vec![("strength".into(), Value::Num(50.0))]),
+        ),
+    ]);
+    let started = Instant::now();
+    let ch = character_from_save(&save, &Value::Obj(vec![]));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "a 50,000-unit item import took {elapsed:?}; it must be linear, not quadratic"
+    );
+    // The spread string's own keys: index 0 is its first character, and the last key is 49999.
+    let item = ch.get("items").items()[0].clone();
+    assert_eq!(item.get("0"), &Value::Str("a".into()));
+    assert_eq!(item.get("49999"), &Value::Str("a".into()));
+    assert_eq!(item.entries().len(), 50_000);
+}
 
 #[test]
 fn save_helpers_match_the_js_vectors() {

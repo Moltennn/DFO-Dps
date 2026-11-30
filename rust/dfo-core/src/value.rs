@@ -578,9 +578,21 @@ fn write_str(s: &str, out: &mut String) {
 
 /// Parse one token (the whole text must be one value). Strict: lowercase hex only, no spaces, no trailing text.
 pub fn parse(text: &str) -> Result<Value, CodecError> {
+    parse_with_limit(text, MAX_PARSE_DEPTH)
+}
+
+/// The most nested values [`parse`] will read, counting the outermost. The parser is recursive, so a document of
+/// 100,000 `[` overflows the stack (a SIGSEGV a GUI's `guard` CANNOT catch); this turns it into an ordinary `CodecError`
+/// first. 1,000 is far past the ~20 a generated row nests and past any save-shaped record; JSON's own readers commonly
+/// stop near this. A document of N brackets nests N+1 values, so this admits 999 brackets.
+pub const MAX_PARSE_DEPTH: usize = 1_000;
+
+fn parse_with_limit(text: &str, limit: usize) -> Result<Value, CodecError> {
     let mut p = Parser {
         b: text.as_bytes(),
         i: 0,
+        depth: 0,
+        limit,
     };
     let v = p.value()?;
     if p.i != p.b.len() {
@@ -592,6 +604,10 @@ pub fn parse(text: &str) -> Result<Value, CodecError> {
 struct Parser<'a> {
     b: &'a [u8],
     i: usize,
+    /// The bracket nesting the recursive `value()` is inside.
+    depth: usize,
+    /// The deepest nesting allowed (`0` means "no limit", which only a test uses).
+    limit: usize,
 }
 
 impl Parser<'_> {
@@ -653,6 +669,17 @@ impl Parser<'_> {
     }
 
     fn value(&mut self) -> Result<Value, CodecError> {
+        self.depth += 1;
+        if self.limit > 0 && self.depth > self.limit {
+            self.depth -= 1;
+            return Err(self.err("nested deeper than the parser's limit"));
+        }
+        let value = self.nested_value();
+        self.depth -= 1;
+        value
+    }
+
+    fn nested_value(&mut self) -> Result<Value, CodecError> {
         match self.bump()? {
             b'u' => Ok(Value::Undefined),
             b'n' => Ok(Value::Null),
@@ -863,6 +890,30 @@ mod tests {
         assert_eq!(string_to_number("-Infinity"), f64::NEG_INFINITY);
         assert!(string_to_number("\u{85}7").is_nan());
         assert_eq!(string_to_number("\u{feff}7"), 7.0);
+    }
+
+    #[test]
+    fn a_document_nested_past_the_depth_limit_is_a_parse_error_not_a_stack_overflow() {
+        // LOCAL INVARIANT (a port guard): the parser recurses per bracket, so 100,000 `[` would SIGSEGV (which `guard`
+        // cannot catch); it is a `CodecError` first. 1,000 is far past the ~20 a generated row nests.
+        let deep = format!("{}u{}", "[".repeat(5_000), "]".repeat(5_000));
+        let err = parse(&deep).expect_err("a document 5,000 deep is refused");
+        assert!(err.to_string().contains("limit"), "{err}");
+        // At the limit it still reads: N brackets nest N+1 values, so the ceiling admits `MAX_PARSE_DEPTH - 1` brackets.
+        let at = format!(
+            "{}u{}",
+            "[".repeat(MAX_PARSE_DEPTH - 1),
+            "]".repeat(MAX_PARSE_DEPTH - 1)
+        );
+        assert!(parse(&at).is_ok());
+        let over = format!(
+            "{}u{}",
+            "[".repeat(MAX_PARSE_DEPTH),
+            "]".repeat(MAX_PARSE_DEPTH)
+        );
+        assert!(parse(&over).is_err(), "one bracket past the ceiling");
+        let small = format!("{}u{}", "[".repeat(20), "]".repeat(20));
+        assert!(parse(&small).is_ok());
     }
 
     #[test]

@@ -579,6 +579,26 @@ fn usage_refusals_match_the_js() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_trial_count_above_the_port_ceiling_is_refused_before_the_shortlist_runs() {
+    // DELIBERATE DIFFERENCE (`rust/FORGE-API.md` section 9): the JS accepts up to 1,000,000 trials; the port's batch
+    // ceiling is the core's 100,000 (a retained row per trial is many GB). The JS runs this input, so the refusal is a
+    // local invariant, not a differential: exit 2, the cap named, no page written.
+    let root = temp_root("shortlist-ceiling");
+    let page = root.join("loadouts.html");
+    let got = rust(
+        &["loadout", "--shortlist", "1", "--trials", "100001"],
+        &root,
+    );
+    assert_eq!(got.status.code(), Some(2), "rust");
+    let err = String::from_utf8_lossy(&got.stderr);
+    assert!(err.contains("at most"), "{err}");
+    assert!(err.contains("100000"), "{err}");
+    assert!(got.stdout.is_empty(), "no stdout before a refusal");
+    assert!(!page.exists(), "no page for a refusal");
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// One "the JS accepts it, this CLI refuses it by name" case in its own temp root. Each case costs a full JS loadout
 /// run (minutes on a cold cache), so each is its own `#[test]`: under the gate's per-test queue they run side by side.
 fn refused_but_accepted_by_the_js(label: &str, args: &[&str]) {

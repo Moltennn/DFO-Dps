@@ -379,7 +379,9 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   `saves::standard_spells` also reproduces the JS module cache's precedence for `spell`/`spells` (`--data` only when the
   launcher has no usable config), and `saves::load_spellbook_from` is the same bounded read over an explicit directory.
   `build`, `rank`, `enchant`, `tradeoff`, `spell` and `spells` use that book (or the cached one) for Cast When Strikes
-  and spell prices, so a save's spells price as the JS does. A missing/malformed config, a falsy `arena2Path` and a
+  and spell prices, so a save's spells price as the JS does; so do `scale`, `graph`, `report`, `compare`, `objective`,
+  `imprints`, `enchant-plan`, `theory`, `loadout` and `weapons` wherever they price a proc (every command that builds a
+  character runs the same book load). A missing/malformed config, a falsy `arena2Path` and a
   missing or unreadable file each give the empty book, exactly the JS `try`/`catch` fallback; a truthy non-string
   `arena2Path` gives the empty book but still fills the cache, as the JS `path.join` throw does. The read is bounded at
   8 MiB (a port guard, not a JS behaviour). The core never reads a config or an ambient book.
@@ -403,13 +405,25 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   for an f64 (`1e400`) is a parse error where `JSON.parse` gives `Infinity`, and a malformed document's message is
   `serde_json`'s, not V8's (both exit 2 for `build`/`rank`, one `save:` line and exit 0 for `doctor`).
 - **Hostile input.** The save read is bounded at 64 MiB and the parser refuses a document past its nesting limit, so a
-  runaway or crafted file is an ordinary error. `SaveInfo.txt` is optional: a missing or malformed one is ignored.
-  Four crash paths have a guard instead of an OOM or a panic report: a `scale`/`graph` range whose `v + step` never
+  runaway or crafted file is an ordinary error. `SaveInfo.txt` is optional: a missing or malformed one is ignored. An
+  explicit `--save` path is resolved BEFORE the saves folder is listed, so a bad file elsewhere cannot stall it. Four
+  crash paths have a guard instead of an OOM or a panic report: a `scale`/`graph` range whose `v + step` never
   advances (or asks for more than `MAX_SCALE_POINTS` points), a probe player group that is non-integer or past
   `MAX_PROBE_PLAYERS` filled players (both the JS `RangeError`, `Invalid array length`), a closed/full stdout (the JS
   keeps its exit status), and an argument with an invalid UTF-8 byte (the JS reads `argv` lossily). A panic the core
   raises for a corrupt save (a write onto a primitive) prints its one line and exits 1, the JS crash shape, never a
   panic report.
+  Four more hand-made-record bounds, each with its own value in `FORGE-API.md` section 9: a save's Willpower sized an
+  `enemyTypeBonusValues` allocation (`target::MAX_ENEMY_TYPE_BONUS`, and `rolls x bonuses` against
+  `MAX_ENUMERATED_BLOWS`), a probe capture copied its chart per fight (`probe::MAX_PROBE_COPY_BYTES`), a sampled batch
+  kept every row (the CLI flag's JS-shaped 1,000,000, the core's 100,000-trial batch ceiling, and
+  `simulate_fight::MAX_BATCH_BLOWS` = 600,000,000 checked early against `trials x max-blows`), and a JSON
+  document grew past its node budget (`js_json::MAX_JSON_NODES`, enforced while parsing). A parse deeper than
+  `value::MAX_PARSE_DEPTH`, a trace past `simulate_fight::MAX_TRACE_ROWS` or a traced batch past
+  `MAX_BATCH_TRACE_ROWS`, and more than `model_blow::MAX_ECHO_POWERS` echoes are refused the same way.
+  `--out` refuses a path inside the game's data (`Saves/**` or the launcher's `config.json`; a page write is never a save
+  editor), and control bytes a save or capture smuggles into a terminal card are shown as U+FFFD (`main`'s
+  `for_terminal`).
   `dfo-cli/tests/cli_hardening.rs` pins all of them.
 - **Differential.** `dfo-cli/tests/build.rs` spawns `node bin/dfo-dps.js build ...` and the Rust binary on the same
   arguments: stdout must match byte for byte for both the text card and `--json`, over theory and save-backed characters,

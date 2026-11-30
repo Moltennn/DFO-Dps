@@ -13,8 +13,10 @@ use crate::{
     rolls::Rolls,
     round::{js_max, js_min, math_round, to_uint32},
     simulate_fight::{
-        blow_budget, create_attack_schedule, health_segment, horizon, paired_fight_seeds,
-        past_work_cap, summarize, wilson_interval, MAX_FIGHT_BLOWS, MAX_FIGHT_ROUNDS,
+        batch_seeds_checked, blow_budget, check_batch_blows, check_batch_budget,
+        check_batch_trace_rows, create_attack_schedule, health_segment, horizon, past_work_cap,
+        push_trace, relay_trace_rows_of, summarize, wilson_interval, MAX_FIGHT_BLOWS,
+        MAX_FIGHT_ROUNDS,
     },
     spells::{Spellbook, MAGIC_ROUND_SECONDS},
     value::Value::{self, Arr, Bool, Null, Num, Str, Undefined},
@@ -80,19 +82,22 @@ impl Ledger {
         self.clipped[kind] += r.clipped;
         self.last_billed = js_max(self.last_billed, t);
         if let Some(rows) = &mut self.log {
-            rows.push(obj([
-                ("t", Num(t)),
-                ("kind", s(KINDS[kind])),
-                ("hand", hand),
-                ("claim", Num(claim)),
-                ("got", Num(r.got)),
-                ("accepted", Bool(r.accepted)),
-                ("reason", s(r.reason.as_str())),
-                ("clipped", Num(r.clipped)),
-                ("bucket", Num(r.bucket_after)),
-                ("tokens", Num(r.tokens_after)),
-                ("hp", Num(r.hp_after)),
-            ]));
+            push_trace(
+                rows,
+                obj([
+                    ("t", Num(t)),
+                    ("kind", s(KINDS[kind])),
+                    ("hand", hand),
+                    ("claim", Num(claim)),
+                    ("got", Num(r.got)),
+                    ("accepted", Bool(r.accepted)),
+                    ("reason", s(r.reason.as_str())),
+                    ("clipped", Num(r.clipped)),
+                    ("bucket", Num(r.bucket_after)),
+                    ("tokens", Num(r.tokens_after)),
+                    ("hp", Num(r.hp_after)),
+                ]),
+            );
         }
         if self.engine.killed() && self.source.is_none() {
             self.source = Some(SOURCES[kind]);
@@ -615,33 +620,39 @@ fn run(
                 ("hp", Num(ledger.engine.hp())),
             ];
             if let Some(rows) = &mut trace_all {
-                rows.push(record(
-                    fields
-                        .iter()
-                        .cloned()
-                        .chain([
-                            ("warded", Bool(warded)),
-                            ("raw", raw),
-                            ("claim", claim.clone()),
-                        ])
-                        .chain(sampled.iter().cloned())
-                        .chain(tail.iter().cloned()),
-                ));
+                push_trace(
+                    rows,
+                    record(
+                        fields
+                            .iter()
+                            .cloned()
+                            .chain([
+                                ("warded", Bool(warded)),
+                                ("raw", raw),
+                                ("claim", claim.clone()),
+                            ])
+                            .chain(sampled.iter().cloned())
+                            .chain(tail.iter().cloned()),
+                    ),
+                );
             }
             if let (Some(rows), Some(r)) = (&mut trace, result) {
-                rows.push(record(
-                    fields
-                        .into_iter()
-                        .chain([("claim", claim)])
-                        .chain(sampled)
-                        .chain([
-                            ("clipped", Num(r.clipped)),
-                            ("bucketClip", Num(r.bucket_clip)),
-                            ("capClip", Num(r.cap_clip)),
-                            ("healthClip", Num(r.health_clip)),
-                        ])
-                        .chain(tail),
-                ));
+                push_trace(
+                    rows,
+                    record(
+                        fields
+                            .into_iter()
+                            .chain([("claim", claim)])
+                            .chain(sampled)
+                            .chain([
+                                ("clipped", Num(r.clipped)),
+                                ("bucketClip", Num(r.bucket_clip)),
+                                ("capClip", Num(r.cap_clip)),
+                                ("healthClip", Num(r.health_clip)),
+                            ])
+                            .chain(tail),
+                    ),
+                );
             }
         }
         next_round.run(&mut ledger, t, true, false)?;
@@ -758,22 +769,28 @@ pub fn simulate_relay_fights_with_rolls(
     book: &Spellbook,
     mut rolls: Option<&mut dyn Rolls>,
 ) -> Result<Value, String> {
-    let seeds = if let Arr(seeds) = args.get("seeds") {
-        seeds.clone()
-    } else {
-        let trials = js_max(1.0, num(args.get("trials"), 1000.0).floor());
-        paired_fight_seeds(&Num(trials), &Num(num(args.get("seed"), 0.0)))
-    };
+    let seeds = batch_seeds_checked(args).unwrap_or_default();
     if seeds.is_empty() {
         return Err("simulateRelayFights: at least one seed is required".into());
     }
+    // The batch's REQUEST is refused before the first fight, as `simulate_fights` does.
+    check_batch_budget(&Num(seeds.len() as f64));
     let mut cache = Cache::new();
     let mut rows = Vec::with_capacity(seeds.len());
+    // The batch's work and trace budgets, as `simulate_fights`: the blows are the relay row's `attacks`, and the trace rows
+    // are what `trace`/`traceAll`/`claimLog` actually retain, summed over every trial.
+    let mut blows = 0.0;
+    let mut trace_rows = 0usize;
     for seed in &seeds {
         let mut opts = args.clone();
         opts.set("seed", seed.clone());
         let trial_rolls = rolls.as_mut().map(|r| &mut **r as &mut dyn Rolls);
-        rows.push(run(ch, &opts, book, Some(&mut cache), trial_rolls)?);
+        let row = run(ch, &opts, book, Some(&mut cache), trial_rolls)?;
+        blows += row.get("attacks").to_number();
+        check_batch_blows(blows);
+        trace_rows += relay_trace_rows_of(&row);
+        check_batch_trace_rows(trace_rows);
+        rows.push(row);
     }
     if rows.iter().any(|r| matches!(r, Null)) {
         return Ok(Null);

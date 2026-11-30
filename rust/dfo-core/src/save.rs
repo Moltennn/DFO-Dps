@@ -247,27 +247,29 @@ fn or_default(v: &Value, fallback: Value) -> Value {
 /// hold, so that index is left out: the same undefined read as `Value::prop` on such a half (value.rs:278). The one
 /// reader that could meet a spread string is `resolve_spells` (spells.rs), which keeps an object only with an `effects`
 /// array; an index key never gives one, so a spell string resolves as the JS does (spells.js:103).
+///
+/// The entries are built in ONE pass, not one `Value::set` per element: `set` scans the whole entry list (and allocates
+/// in `index_key` per comparison), so a 50,000-unit spread string took 65 s - quadratic, where the JS spread is linear
+/// (the audit's finding). The keys are unique indices in ascending order, which is the order `set` would build anyway.
 fn spread(v: &Value) -> Value {
     match v {
         Value::Obj(entries) => Value::Obj(entries.clone()),
-        Value::Arr(items) => {
-            let mut out = Value::Obj(Vec::new());
-            for (i, item) in items.iter().enumerate() {
-                out.set(&i.to_string(), item.clone());
-            }
-            out
-        }
-        Value::Str(s) => {
-            let mut out = Value::Obj(Vec::new());
-            for (i, unit) in s.encode_utf16().enumerate() {
-                if let Ok(half) = String::from_utf16(&[unit]) {
-                    out.set(&i.to_string(), Value::Str(half));
-                }
-            }
-            out
-        }
+        Value::Arr(items) => Value::Obj(index_entries(items.iter().cloned().enumerate())),
+        Value::Str(s) => Value::Obj(index_entries(s.encode_utf16().enumerate().filter_map(
+            |(i, unit)| {
+                String::from_utf16(&[unit])
+                    .ok()
+                    .map(|half| (i, Value::Str(half)))
+            },
+        ))),
         _ => Value::Obj(Vec::new()),
     }
+}
+
+/// `(index, value)` pairs as the own keys of a JS object built in ascending index order (`{ 0: a, 1: b, ... }`),
+/// without a `Value::set` per key (which rescans the list, so building this way is quadratic).
+fn index_entries(pairs: impl Iterator<Item = (usize, Value)>) -> Vec<(String, Value)> {
+    pairs.map(|(i, v)| (i.to_string(), v)).collect()
 }
 
 /// `Object.entries(v)` for the two kinds that are `typeof 'object'`: an object's own keys, an array's indices.

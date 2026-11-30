@@ -407,6 +407,10 @@ pub fn fight_summary(samples: &[Value], opts: &Value) -> Value {
 
     let mut warded_s = 0.0;
     let mut sub_map: Vec<(Value, f64)> = Vec::new();
+    // A JS `Map` keyed by `sub` (SameValueZero). The port's `same_value_zero` matches primitives by value and never
+    // matches two objects, so a primitive key has an exact hashable form and a non-primitive one always starts a new
+    // entry; indexing the first case keeps this linear (the audit's finding: a unique `sub` per sample was quadratic).
+    let mut sub_index: std::collections::HashMap<SubKey, usize> = std::collections::HashMap::new();
     for i in 1..samples.len() {
         let dt = (samples[i].get("t").to_number() - samples[i - 1].get("t").to_number()) / 1000.0;
         let prev = samples[i - 1].get("boss");
@@ -427,9 +431,14 @@ pub fn fight_summary(samples: &[Value], opts: &Value) -> Value {
         } else {
             s("(no sub-phase)")
         };
-        match sub_map.iter_mut().find(|(k, _)| k.same_value_zero(&name)) {
-            Some((_, seconds)) => *seconds += dt,
-            None => sub_map.push((name, dt)),
+        match SubKey::of(&name).and_then(|key| sub_index.get(&key).copied()) {
+            Some(i) => sub_map[i].1 += dt,
+            None => {
+                if let Some(key) = SubKey::of(&name) {
+                    sub_index.insert(key, sub_map.len());
+                }
+                sub_map.push((name, dt));
+            }
         }
     }
     sub_map.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -568,6 +577,77 @@ pub fn chart_totals(chart: &Value) -> Value {
     ])
 }
 
+/// The most heap a capture summary will ask for across its per-fight fields, in bytes of the `Value` tree it builds.
+/// `summarizeProbe` (`src/probe.js:194-212`) sets the SAME `chart` on every fight, re-derives its `chartTop`, and copies
+/// `levels`, the gate, `playerEnd`, the content and the name/sub strings, plus its own `curve` and `dpsCurve` (one row
+/// per sample). A 1 MB chart pasted onto 10,000 fights, or a 5,000-long `levels` list rebuilt per fight, is the memory
+/// the answer asks for. A real capture is one fight group of tens of rows and a few dozen levels, a few hundred KiB, so
+/// 64 MiB leaves room for a huge but honest capture and refuses a crafted one far below an OOM.
+pub const MAX_PROBE_COPY_BYTES: usize = 64 * 1024 * 1024;
+
+/// The bytes one [`Value`] tree occupies, counted the way it will be stored: a `Value` is an enum of at most 32 bytes (a
+/// `String` is 24, an `f64` 8), a string owns its buffer, and an array or object owns its element/entry vector. This is
+/// the number that decides whether a clone will fit in memory, so the per-fight guard is an actual byte budget, not a
+/// node count that can be 40x off.
+pub fn value_bytes(v: &Value) -> usize {
+    const SLOT: usize = std::mem::size_of::<Value>();
+    match v {
+        Obj(entries) => {
+            SLOT + entries.capacity().max(entries.len()) * std::mem::size_of::<(String, Value)>()
+                + entries
+                    .iter()
+                    .map(|(k, val)| k.capacity() + value_bytes(val))
+                    .sum::<usize>()
+        }
+        Arr(items) => {
+            SLOT + items.capacity().max(items.len()) * SLOT
+                + items.iter().map(value_bytes).sum::<usize>()
+        }
+        Str(s) => SLOT + s.capacity(),
+        _ => SLOT,
+    }
+}
+
+/// The bytes a fight's `levels` copy costs: the array's slots plus a `Value::Num` each (plus the `Arr` head).
+fn levels_bytes(levels: &[f64]) -> usize {
+    std::mem::size_of::<Value>() * (1 + levels.len() + levels.len())
+}
+
+/// The hashable identity of a `boss.sub` a JS `Map` could match by SameValueZero: a string by content, a number by its
+/// bits (`+0` and `-0` are the same key, every NaN the same key), a boolean or `null`/`undefined` by value. An object or
+/// array is delimited by identity in the JS, and a [`Value`] carries none, so it is `None` and always a new entry.
+#[derive(PartialEq, Eq, Hash)]
+enum SubKey {
+    Str(String),
+    /// The number's bits, with `+0` folded to `-0`'s bits and any NaN to one canonical value (SameValueZero).
+    Num(u64),
+    Bool(bool),
+    Null,
+    Undefined,
+}
+
+impl SubKey {
+    fn of(v: &Value) -> Option<Self> {
+        Some(match v {
+            Str(s) => SubKey::Str(s.clone()),
+            Num(n) => {
+                let bits = if *n == 0.0 {
+                    0.0f64.to_bits()
+                } else if n.is_nan() {
+                    f64::NAN.to_bits()
+                } else {
+                    n.to_bits()
+                };
+                SubKey::Num(bits)
+            }
+            Bool(b) => SubKey::Bool(*b),
+            Null => SubKey::Null,
+            Undefined => SubKey::Undefined,
+            Obj(_) | Arr(_) => return None,
+        })
+    }
+}
+
 /// `summarizeProbe(data, {level, players})` (`:194-212`): every fight the capture holds.
 pub fn summarize_probe(data: &Value, opts: &Value) -> Result<Value, String> {
     if !data.truthy() || !matches!(data.get("version"), Num(n) if *n == 1.0) {
@@ -603,7 +683,35 @@ pub fn summarize_probe(data: &Value, opts: &Value) -> Result<Value, String> {
     let chart_text = format!("{} {} {}", part("sub"), part("title"), part("text")).to_lowercase();
     let chart_kill = chart_text.contains("has fallen") || chart_text.contains("fallen -");
 
-    let battles: Vec<Value> = split_fights(&samples, 5000.0, 1.0)
+    // Every fight copies the capture's chart, its chartTop, the levels array, the gate, `playerEnd`, the content, the
+    // name/sub strings and its own curve/dpsCurve. Charge all of them per fight BEFORE the first clone, so a capture
+    // that repeats any of them across fights cannot allocate past the budget.
+    let fights = split_fights(&samples, 5000.0, 1.0);
+    let chart_top_value = chart_top(chart);
+    let shared = levels_bytes(&levels)
+        + value_bytes(&nz(data.get("gate"), Null))
+        + value_bytes(&nz(
+            data.get("playerEnd"),
+            nz(data.get("playerStart"), Null),
+        ))
+        + value_bytes(&nz(data.get("content"), Undefined))
+        + value_bytes(chart)
+        + value_bytes(&chart_top_value);
+    // The curve is one `{t, hp}` row per sample OF THAT FIGHT, the dpsCurve one `{x, y}` row per positive step; charge
+    // both per fight, plus a slot of headroom for the rest of the summary record.
+    let row_bytes = value_bytes(&obj([("t", Num(0.0)), ("hp", Num(0.0))]))
+        + value_bytes(&obj([("x", Num(0.0)), ("y", Num(0.0))]));
+    let sample_bytes: usize = fights
+        .iter()
+        .map(|fight| fight.len() * row_bytes + std::mem::size_of::<Value>() * 8)
+        .sum();
+    let total = fights.len() * shared + sample_bytes;
+    if total as f64 > MAX_PROBE_COPY_BYTES as f64 {
+        std::panic::panic_any(crate::model_blow::JsRangeError(
+            "RangeError: Invalid array length".to_owned(),
+        ));
+    }
+    let battles: Vec<Value> = fights
         .into_iter()
         .map(|fight| {
             let first = &fight[0];
@@ -647,7 +755,7 @@ pub fn summarize_probe(data: &Value, opts: &Value) -> Result<Value, String> {
                 ]),
             );
             out.set("chart", nz(chart, Null));
-            out.set("chartTop", chart_top(chart));
+            out.set("chartTop", chart_top_value.clone());
             out
         })
         .collect();

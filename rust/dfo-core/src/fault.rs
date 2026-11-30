@@ -60,9 +60,18 @@ thread_local! {
 
 static HOOK: Once = Once::new();
 
+/// Whether [`HOOK`] has actually installed the chain (a `chain_hook` declined during an unwind does not count).
+static HOOK_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Put a hook in place that delegates to the hook it found, quieting only this thread's guarded panics. It never
-/// restores anything, so a later thread's guard sees a chain, not a swap.
+/// restores anything, so a later thread's guard sees a chain, not a swap. Skipped while the thread is unwinding: a
+/// `guard` whose FIRST call runs in a `Drop` during another panic cannot take the hook (`take_hook` panics from inside
+/// an unwind, a double panic that aborts the process). Without it, the inner panic's message is reported through the
+/// hook still in place - `guard` still catches it - which is the documented one-time cost.
 fn chain_hook() {
+    if std::thread::panicking() {
+        return;
+    }
     let host = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if DEPTH.with(Cell::get) == 0 {
@@ -80,7 +89,12 @@ pub fn chain_hook_for_test() {
 
 /// Run `f`, answering its value or the fault a panic stands for. See the module docs for the rules.
 pub fn guard<T>(f: impl FnOnce() -> T) -> Result<T, CoreFault> {
-    HOOK.call_once(chain_hook);
+    // `Once::call_once` marks the hook done even when `chain_hook` declines during an unwind, so a later, settled guard
+    // would never install it; this keeps trying until one call is not unwinding.
+    if !HOOK_INSTALLED.load(std::sync::atomic::Ordering::Relaxed) && !std::thread::panicking() {
+        HOOK.call_once(chain_hook);
+        HOOK_INSTALLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     /// Restores the depth on the way out, including when `f` panics (its drop runs during the unwind `catch_unwind`
     /// catches). `Drop` can be called during an unwind, and it must not panic: it cannot.
     struct Depth;
