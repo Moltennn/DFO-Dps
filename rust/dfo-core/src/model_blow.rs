@@ -871,9 +871,10 @@ pub fn mastery_pct(ch: &Value, w: &Value, opts: &Value) -> f64 {
 /// not a mastery percent. One blow adds an integer uniform on `[floor(s/10), floor(s/5)]`, `s` = the attacker's
 /// gear points for the weapon's skill. The card enumerates every integer, so its mean and full support are exact.
 /// The guards are the target's (`!isPlayer && !warded`) and the attacker's (online, not a peer, not a mentor, not
-/// the beast, a real weapon skill that is not Hand-to-Hand). `ASSUMPTION:` unknown - the carried-chain ratio
-/// `e/(1+e+a)` a later blow of a chain reads is not traced; this model applies only the flat add. `duelGearAdd`
-/// (a peer's copy) and the `sigilDueling()` gate are unmodelled: there is no duel state here.
+/// the beast, a real weapon skill that is not Hand-to-Hand). The same seam's ratio
+/// `s = a > 0 ? max(0, raw)/max(1, raw + a) : 1` is `Sy`'s own answer and is what the weapon's wear is scaled by
+/// ([`gear_wear_ratios`]); only the wear path reads it. `ASSUMPTION:` the `duelGearAdd` peer copy and the
+/// `sigilDueling()` gate are unmodelled: there is no duel state here.
 pub fn gear_blow_add(
     ch: &Value,
     w: &Value,
@@ -914,6 +915,38 @@ pub fn gear_blow_add(
         return None;
     }
     Some(((s / 10.0).floor(), (s / 5.0).floor()))
+}
+
+/// `Sy`'s ratio for one raw roll and its add: `a > 0 ? max(0, raw)/max(1, raw + a) : 1`. The `raw` is the roll BEFORE
+/// `damagePct`, `bonusDamage`, Strength and the material. Drift finding WEAR-14631.
+pub fn gear_ratio(raw: f64, add: f64) -> f64 {
+    if add > 0.0 {
+        js_max(0.0, raw) / js_max(1.0, raw + add)
+    } else {
+        1.0
+    }
+}
+
+/// The wear ratios `Sy` writes, one per blow the card enumerates, in `damage_model`'s order (adds outer, rolls inner).
+/// `None` when the hand has no add range (fists, wraps, 14512, a refused target). The ratio is the wear input only:
+/// `damage_model`'s output is unchanged. Drift finding WEAR-14631 (`dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:229764
+/// @0.1.14631` `Sy()`, cited as weak evidence in `CHANGELOG-MECHANICS.md`).
+pub fn gear_wear_ratios(w: &Value, gear: Option<(f64, f64)>) -> Option<Vec<f64>> {
+    let (lo, hi) = gear?;
+    let (r0, r1) = (read(w, "min", f64::NAN), read(w, "max", f64::NAN));
+    // The same JS limits `damage_model` applies: a NaN/huge range must raise the same error, not spin.
+    check_enumeration(Some((lo, hi)), r0, r1);
+    let mut out = Vec::new();
+    let mut add = lo;
+    while add <= hi {
+        let mut r = r0;
+        while r <= r1 {
+            out.push(gear_ratio(r, add));
+            r += 1.0;
+        }
+        add += 1.0;
+    }
+    Some(out)
 }
 
 pub fn loot_power_terms(powers: &[Value], t: Option<&target::Target>, opts: &Value) -> (f64, f64) {

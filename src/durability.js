@@ -47,12 +47,20 @@ export const dice100 = (chance, roll) => Math.floor(roll * 100) < chance;
  * One blow's wear on the port's actual scale: `CONDITION_WEAR_SCALE` 1 and `DFU_WEAR_MULTIPLE` 1 (systems/equip.js:500-568),
  * so `dfuBlowWear`/`blowWear` is the identity and draws nothing. The only draw is the 20% floor roll, and only when the
  * integer amount is 0 (damage 1..4). `rolls` is the fight's condition stream.
+ *
+ * `wearDamage` is the amount `damageEquipment` is HANDED, `damage` the blow that went through the target's defence
+ * (`T`). The 0.1.14631 law (drift finding WEAR-14631) hands `trunc(T * s)`, the gear-wear ratio `s`; the floor roll's
+ * gate is `T > 0`, not `wearDamage > 0` - the shipped leaf's `r === 0 && dice100(20)` has no check on its `n`. See
+ * `CHANGELOG-MECHANICS.md` WEAR-14631 for the shipped-build offsets. `blowWear` is the unscaled arm.
  */
-export function blowWear(damage, rolls) {
-  let amount = wearAmount(damage);
+export function blowWearScaled(damage, wearDamage, rolls) {
+  let amount = wearAmount(wearDamage);
   if (amount === 0 && damage > 0 && dice100(WEAR_FLOOR_CHANCE, rolls())) amount = 1;
   return amount;
 }
+
+/** The unscaled arm (`wearDamage == damage`, 14512 and every no-gear build). */
+export const blowWear = (damage, rolls) => blowWearScaled(damage, damage, rolls);
 
 /** One CWS row's bill; a relay stand-in (`spareGear`) pays none (enchantments.js:1066-1072). */
 export const cwsBill = (target) => (target?.spareGear ? 0 : CWS_CONDITION_COST);

@@ -40,7 +40,7 @@ import { blowFightTier, createBlowSampler } from './blowOutcomes.js';
 import { cwsEligible, cwsRows, equipTableForFight, equippedForFight, resolveCwsCast, spellPowerInputs, tickActiveEffects } from './cws.js';
 import { MAGIC_ROUND_SECONDS } from './spells.js';
 import { createRng } from './rng.js';
-import { blowWear, cloneItem, conditionPct, cwsBill, makeOwner, wearItem } from './durability.js';
+import { blowWearScaled, cloneItem, conditionPct, cwsBill, makeOwner, wearItem } from './durability.js';
 import { healthThresholds } from './fight.js';
 import { DUAL, FLURRY_TICKS, offHandHold } from './dualWield.js';
 import {
@@ -409,7 +409,7 @@ export function simulateFight(ch, args = {}) {
       ...fightScenario, target, health: pool, healthShare: mid, hand,
       ...(isDual && !fightScenario.dual ? { dual: true } : {}),
       ...(durability && hand === 'main' && item ? { weapon: weaponOf(item) } : {}),
-    });
+    }, { wearSplit: durability });
     s = { tier, sampler: createBlowSampler(tier), mid, band };
     cache.set(key, s);
     return s;
@@ -502,12 +502,16 @@ export function simulateFight(ch, args = {}) {
     t = tNow;
     blows += 1;
     // Ordinary wear: damageEquipment at the core's tail, BEFORE the whole draw and the Strikes payload
-    // (formulas.js:769, :826-836). The damage is what went through the core (`strikesDamage`), not the post-payload
-    // blow; a spareGear target wears nothing; a weapon with no condition to lower cannot break.
+    // (formulas.js:769, :826-836). The damage is what went through the core (`strikesDamage`, `T`), not the post-payload
+    // blow; a spareGear target wears nothing; a weapon with no condition to lower cannot break. With a weapon-gear add
+    // the 0.1.14631 law hands `trunc(T * s)`, `s` the drawn atom's ratio (drift finding WEAR-14631); the floor roll's
+    // gate is `T > 0`, so a truncation to 0 still wears 1 at 20%.
     let wear = 0;
     let brokeNow = false;
+    const wearRatio = outcome.wearRatio ?? null;
     if (durability && item && !target?.spareGear && outcome.strikesDamage > 0) {
-      wear = blowWear(outcome.strikesDamage, conditionRolls);
+      const wd = wearRatio === null ? outcome.strikesDamage : Math.trunc(outcome.strikesDamage * wearRatio);
+      wear = blowWearScaled(outcome.strikesDamage, wd, conditionRolls);
       if (wear > 0) {
         const beforeCond = Number.isFinite(item.currentCondition) ? item.currentCondition : (item.maxCondition ?? null);
         const wasBroken = Number.isFinite(item.currentCondition) && item.currentCondition <= 0;
@@ -684,7 +688,7 @@ export function simulateFight(ch, args = {}) {
       blow: outcome.blow, claim: outcome.claim, cappedDamage: outcome.cappedDamage,
       echoHits, remaining: Math.max(0, hp),
       ...(durability ? {
-        wear, broke: brokeNow || brokeAfterKill, echoSuppressed,
+        wear, wearRatio, broke: brokeNow || brokeAfterKill, echoSuppressed,
         condition: item?.currentCondition ?? null,
         conditionPct: conditionPct(item),
         band, tierBand: dist.band,

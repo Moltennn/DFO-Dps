@@ -47,10 +47,11 @@
  */
 import {
   RANDOM_SWING, SWING_DIRECTIONS, afterShare, additionsTo, bowOf, conditionMultiplier, damageModel, echoChances,
-  finishBlow, hitModel, skill, strikesNet, weaponBlow, weaponOf, referenceFoe,
+  finishBlow, gearBlowAdd, gearWearRatios, hitModel, skill, strikesNet, weaponBlow, weaponOf, referenceFoe,
 } from './model.js';
 import { CURB_SHARE, RRI_WEAPON_DAMAGE, WEAPONS } from './data.js';
-import { powerIdsOf, powerOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { powerIdsOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { powerOf } from './gildedPowers.js';
 import {
   bodyPartWeights, hasWornEquipment, intrinsicDamage, materialRequirementMultiplier, targetPartOutcomes,
 } from './target.js';
@@ -74,9 +75,30 @@ class Sum {
 }
 
 /**
+ * `Sy`'s wear ratio for each blow the card enumerates, or `null` when the hand carries no gear add. The add is
+ * scenario-wide (an attacker's gear on the hand's skill, and a target that is not a player and not warded), so the
+ * ratios are one per enumerated blow, in `damageModel`'s order. Drift finding WEAR-14631.
+ */
+function wearRatiosOf(w, gear) {
+  return gear ? gearWearRatios(w, gear) : null;
+}
+
+/**
+ * `Sy`'s wear ratio for one enumerated blow. `damageModel` lays the card out with the enemy-type bonus INNERMOST
+ * (`shared.index.flatMap(k => bonuses.map(...))`), so the add/roll pair a blow came from is its slot divided by the
+ * bonus count. Floored, as the array index is: a blow's `r` is a multiple of that count under the overhaul's card.
+ * The ratio list itself has one entry per (add, roll) pair, whatever the bonus count is.
+ */
+const ratioAt = (ratios, r, nCards) => ratios[Math.floor(r / (nCards / ratios.length))];
+
+/**
  * The full-tier distribution of ONE blow (one hand). Every full outcome also carries `echoEligible`: whether the
  * final formula damage was greater than zero, i.e. whether an echo could be rolled at all. It is a full-tier field
  * because the fight tier already resolves the echo into `echoMask` / `echoDamage`.
+ *
+ * Each landed atom also carries `wearRatio` (`Sy`'s ratio), the off-hand share applied to the PRE-wear damage: the
+ * weapon's own wear is `trunc(T * wearRatio)` (0.1.14631). It is `null` on a miss, on 14512 and on any hand whose
+ * add is refused.
  *
  * @param {object} ch   the build, as `analyze` reads it
  * @param {object} args the `analyze` scenario (target, core, weapon, traits, health, swing, backstabUptime, imprints,
@@ -162,6 +184,10 @@ export function blowOutcomes(ch, args = {}) {
   const weights = bodyPartWeights(core);
   const relay = !!tgt.relayBody;
   const wholeP = offHand ? OFF_HAND_BLOW.blowWeight : 1;
+  // `Sy`'s wear ratio per (add, roll) pair; null without an add. The effective `w` here already carries the off-hand
+  // swap and the RRI bounds, so each hand gets its own weapon's gear. It is built AFTER `damageModel` below, so the
+  // card's own range guard fires first (a range the JS refuses never reaches the ratio list).
+  let wearRatios = null;
 
   // The blow after the card, as outcomes: the target's defence (armour / shield per part, or the intrinsic arm), the
   // off hand's share, the Strikes payload (only when whole), the pull, the trait, the echo - model.js's own functions.
@@ -220,7 +246,9 @@ export function blowOutcomes(ch, args = {}) {
     const o = resolveOne(card, draw.part, draw.whole, draw.branch);
     // The resolve list's shape is damage-independent except at the `damage > 0` gate; should a branch
     // ever be gone, keep the enumerated (floor) outcome rather than crash. Not observed on the shipped fixtures.
-    return o ? finish({ ...draw }, o, cap) : draw;
+    // The drawn atom's `wearRatio` survives `{ ...draw }`, and `finish` is handed it again so it stays on the atom as
+    // `T` is recomputed.
+    return o ? finish({ ...draw }, o, cap, draw.wearRatio ?? null) : draw;
   } : null;
 
   const outcomes = [];
@@ -228,6 +256,8 @@ export function blowOutcomes(ch, args = {}) {
   swingKeys.forEach((direction, di) => {
     const h = hitModel(chUse, w, tgt, direction, core, simOpts);
     const d = damageModel(chUse, w, tgt, direction, core, simOpts);
+    // After the card: its range guard has run, so an impossible range has already thrown the JS error.
+    if (wearRatios === null) wearRatios = wearRatiosOf(w, gearBlowAdd(chUse, w, tgt, simOpts));
     critMult = d.crit.damageMult;
     const hb = behind ? hitModel(chUse, w, tgt, direction, core, { ...simOpts, backstabBonus: backSkill }) : h;
     const facings = [{ facing: false, backstab: false, weight: behind ? 1 - backUptime : 1, h, plain: d.plainRolls, crit: d.critRolls, scale: 1 }];
@@ -261,7 +291,7 @@ export function blowOutcomes(ch, args = {}) {
                     p, ...common, hit: true, roll: r, preFinish: d.preFinishRolls[r] * f.scale, card: cards[r],
                     // the carried stream's re-resolution key: the pre-percentage base and the defence/payload branch
                     ...(opts.carry === true ? { blowBase: d.blowBaseRolls?.[r], branch } : {}),
-                  }, o, cap));
+                  }, o, cap, wearRatios ? ratioAt(wearRatios, r, nRoll) : null));
                 }
               }
             }
@@ -301,22 +331,25 @@ export function blowOutcomes(ch, args = {}) {
  *   blow          the formula's blow after the defence, share, payload, pull and trait (on a relay body it carries the
  *                 owed echo); this is what the per-hit cap clips
  *   echoDamage    an ordinary foe's echo as its own hit (no trait, no cap)
+ *   wearRatio     `Sy`'s ratio for this blow (0.1.14631), or null; the carried stream keeps the drawn atom's
  *   damage        uncapped total, blow + echoDamage
  *   claim         min(blow, cap) - what the relay is offered for the blow itself
  *   cappedDamage  claim + echoDamage - the cap's effect on the swing (model.js `claimed`)
  */
-function finish(outcome, o, cap) {
+function finish(outcome, o, cap, wearRatio = null) {
   const blow = o.v;
   const echoDamage = o.x ?? 0;
   const claim = cap > 0 ? Math.min(blow, cap) : blow;
   // Explicit assignments, same order as the Object.assign source it replaces: the keys land after the caller's
-  // p/common/hit/roll/preFinish/card fields exactly as before, and the 11 values are primitives so there is no
-  // shared-reference difference.
+  // p/common/hit/roll/preFinish/card fields exactly as before, and the values are primitives so there is no
+  // shared-reference difference. A miss has no ratio (`null`), so the field is on every atom.
   outcome.blow = blow;
   outcome.echoDamage = echoDamage;
   outcome.damage = blow + echoDamage;
   outcome.claim = claim;
   outcome.cappedDamage = claim + echoDamage;
+  // `Sy`'s ratio (0.1.14631): null on a miss, on 14512 and on a hand with no gear add.
+  outcome.wearRatio = wearRatio;
   outcome.echoMask = o.echoMask ?? 0;
   outcome.echoHits = o.echoHits ?? 0;
   outcome.echoEligible = o.echoEligible === true;
@@ -343,32 +376,84 @@ const keyOf = (o) => [
  *   echoHits    = popcount(echoMask) (one bit per echo power)
  * Body part and roll index have already changed the blow through armour/shield/material/condition; no downstream
  * Stage 3.1 mechanic reads either. The full tier keeps them for inspection and for a future stage that needs them.
+ *
+ * `wearSplit` (0.1.14631 durability only, set by `simulateFight`): after the ordinary grouping and sort, each row is
+ * split into sub-rows grouped by `(strikesDamage, trunc(strikesDamage * wearRatio))` - `(strikesDamage, wearRatio)` for
+ * the carried tier, whose `T` is re-resolved per draw. The grouping is across the whole row in first-appearance order,
+ * not only adjacent atoms: the card interleaves the enemy-type bonus, so equal wear inputs are often not consecutive.
+ * The ordinary key drops the ratio and keeps the first row's `strikesDamage`, which would bias wear; a sub-row carries
+ * its own. A row whose atoms carry no ratio (14512, no gear) is left exactly as it is.
  */
-export function mergeToFightTier(full) {
+export function mergeToFightTier(full, { wearSplit = false } = {}) {
+  return mergeTier(full, false, wearSplit);
+}
+
+/** One minified grouping pass; `wearSplit` adds the by-wear-key sub-row split behind the durability flag. */
+function mergeTier(full, carry, wearSplit) {
   const groups = new Map();
   for (const o of full.outcomes) {
-    const k = keyOf(o);
+    const k = carry ? `${keyOf(o)}|${o.part}|${o.blowBase ?? ''}|${o.branch ?? ''}` : keyOf(o);
     let g = groups.get(k);
     if (!g) {
-      g = { first: o, sum: new Sum() };
+      g = { first: o, sum: new Sum(), atoms: wearSplit ? [] : null };
       groups.set(k, g);
     }
     g.sum.add(o.p);
+    if (g.atoms) g.atoms.push(o);
   }
-  const outcomes = [...groups.values()].map(({ first: o, sum }) => Object.freeze({
-    p: sum.value,
-    direction: o.direction, directionIndex: o.directionIndex, facing: o.facing, backstab: o.backstab,
-    crit: o.crit, hit: o.hit, whole: o.whole, echoMask: o.echoMask, echoHits: o.echoHits, echoEligible: o.echoEligible === true, formulaPositive: o.formulaPositive === true,
-    strikesDamage: o.strikesDamage, strikesPositive: o.strikesPositive === true,
-    blow: o.blow, echoDamage: o.echoDamage, damage: o.damage, claim: o.claim, cappedDamage: o.cappedDamage,
+  const cmp = carry ? carryCmp : fightCmp;
+  const rows = [...groups.values()].map(({ first, sum, atoms }) => ({
+    row: fightRow(first, sum.value, wearSplit, carry), atoms,
   }));
-  outcomes.sort((a, b) => a.directionIndex - b.directionIndex
-    || a.facing - b.facing || a.backstab - b.backstab || a.crit - b.crit || a.hit - b.hit || a.whole - b.whole
-    || a.echoMask - b.echoMask || a.blow - b.blow || a.echoDamage - b.echoDamage);
+  rows.sort((a, b) => cmp(a.row, b.row));
+  const outcomes = [];
+  for (const { row, atoms } of rows) {
+    if (!atoms) { outcomes.push(Object.freeze(row)); continue; }
+    // Sub-rows keyed on the wear input, across the WHOLE group (not only adjacent atoms): the card's own enumeration
+    // interleaves the enemy-type bonus, so two atoms with the same wear input are often separated by others. The map's
+    // insertion order is the first appearance; that is the order the sub-rows keep. `T` is re-resolved per draw in the
+    // carried tier, so its key keeps the ratio itself rather than the truncation.
+    const runs = new Map();
+    for (const o of atoms) {
+      const wear = o.wearRatio == null ? null : (carry
+        ? `${o.strikesDamage}|${o.wearRatio}`
+        : `${o.strikesDamage}|${Math.trunc(o.strikesDamage * o.wearRatio)}`);
+      let run = runs.get(wear);
+      if (!run) { run = { wear, first: o, sum: new Sum() }; runs.set(wear, run); }
+      run.sum.add(o.p);
+    }
+    // One sub-row (nothing to split) keeps the ordinary row exactly as it was.
+    if (runs.size === 1) { outcomes.push(Object.freeze(row)); continue; }
+    for (const run of runs.values()) outcomes.push(Object.freeze(fightRow(run.first, run.sum.value, true, carry)));
+  }
   const t = new Sum();
   for (const o of outcomes) t.add(o.p);
-  return { kind: 'fight', exact: true, hand: full.hand, cap: full.cap, directions: full.directions, outcomes, total: t.value, meta: full.meta, mergedFrom: full.outcomes.length };
+  const tier = {
+    kind: 'fight', exact: true, hand: full.hand, cap: full.cap, directions: full.directions,
+    outcomes, total: t.value, meta: full.meta, mergedFrom: full.outcomes.length,
+  };
+  return carry ? { ...tier, carry: true, carryResolve: full.meta.carryResolve } : tier;
 }
+
+/** One merged row's fields, in the order the tier has always had them (`wearRatio` only under `wearSplit`). */
+const fightRow = (o, p, wearSplit, carry = false) => ({
+  p,
+  direction: o.direction, directionIndex: o.directionIndex, facing: o.facing, backstab: o.backstab,
+  crit: o.crit, hit: o.hit, whole: o.whole, echoMask: o.echoMask, echoHits: o.echoHits, echoEligible: o.echoEligible === true, formulaPositive: o.formulaPositive === true,
+  strikesDamage: o.strikesDamage, strikesPositive: o.strikesPositive === true,
+  blow: o.blow, echoDamage: o.echoDamage, damage: o.damage, claim: o.claim, cappedDamage: o.cappedDamage,
+  ...(carry ? { part: o.part, blowBase: o.blowBase, branch: o.branch } : {}),
+  ...(wearSplit ? { wearRatio: o.wearRatio ?? null } : {}),
+});
+
+const fightCmp = (a, b) => a.directionIndex - b.directionIndex
+  || a.facing - b.facing || a.backstab - b.backstab || a.crit - b.crit || a.hit - b.hit || a.whole - b.whole
+  || a.echoMask - b.echoMask || a.blow - b.blow || a.echoDamage - b.echoDamage;
+
+const carryCmp = (a, b) => a.directionIndex - b.directionIndex
+  || a.facing - b.facing || a.backstab - b.backstab || a.crit - b.crit || a.hit - b.hit || a.whole - b.whole
+  || a.echoMask - b.echoMask || a.part - b.part || (a.blowBase ?? -1) - (b.blowBase ?? -1)
+  || (a.branch ?? -1) - (b.branch ?? -1) || a.blow - b.blow || a.echoDamage - b.echoDamage;
 
 /**
  * The CARRIED fight tier (`blowOutcomes(ch, { carry: true })`): the fight tier with the pre-percentage base and the
@@ -376,43 +461,19 @@ export function mergeToFightTier(full) {
  * The key is the ordinary one plus (part, blowBase, branch): two atoms with the same pre-percentage base and branch are
  * identical for every remainder state, so the distribution's probabilities still sum to 1 and the sampler's one draw
  * stays valid; only the integer values are re-resolved per draw.
+ *
+ * `wearSplit` as in `mergeToFightTier`, keyed on the drawn ratio rather than the truncated wear: the carry re-resolves
+ * `T`, so the ratio is the stable input and the wear is computed from the live one per draw.
  */
-export function mergeToCarryTier(full) {
+export function mergeToCarryTier(full, { wearSplit = false } = {}) {
   if (!full.meta?.carryResolve) throw new TypeError('mergeToCarryTier: needs blowOutcomes with carry: true');
-  const groups = new Map();
-  for (const o of full.outcomes) {
-    const k = `${keyOf(o)}|${o.part}|${o.blowBase ?? ''}|${o.branch ?? ''}`;
-    let g = groups.get(k);
-    if (!g) {
-      g = { first: o, sum: new Sum() };
-      groups.set(k, g);
-    }
-    g.sum.add(o.p);
-  }
-  const outcomes = [...groups.values()].map(({ first: o, sum }) => Object.freeze({
-    p: sum.value,
-    direction: o.direction, directionIndex: o.directionIndex, facing: o.facing, backstab: o.backstab,
-    crit: o.crit, hit: o.hit, whole: o.whole, echoMask: o.echoMask, echoHits: o.echoHits, echoEligible: o.echoEligible === true, formulaPositive: o.formulaPositive === true,
-    strikesDamage: o.strikesDamage, strikesPositive: o.strikesPositive === true,
-    blow: o.blow, echoDamage: o.echoDamage, damage: o.damage, claim: o.claim, cappedDamage: o.cappedDamage,
-    part: o.part, blowBase: o.blowBase, branch: o.branch,
-  }));
-  outcomes.sort((a, b) => a.directionIndex - b.directionIndex
-    || a.facing - b.facing || a.backstab - b.backstab || a.crit - b.crit || a.hit - b.hit || a.whole - b.whole
-    || a.echoMask - b.echoMask || a.part - b.part || (a.blowBase ?? -1) - (b.blowBase ?? -1)
-    || (a.branch ?? -1) - (b.branch ?? -1) || a.blow - b.blow || a.echoDamage - b.echoDamage);
-  const t = new Sum();
-  for (const o of outcomes) t.add(o.p);
-  return {
-    kind: 'fight', exact: true, carry: true, hand: full.hand, cap: full.cap, directions: full.directions,
-    outcomes, total: t.value, meta: full.meta, carryResolve: full.meta.carryResolve, mergedFrom: full.outcomes.length,
-  };
+  return mergeTier(full, true, wearSplit);
 }
 
 /** One call: the fight tier of a blow (carried when the scenario asks for `carry: true`). */
-export const blowFightTier = (ch, args) => (args?.carry === true
-  ? mergeToCarryTier(blowOutcomes(ch, args))
-  : mergeToFightTier(blowOutcomes(ch, args)));
+export const blowFightTier = (ch, args, { wearSplit = false } = {}) => (args?.carry === true
+  ? mergeToCarryTier(blowOutcomes(ch, args), { wearSplit })
+  : mergeToFightTier(blowOutcomes(ch, args), { wearSplit }));
 
 /** Moments of a tier (any tier), for comparison with analyze(): probability-weighted means of the damage fields. */
 export function tierMeans(tier) {

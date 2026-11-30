@@ -267,6 +267,37 @@ test('the brand power prices only on the live build, and an unknown string norma
   assert.deepEqual(lootPowerTerms([retribution], normal, { gameBuild: '14512' }), { pct: 0, flat: 0 });
 });
 
+test('Retribution\'s Call resolves to its brand power, and 14512 adds nothing from it', async () => {
+  // Local invariant: the shipped 0.1.14631 Gilded record `retributions-call` mints `Retribution`, a fire `brand` of
+  // flat 8 (`dist:gilded-Y3NI2aeu.js:929d29ab11db7597:34919@0.1.14631`). The vendored `powerOf` answers `null` for it
+  // (its registry is unset), so the model's read maps the id; `powerIdsOf` already requires the gilded rarity. The
+  // item itself is NOT modelled - only the power the loot switch reads.
+  const { powerOf: modelPowerOf, RETRIBUTIONS_CALL } = await import('../src/gildedPowers.js');
+  assert.deepEqual(modelPowerOf('retributions-call'), RETRIBUTIONS_CALL);
+  assert.equal(RETRIBUTIONS_CALL.kind, 'brand');
+  assert.equal(RETRIBUTIONS_CALL.element, 'fire');
+  assert.equal(RETRIBUTIONS_CALL.flat, 8);
+  // A known vendored answer still comes through, and an unknown id is still null.
+  assert.equal(modelPowerOf('warp-edge')?.kind, 'echo');
+  assert.equal(modelPowerOf('nope'), null);
+  assert.equal(modelPowerOf(5), null);
+
+  // Through the model: a gilded piece whose power is Retribution prices floor(8 x elementShare(fire)).
+  const { weaponOf } = await import('../src/model.js');
+  const { weapon } = await import('./harness/fixtures.mjs');
+  const piece = { ...weapon(120, { material: 9 }), rarity: 'gilded', gilded: 'retributions-call' };
+  const descriptor = weaponOf(piece);
+  assert.deepEqual(descriptor.powers.map((p) => p.name), ['Retribution']);
+  const normal = { career: {} };
+  assert.deepEqual(lootPowerTerms(descriptor.powers, normal, { gameBuild: '14631' }), { pct: 0, flat: 8 });
+  assert.deepEqual(lootPowerTerms(descriptor.powers, { career: { resistanceFlags: 8 } }, { gameBuild: '14631' }), { pct: 0, flat: 4 });
+  // 14512: the brand arm is live-only, so the record's power adds nothing.
+  assert.deepEqual(lootPowerTerms(descriptor.powers, normal, { gameBuild: '14512' }), { pct: 0, flat: 0 });
+  // A non-gilded piece with the same field is not read at all (powerIdsOf requires the rarity).
+  const rare = { ...piece, rarity: 'rare' };
+  assert.deepEqual(weaponOf(rare).powers, []);
+});
+
 test('the 14631 cap sheet drops the gear percent, the 14512 sheet is byte-identical', async () => {
   // Local invariant: the cap sheet is prose, but it must not tell a 14631 reader to cap gear at 320%.
   const { THEORY_CAPS } = await import('../src/theory.js');

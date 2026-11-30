@@ -3,10 +3,6 @@
 # outputs are the JS answers, copied byte for byte. The full set is archived outside the repository: see
 # rust/tests/frozen/README.md.
 #
-# HISTORICAL: `kind ... total` and every `branch` line describe the full generated set as it stood when the sample was
-# frozen. Once the generators are deleted the totals are a record, not a claim: a later sample change updates `module`
-# only (`cargo xtask frozen --update --reason ID`) and never rewrites `total` or `branch`.
-#
 # module <name> gzip-sha256 raw-sha256 raw-bytes cases
 # kind <name> <kind> kept/total <hand-picked|sampled>
 # branch <name> <kind> <field> <values, comma-joined>
@@ -312,19 +308,24 @@ branch analysis relay passiveOn b0,b1,set
 branch analysis relay passiveOn+rri set
 branch analysis relay rri b0,b1,set
 branch analysis relay swing s0053007400720069006b00650044006f0077006e004c006500660074;,s0053007400720069006b00650044006f0077006e00520069006700680074;,s0053007400720069006b00650044006f0077006e;,s0053007400720069006b0065004c006500660074;,s0053007400720069006b006500520069006700680074;,s0053007400720069006b006500550070;,s00720061006e0064006f006d;,s0075006e006b006e006f0077006e;
-module blow_outcomes d1f9cd750c5665890dc00ce5cadf50ea748be63d79d952d2c8462e47389e713e e4e61359b604b67f68f6b46b2b10ec2ad7d362b28836a60a355ae94c1e31a4c6 149990919 5054
+module blow_outcomes f46b80ff309e049b3ebdc8c436b30745f25f164591abc07fdc98edd6c6712a1b ee736f6536d0eb2ddd2fb7c1d3a6d4fca8fc9b4e6d2a71b9e46dba8688349e67 163113162 5068
 kind blow_outcomes bad_hand 5/5 hand-picked
 kind blow_outcomes bad_kind 1/1 hand-picked
-kind blow_outcomes build 174/2323 sampled
-kind blow_outcomes carry 85/2113 sampled
-kind blow_outcomes fight 174/2323 sampled
-kind blow_outcomes full 174/2323 sampled
+kind blow_outcomes build 175/2325 sampled
+kind blow_outcomes carry 86/2115 sampled
+kind blow_outcomes carry_split 2/2 hand-picked
+kind blow_outcomes fight 175/2325 sampled
+kind blow_outcomes fight_split 2/2 hand-picked
+kind blow_outcomes full 175/2325 sampled
 kind blow_outcomes merge_raw 2048/2048 hand-picked
-kind blow_outcomes sample_carry 85/2113 sampled
-kind blow_outcomes sample_fight 174/2323 sampled
+kind blow_outcomes merge_wear 1/1 hand-picked
+kind blow_outcomes merge_wear_bare 1/1 hand-picked
+kind blow_outcomes merge_wear_same 1/1 hand-picked
+kind blow_outcomes sample_carry 86/2115 sampled
+kind blow_outcomes sample_fight 175/2325 sampled
 kind blow_outcomes sample_raw 2048/2048 hand-picked
 kind blow_outcomes tolerance 1/1 hand-picked
-kind blow_outcomes trace 85/2113 sampled
+kind blow_outcomes trace 86/2115 sampled
 branch blow_outcomes build carry b0,b1,d3ff0000000000000,set
 branch blow_outcomes build carry+critDamage set
 branch blow_outcomes build carry+critDamage+dual+offHand+passiveOn set
@@ -337,6 +338,7 @@ branch blow_outcomes build carry+critDamage+passiveOn set
 branch blow_outcomes build carry+critDamage+passiveOn+rri set
 branch blow_outcomes build carry+dual+offHand set
 branch blow_outcomes build carry+offHand+pair+passiveOn set
+branch blow_outcomes build carry+online set
 branch blow_outcomes build carry+pair+passiveOn set
 branch blow_outcomes build carry+pair+passiveOn+rri set
 branch blow_outcomes build carry+warded set
@@ -353,6 +355,7 @@ branch blow_outcomes build dual b0,b1
 branch blow_outcomes build hand s006d00610069006e;,s006f00660066;,u
 branch blow_outcomes build kind s00620061006e0065;,s006500630068006f;,s0065007800650063007500740065;,s0066006c006f0077;
 branch blow_outcomes build offHand b0,b1,d3ff0000000000000
+branch blow_outcomes build online b1,set
 branch blow_outcomes build pair b0,b1
 branch blow_outcomes build passiveOn b0,b1
 branch blow_outcomes build rri b0,b1
@@ -362,10 +365,16 @@ branch blow_outcomes carry hand s006d00610069006e;,s006f00660066;
 branch blow_outcomes carry offHand b0,b1,set
 branch blow_outcomes carry offHand+relay set
 branch blow_outcomes carry relay b0,b1,set
+branch blow_outcomes carry_split hand s006d00610069006e;
+branch blow_outcomes carry_split offHand b0
+branch blow_outcomes carry_split relay b0
 branch blow_outcomes fight hand s006d00610069006e;,s006f00660066;
 branch blow_outcomes fight offHand b0,b1,set
 branch blow_outcomes fight offHand+relay set
 branch blow_outcomes fight relay b0,b1,set
+branch blow_outcomes fight_split hand s006d00610069006e;
+branch blow_outcomes fight_split offHand b0
+branch blow_outcomes fight_split relay b0
 branch blow_outcomes full hand s006d00610069006e;,s006f00660066;
 branch blow_outcomes full offHand b0,b1,set
 branch blow_outcomes full offHand+relay set
@@ -740,7 +749,7 @@ branch save cfsa online b0
 branch save def kind s00610072007400690066006100630074;,s0064006900730065006100730065;,s0064007200610069006e004100740074007200690062007500740065;,s0066006f00720074006900660079004100740074007200690062007500740065;,s0070006f00690073006f006e;,s00720061006300690061006c004f0076006500720072006900640065;,s007300700065006c006c0053006800690065006c0064;,s007400720061006e0073006600650072004100740074007200690062007500740065;,u
 branch save def online b0,b1,d3ff0000000000000,n,s00660061006c00730065;,set,u
 branch save def passiveOn b0,b1,set
-module simulate_fight 088ffebed26cf4ab429822f1382a62135682e73b62c427994c3d43755c7413d4 2376ab24cbf9d12bdff782091668f6146cd3ae962e72b22de110068e2e582689 46904235 532
+module simulate_fight 0110fd2e7361d8666629c27de3523cc6803264c030595a38fe308ccf36661417 ffc6aee28b666e24bf4f01b2be7fd64074fd2119c0ab7193b6058758afb513b2 47657036 542
 kind simulate_fight batch 216/216 hand-picked
 kind simulate_fight batchWith 1/1 hand-picked
 kind simulate_fight book 1/1 hand-picked
@@ -749,10 +758,10 @@ kind simulate_fight extraBatch 13/13 hand-picked
 kind simulate_fight paired 4/4 hand-picked
 kind simulate_fight reuse 36/36 hand-picked
 kind simulate_fight schedule 17/17 hand-picked
-kind simulate_fight script 1/1 hand-picked
+kind simulate_fight script 10/10 hand-picked
 kind simulate_fight seeds 13/13 hand-picked
 kind simulate_fight segment 5/5 hand-picked
-kind simulate_fight single 54/54 hand-picked
+kind simulate_fight single 55/55 hand-picked
 kind simulate_fight summary 36/36 hand-picked
 kind simulate_fight wilson 97/97 hand-picked
 kind simulate_fight with 36/36 hand-picked
@@ -824,7 +833,7 @@ branch simulate_fight single critDamage b0
 branch simulate_fight single damageMode s0075006e006300610070007000650064;
 branch simulate_fight single dual b0,b1
 branch simulate_fight single dual+durability+trace set
-branch simulate_fight single durability b0,b1
+branch simulate_fight single durability b0,b1,set
 branch simulate_fight single durability+pair+trace set
 branch simulate_fight single durability+trace set
 branch simulate_fight single kind s0063006f006e00740069006e0075006f0075007300440061006d006100670065;,s006500630068006f;,s0065007800650063007500740065;

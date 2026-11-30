@@ -50,7 +50,7 @@ a historical record, not a live claim (`cargo xtask frozen --update` never rewri
    record, and a hand-written record is kept whole. `merge_raw` names the last build, so the last `build` row is kept.
 4. `real_build` addresses its `shortlist` cases by index, so that file is kept whole.
 
-Sample totals: 31 modules, gzipped to about 29 MiB (a little under the 30 MiB cap the owner fixed). While the JavaScript
+Sample totals: 31 modules, gzipped to about 30 MiB (just under the 30 MiB cap the owner fixed). While the JavaScript
 generators existed, the freeze tool failed outside the 20-30 MiB band and regenerating from unchanged inputs was
 byte-identical (`node tools/gate.mjs freeze`); both checks went with the generators, so the band is history now.
 

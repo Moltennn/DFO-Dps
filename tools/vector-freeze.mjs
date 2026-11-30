@@ -43,7 +43,8 @@ const srcDir = join(root, 'rust', 'tests', 'vectors');
 // is committed); the default is the committed sample itself.
 const outDir = process.env.DFO_FROZEN_OUT ?? join(root, 'rust', 'tests', 'frozen');
 // The sample may not leave the committed size band (20-30 MiB): the owner fixed it, so the tool refuses rather than
-// quietly publishing a sample a reviewer would have to notice by hand.
+// quietly publishing a sample a reviewer would have to notice by hand. WEAR-14631 keeps under it: each card's distinct
+// gear-wear ratios are stored once (the tier head's `ratios` list) and each atom carries a pair index, not a ratio.
 const SIZE_MIN = 20 * 1024 * 1024;
 const SIZE_MAX = 30 * 1024 * 1024;
 // The full-set archive lives outside the repository, under the user's data directory; `DFO_ARCHIVE_DIR` moves it (a

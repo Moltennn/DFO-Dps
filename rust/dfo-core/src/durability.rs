@@ -37,7 +37,17 @@ pub fn dice100(chance: f64, roll: f64) -> bool {
 }
 
 pub fn blow_wear(damage: f64, rolls: &mut impl Rolls) -> f64 {
-    let amount = wear_amount(damage);
+    blow_wear_scaled(damage, damage, rolls)
+}
+
+/// One blow's wear with the amount `damageEquipment` is HANDED separate from the blow `T` that went through the
+/// target's defence. The 0.1.14631 law (drift finding WEAR-14631) hands `trunc(T * s)`, the gear-wear ratio `s`; the
+/// floor roll's gate is `T > 0`, not `wear_damage > 0`: the shipped leaf tests only its integer amount
+/// (`r === 0 && dice100(20) && (r = 1)`), and `Pb` has already returned for `T <= 0`, so a truncation to 0 still wears
+/// 1 at 20% (`dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:235370@0.1.14631` `Pb()`, the floor at `:235693`). LOCAL
+/// INVARIANT, cited from the shipped `dist:` build 0.1.14631 (weak evidence).
+pub fn blow_wear_scaled(damage: f64, wear_damage: f64, rolls: &mut impl Rolls) -> f64 {
+    let amount = wear_amount(wear_damage);
     if amount == 0.0 && damage > 0.0 && dice100(WEAR_FLOOR_CHANCE, rolls.roll()) {
         1.0
     } else {

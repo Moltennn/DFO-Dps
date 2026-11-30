@@ -132,11 +132,13 @@ test('3b. every fight-tier field is either preserved or derivable from the merge
 });
 
 test('3c. full outcomes keep the finish() shape: the same keys in the same order, all primitive values', () => {
-  // finish() fills the damage/echo fields onto the caller's outcome object. This pins its observable shape (the 11
+  // finish() fills the damage/echo fields onto the caller's outcome object. This pins its observable shape (the
   // appended fields, their order and their primitive types), since the insertion order is what JSON/`Object.keys`
-  // readers see and a change here silently alters serialised tiers.
+  // readers see and a change here silently alters serialised tiers. `wearRatio` (WEAR-14631) lands after the damage
+  // fields and before the echo ones: the full atom carries `Sy`'s ratio (null on a miss, on 14512 and on a hand with
+  // no gear add).
   const appended = [
-    'blow', 'echoDamage', 'damage', 'claim', 'cappedDamage',
+    'blow', 'echoDamage', 'damage', 'claim', 'cappedDamage', 'wearRatio',
     'echoMask', 'echoHits', 'echoEligible', 'formulaPositive', 'strikesDamage', 'strikesPositive',
   ];
   const base = ['p', 'direction', 'directionIndex', 'facing', 'backstab', 'crit', 'part', 'whole', 'hit', 'roll', 'preFinish', 'card'];
@@ -149,6 +151,7 @@ test('3c. full outcomes keep the finish() shape: the same keys in the same order
     for (const k of ['blow', 'echoDamage', 'damage', 'claim', 'cappedDamage', 'strikesDamage']) {
       assert.equal(typeof o[k], 'number', `${k} is a number`);
     }
+    assert.ok(o.wearRatio === null || typeof o.wearRatio === 'number', 'wearRatio is a number or null');
     for (const k of ['echoMask', 'echoHits']) assert.ok(Number.isInteger(o[k]), `${k} is an integer`);
     for (const k of ['echoEligible', 'formulaPositive', 'strikesPositive']) {
       assert.equal(typeof o[k], 'boolean', `${k} is a boolean`);

@@ -33,7 +33,8 @@
  * inject a scripted sequence. Nothing here uses `Math.random`.
  */
 import { tryAbsorption } from '../vendor/upstream/a3eb1605/src/systems/absorption.js';
-import { countedPieces, powerIdsOf, powerOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { countedPieces, powerIdsOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { powerOf } from './gildedPowers.js';
 import { EQUIP_SLOTS } from '../vendor/upstream/a3eb1605/src/characters/paperdoll/paperdoll.js';
 import { POTENCY_CAP, SPELL_POWER_MOST } from '../vendor/upstream/a3eb1605/src/systems/loot/lootPowers.js';
 import { EFFECT_FLAGS, ELEMENT_FLAG_BY_INDEX } from './target.js';

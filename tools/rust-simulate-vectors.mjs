@@ -1,5 +1,7 @@
 import * as F from '../src/simulateFight.js';
+import * as M from '../src/model.js';
 import { referenceFoe, syntheticWeapon } from '../src/model.js';
+import { enemyTarget, equipArmour, armourPiece, makeTarget } from '../src/target.js';
 import { theoryCharacter } from '../src/theory.js';
 import { character, simCharacter, weapon } from '../test/harness/fixtures.mjs';
 import { encodeValue as V } from './rust-codec.mjs';
@@ -280,5 +282,143 @@ export function genSimulateFight(Out, records, standard) {
   put('paired', [[], paired], result(() => F.simulatePairedFights([], { ...paired, standard })));
   const edit = { trials: 2, seed: 47, maxSeconds: 1.23, carry: false };
   put('batchWith', [ch, opts, edit], F.simulateFights(ch, { ...opts, standard }).with(edit));
+
+  // ── WEAR-14631 (drift finding): the scaled fight and the split merge, cross-language ────────────────────────────
+  // Hand-written cases so the frozen sample keeps them whole and the Rust replay compares them. Every case has an
+  // online attacker with weapon-skill gear, `durability: true` and `trace: true`; the condition stream is scripted
+  // (the `script` kind carries the rolls it consumed, since a function cannot be an argument) on BOTH sides of the 20%
+  // floor (0.199 wears on a zero amount, 0.2 does not). The item's pool is large, so the wear is observable without a
+  // break unless the case is about a break.
+  const wearItem = (template, condition = 100000, extra = {}) => ({ ...item(template, 9, condition),
+    maxCondition: 100000, currentCondition: condition, ...extra });
+  // An item of a chosen MATERIAL (the armour reduction depends on it; material 0 is iron).
+  const wearItemMaterial = (template, material, condition = 100000) => ({ ...item(template, material, condition),
+    maxCondition: 100000, currentCondition: condition });
+  const wearCh = (gear, extra = {}) => theoryCharacter({
+    level: 30, race: 1, blade: 121, material: 9, gearLB: gear, rawBlade: 100, rawCrit: 0, rawBackstab: 0,
+    starStats: {}, starSkills: {}, ...extra,
+  });
+  // `theoryCharacter` hard-codes `career.attackModifierFlags: 0`, so a bonus card needs the field set on the RETURNED
+  // actor (a spread `extra` never reaches the nested career). The width is asserted below with the card's own blow count.
+  const bonusCh = (gear) => {
+    const base = wearCh(gear);
+    return { ...base, career: { ...base.career, attackModifierFlags: 0x02 } };
+  };
+  // Assert the card really lays the enemy-type bonus INNERMOST (width > 1): the ratio list has one entry per (add, roll)
+  // pair, and the card's blows are that list times the bonus width. A width of 1 would make the index fix untested.
+  const assertBonusWidth = (actor, target, min) => {
+    const w = M.weaponOf(actor.weapon);
+    const gear = M.gearBlowAdd(actor, w, target, {});
+    if (!gear) throw new Error('wear case: no gear add');
+    // The card's own (add, roll) pairs: `weaponOf` reads the template's min..max, times the add range.
+    const pairs = (gear.hi - gear.lo + 1) * (w.max - w.min + 1);
+    const d = M.damageModel(actor, w, target, 'StrikeLeft', 'overhaul', {});
+    const width = d.plainRolls.length / pairs;
+    if (!(width >= min)) throw new Error(`wear case: bonus width ${width} (${d.plainRolls.length} blows / ${pairs} pairs) is not >= ${min}`);
+    if (d.parts.enemyType.decoded !== 1) throw new Error(`wear case: enemy-type decoded ${d.parts.enemyType.decoded}, not a bonus`);
+    return { pairs, width, blows: d.plainRolls.length };
+  };
+  // A `script` row: `rolls` is a fixed condition draw; cws stays unscripted (these cards carry no CWS row), so the cws
+  // log is empty. Returns the row and writes the `script` case.
+  const scriptedWear = (actor, args, roll) => {
+    const draws = [];
+    const row = F.simulateFight(actor, { ...args, standard, conditionRolls: () => { draws.push(roll); return roll; } });
+    put('script', [actor, args, [[], draws]], row);
+  };
+  // (a) a plain online attacker at 250 gear, an ordinary foe; T sits well above the floor, so both rolls wear the
+  // truncated amount and the two differ only where a truncation lands on 0.
+  {
+    const actor = { ...wearCh(250), weapon: wearItem(121) };
+    const base = { target: referenceFoe(30, 'tough'), health: 400000, weapon: M.weaponOf(actor.weapon),
+      durability: true, trace: true, maxBlows: 40, maxSeconds: 1e9, seed: 5 };
+    for (const roll of [0.199, 0.2]) scriptedWear(actor, base, roll);
+  }
+  // (b) the same with an enemy-type bonus wider than one (flags bit 0x02, a Daedra-group foe): the card lays the
+  // bonus innermost, so a ratio read by the raw blow index would run off the list. The generator ASSERTS the width
+  // (theory Willpower 100, a level-20 foe: bonus 10, so 104 pairs -> 1040 blows).
+  {
+    const actor = { ...bonusCh(250), weapon: wearItem(121) };
+    const target = gearTarget();
+    const { width } = assertBonusWidth(actor, target, 2);
+    const base = { target, health: 400000, weapon: M.weaponOf(actor.weapon), durability: true,
+      trace: true, maxBlows: 40, maxSeconds: 1e9, seed: 7 };
+    for (const roll of [0.0, 0.99]) scriptedWear(actor, base, roll);
+    if (width !== 10) throw new Error(`wear case (b): expected bonus width 10, got ${width}`);
+  }
+  // (c) a level-1, Strength-0, gear-20, iron (material 0) long blade vs a fully-armoured class foe: some LANDED blows
+  // have T = 0 (the card shows it: `strikesDamage` 0 with a ratio present). The fight's gate is `T > 0`, so a T=0 blow
+  // wears NOTHING and draws nothing - the spec's "T=0, no draw, same" row. This pins that gate.
+  {
+    const b0 = wearCh(20);
+    const actor = { ...b0, level: 1, stats: { ...b0.stats, strength: 0 },
+      weapon: { ...wearItemMaterial(121, 0), minDamage: 1, maxDamage: 1 } };
+    const target = fullyArmouredFoe();
+    const base = { target, health: 400000, weapon: M.weaponOf(actor.weapon), durability: true, trace: true,
+      maxBlows: 20, maxSeconds: 1e9, seed: 9 };
+    for (const roll of [0.199, 0.2]) {
+      const draws = [];
+      const row = F.simulateFight(actor, { ...base, standard, conditionRolls: () => { draws.push(roll); return roll; } });
+      const landed = row.trace.filter((e) => e.wearRatio !== null);
+      const zeros = landed.filter((e) => e.strikesDamage === 0);
+      if (!zeros.length) throw new Error('wear case (c): no landed T=0 blow');
+      if (!zeros.every((e) => e.wear === 0)) throw new Error('wear case (c): a T=0 blow wore something');
+      // Every wear draw belongs to a T>0 blow: `draws` is the floor/amount path's count, never a T=0 blow's.
+      if (draws.length > row.trace.filter((e) => e.strikesDamage > 0 && e.wear > 0).length + landed.filter((e) => e.strikesDamage > 0).length) {
+        throw new Error('wear case (c): more condition draws than landed T>0 blows');
+      }
+      put('script', [actor, base, [[], draws]], row);
+    }
+  }
+  // (c2) a BOW: `simulateFight` refuses ranged builds on either hand (a bow is not an ordinary melee card here), so the
+  // wear path never runs for a bow in this simulator. Assert the refusal so the exclusion is explicit, not silent.
+  {
+    const bowItem = { ...item(130, 3, 100), maxCondition: 100, currentCondition: 100 };
+    const bowCh = { ...wearCh(250), weapon: bowItem };
+    let message = 'no throw';
+    try { F.simulateFight(bowCh, { target: referenceFoe(30, 'tough'), health: 4000, weapon: M.weaponOf(bowItem), durability: true }); } catch (e) { message = e.message; }
+    if (!/bow and gun builds are not supported/.test(message)) throw new Error(`wear case (c2): a bow was not refused (${message})`);
+    put('single', [bowCh, { target: referenceFoe(30, 'tough'), health: 4000, durability: true }], result(() => F.simulateFight(bowCh, { target: referenceFoe(30, 'tough'), health: 4000, weapon: M.weaponOf(bowItem), durability: true })));
+  }
+  // (d) dual with two different weapons and a low second condition: the off hand breaks and the main is promoted; the
+  // split ratio differs per hand (a broadsword and a katana), so the promotion changes which ratio the survivor wears.
+  {
+    const actor = { ...wearCh(400), _dual: true, weapon: wearItem(118), offWeapon: wearItem(121, 3) };
+    const base = { target: referenceFoe(30, 'tough'), health: 400000, weapon: M.weaponOf(actor.weapon), dual: true,
+      durability: true, trace: true, maxBlows: 24, maxSeconds: 1e9, seed: 11 };
+    scriptedWear(actor, base, 0.0);
+  }
+  // (e) carry with a percentage power (a `flow` imprint): the carry tier's ratio key is the drawn ratio, and a split
+  // carry row keeps it while `T` is re-resolved per draw.
+  {
+    const actor = { ...wearCh(250), weapon: wearItem(121) };
+    const base = { target: referenceFoe(30, 'tough'), health: 400000, weapon: M.weaponOf(actor.weapon),
+      durability: true, trace: true, maxBlows: 20, maxSeconds: 1e9, seed: 13, carry: true,
+      imprints: [{ kind: 'flow', pct: 5, max: 5 }] };
+    scriptedWear(actor, base, 0.199);
+  }
+  // (f) the 14512 twin: no ratio, the unscaled wear, the same blow sequence.
+  {
+    const actor = { ...wearCh(250), weapon: wearItem(121) };
+    const base = { target: referenceFoe(30, 'tough'), health: 400000, weapon: M.weaponOf(actor.weapon),
+      durability: true, trace: true, maxBlows: 40, maxSeconds: 1e9, seed: 5, gameBuild: '14512' };
+    scriptedWear(actor, base, 0.199);
+  }
   return out.write();
+}
+
+/** The group-bonus foe the wear case (b) uses: a Daedra-group class enemy at a whole level. */
+function gearTarget() {
+  return enemyTarget(31, { playerLevel: 20, level: 20, exactLevel: true, rolls: () => 0.5 });
+}
+
+/** A fully-armoured class foe: every part takes enough reduction that a level-1 Strength-0 blade lands T = 0. */
+function fullyArmouredFoe() {
+  return equipArmour(
+    makeTarget({
+      isClass: true,
+      stats: { strength: 90, endurance: 95, agility: 75, willpower: 76, speed: 80, luck: 65 },
+      skills: { 20: 60 },
+    }),
+    [armourPiece(102, 520), armourPiece(112, 520), armourPiece(107, 520), armourPiece(106, 520), armourPiece(104, 520)],
+  );
 }

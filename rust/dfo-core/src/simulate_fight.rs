@@ -1,7 +1,7 @@
 //! Seeded ordinary fights (`src/simulateFight.js`). The spellbook is explicit.
 #![allow(clippy::neg_cmp_op_on_partial_ord)] // JS rejects NaN in negated guards.
 use crate::analyze::{analyze, Analysis, Hands};
-use crate::blow_outcomes::{blow_fight_tier, Hand, SamplerIndex, Tier};
+use crate::blow_outcomes::{blow_fight_tier_split, Hand, SamplerIndex, Tier};
 use crate::cws::{self, Cast, Caster};
 use crate::dual_wield::{off_hand_hold, FLURRY_TICKS, SINGLE_TICKS};
 use crate::durability::{self, condition_pct, Owner};
@@ -1042,8 +1042,8 @@ pub fn simulate_fight_cached(
                 if durability && main(hand) {
                     opts.set("weapon", weapon_of(item, false));
                 }
-                let tier =
-                    blow_fight_tier(&ch, &opts).map_err(|e| format!("simulateFight: {e:?}"))?;
+                let tier = blow_fight_tier_split(&ch, &opts, durability)
+                    .map_err(|e| format!("simulateFight: {e:?}"))?;
                 let sampler =
                     SamplerIndex::new(&tier).map_err(|e| format!("simulateFight: {e:?}"))?;
                 e.insert(Distribution {
@@ -1078,10 +1078,20 @@ pub fn simulate_fight_cached(
         }
         let mut wear = 0.0;
         let mut broke_now = false;
+        // The trace always reports the drawn atom's ratio (as the JS does), even when no wear runs: a miss, no item, or
+        // T = 0 still carries its `null` / ratio.
+        let wear_ratio = outcome.wear_ratio;
         if let (Some(dur), Some(i)) = (&mut dur, item_index) {
             // mutation: equivalent - blow_wear(0) returns zero without rolling, and zero wear is ignored.
             if outcome.strikes_damage > 0.0 {
-                wear = durability::blow_wear(outcome.strikes_damage, &mut condition_rolls);
+                // 0.1.14631 (drift finding WEAR-14631): with a weapon-gear add the amount handed to the wear leaf is
+                // `trunc(T * ratio)`, the drawn atom's `Sy` ratio; the 20% floor's gate is `T > 0`, so a truncation to 0
+                // still wears 1 at 20%.
+                let wd = wear_ratio.map_or(outcome.strikes_damage, |s| {
+                    (outcome.strikes_damage * s).trunc()
+                });
+                wear =
+                    durability::blow_wear_scaled(outcome.strikes_damage, wd, &mut condition_rolls);
                 if wear > 0.0 {
                     let item = &dur.items[i];
                     let before = match item.get("currentCondition") {
@@ -1325,6 +1335,7 @@ pub fn simulate_fight_cached(
                 let item = &dur.items[i];
                 for (key, value) in [
                     ("wear", Num(wear)),
+                    ("wearRatio", wear_ratio.map_or(Null, Num)),
                     ("broke", Bool(broke_now || broke_after_kill)),
                     ("echoSuppressed", Bool(suppressed)),
                     ("condition", present(item.get("currentCondition"))),

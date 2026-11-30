@@ -4,14 +4,29 @@ use dfo_core::blow_outcomes::*;
 use dfo_core::model_blow::{create_carry_state, Carry};
 use dfo_core::value::{write, Value};
 use std::collections::BTreeMap;
-use Value::{Arr, Bool, Null, Num, Str, Undefined};
+use Value::{Arr, Bool, Null, Num, Obj, Str, Undefined};
 
 fn idx(n: usize) -> Value {
     Num(n as f64)
 }
 
-fn atom(t: &Tier, o: &Atom) -> Value {
-    Arr(vec![
+/// The distinct ratios a tier's atoms carry, in first-appearance order (the JS `ratiosOf`).
+fn ratios_of(t: &Tier) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::new();
+    for o in &t.outcomes {
+        if let Some(r) = o.wear_ratio {
+            if !out.iter().any(|x| x.to_bits() == r.to_bits()) {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+/// One atom, with its wear ratio encoded as a PAIR INDEX into `ratios` (`Null` when no ratio), or INLINE when `ratios`
+/// is `None` (the split rows, whose ratio is the 26th field). Mirrors `atom(o, ratios)` / `splitAtom(o)` in the generator.
+fn atom_with(t: &Tier, o: &Atom, ratios: Option<&[f64]>) -> Value {
+    let mut fields = vec![
         Num(o.p),
         t.directions[o.direction_index].clone(),
         idx(o.direction_index),
@@ -37,11 +52,68 @@ fn atom(t: &Tier, o: &Atom) -> Value {
         Bool(o.formula_positive),
         Num(o.strikes_damage),
         Bool(o.strikes_positive),
-    ])
+    ];
+    match ratios {
+        None => fields.push(o.wear_ratio.map_or(Null, Num)),
+        Some(list) => fields.push(match o.wear_ratio {
+            None => Null,
+            Some(r) => {
+                let i = list
+                    .iter()
+                    .position(|x| x.to_bits() == r.to_bits())
+                    .expect("the atom's ratio is in the tier's list");
+                Num(i as f64)
+            }
+        }),
+    }
+    Arr(fields)
+}
+
+fn atom(t: &Tier, o: &Atom) -> Value {
+    // The head carries the ratio list (F6); an atom's 26th field is its pair index into it, or `null` when the tier has
+    // no ratio at all (the JS always writes the 26th field).
+    let list = ratios_of(t);
+    atom_with(t, o, Some(&list))
+}
+
+fn atoms_with(t: &Tier, list: &[f64], split: bool) -> Value {
+    Arr(t
+        .outcomes
+        .iter()
+        .map(|o| {
+            if split {
+                atom_with(t, o, None)
+            } else {
+                atom_with(t, o, Some(list))
+            }
+        })
+        .collect())
 }
 
 fn atoms(t: &Tier) -> Value {
-    Arr(t.outcomes.iter().map(|o| atom(t, o)).collect())
+    let list = ratios_of(t);
+    atoms_with(t, &list, false)
+}
+
+/// A SPLIT tier's atoms, with the ratio INLINE as the 26th field (the generator's `splitAtom`).
+fn split_atoms(t: &Tier) -> Value {
+    let list = ratios_of(t);
+    atoms_with(t, &list, true)
+}
+
+/// Atoms with NO 26th field at all (the `merge_raw` synthetic rows, which carry no ratio list).
+fn bare_atoms(t: &Tier) -> Value {
+    Arr(t
+        .outcomes
+        .iter()
+        .map(|o| {
+            let Arr(mut fields) = atom_with(t, o, Some(&[])) else {
+                unreachable!()
+            };
+            fields.pop();
+            Arr(fields)
+        })
+        .collect())
 }
 
 fn head(t: &Tier) -> Value {
@@ -81,6 +153,7 @@ fn head(t: &Tier) -> Value {
         .into_iter()
         .map(Num)
         .collect()),
+        Arr(ratios_of(t).into_iter().map(Num).collect()),
     ])
 }
 
@@ -168,6 +241,7 @@ fn row(v: &Value) -> Atom {
         formula_positive: b(22),
         strikes_damage: f(23),
         strikes_positive: b(24),
+        wear_ratio: opt(v, 25),
     }
 }
 
@@ -181,15 +255,162 @@ const KINDS: &[&str] = &[
     "full",
     "fight",
     "carry",
+    "fight_split",
+    "carry_split",
     "sample_fight",
     "sample_carry",
     "trace",
     "sample_raw",
     "merge_raw",
+    "merge_wear",
+    "merge_wear_same",
+    "merge_wear_bare",
     "tolerance",
     "bad_hand",
     "bad_kind",
 ];
+
+/// The synthetic `merge_wear*` families (`tools/rust-outcome-vectors.mjs`): hand-built atoms serialising the SPLIT and
+/// unsplit merges, so the grouping and the shape are compared across languages.
+fn merge_wear(c: &mut common::Case, defs: &common::Defs) {
+    match c.kind.as_str() {
+        "merge_wear" => {
+            let ratios = c.value(defs);
+            let split = c.value(defs);
+            let plain = c.value(defs);
+            use dfo_core::blow_outcomes::{Atom, Hand, Tier, TierKind};
+            let row = |p: f64, ratio: f64| Atom {
+                p,
+                direction_index: 0,
+                hit: true,
+                whole: true,
+                part: Some(0),
+                blow: 17.0,
+                damage: 17.0,
+                claim: 17.0,
+                capped_damage: 17.0,
+                strikes_damage: 10.0,
+                strikes_positive: true,
+                wear_ratio: Some(ratio),
+                ..Default::default()
+            };
+            let full = Tier {
+                kind: TierKind::Full,
+                hand: Hand::Main,
+                cap: 0.0,
+                directions: vec![Str("StrikeLeft".into())],
+                // A, B, A: the two A atoms are not adjacent.
+                outcomes: vec![
+                    row(0.2, ratios.at(0).to_number()),
+                    row(0.3, ratios.at(1).to_number()),
+                    row(0.5, ratios.at(0).to_number()),
+                ],
+                total: 1.0,
+                meta: Obj(vec![]),
+                merged_from: None,
+                carry_resolve: None,
+            };
+            let got_split = merge_to_fight_tier_split(&full);
+            let got_plain = merge_to_fight_tier(&full);
+            assert_eq!(
+                write(&split),
+                write(&split_atoms(&got_split)),
+                "{}:{} merge_wear split",
+                c.file,
+                c.line
+            );
+            assert_eq!(
+                write(&plain),
+                write(&atoms(&got_plain)),
+                "{}:{} merge_wear plain",
+                c.file,
+                c.line
+            );
+        }
+        "merge_wear_same" => {
+            let split = c.value(defs);
+            use dfo_core::blow_outcomes::{Atom, Hand, Tier, TierKind};
+            let row = |p: f64, ratio: f64| Atom {
+                p,
+                direction_index: 0,
+                hit: true,
+                whole: true,
+                blow: 17.0,
+                damage: 17.0,
+                claim: 17.0,
+                capped_damage: 17.0,
+                strikes_damage: 10.0,
+                strikes_positive: true,
+                wear_ratio: Some(ratio),
+                ..Default::default()
+            };
+            let full = Tier {
+                kind: TierKind::Full,
+                hand: Hand::Main,
+                cap: 0.0,
+                directions: vec![Str("StrikeLeft".into())],
+                // 0.5 and 0.6 both truncate 10 * s to 5, so one split row.
+                outcomes: vec![row(0.4, 0.5), row(0.6, 0.6)],
+                total: 1.0,
+                meta: Obj(vec![]),
+                merged_from: None,
+                carry_resolve: None,
+            };
+            assert_eq!(
+                write(&split),
+                write(&split_atoms(&merge_to_fight_tier_split(&full))),
+                "{}:{} merge_wear_same",
+                c.file,
+                c.line
+            );
+        }
+        _ => {
+            let split = c.value(defs);
+            let plain = c.value(defs);
+            use dfo_core::blow_outcomes::{Atom, Hand, Tier, TierKind};
+            let row = |p: f64, blow: f64| Atom {
+                p,
+                direction_index: 0,
+                hit: true,
+                whole: true,
+                blow,
+                damage: blow,
+                claim: blow,
+                capped_damage: blow,
+                strikes_damage: blow,
+                strikes_positive: false,
+                wear_ratio: None,
+                ..Default::default()
+            };
+            let full = Tier {
+                kind: TierKind::Full,
+                hand: Hand::Main,
+                cap: 0.0,
+                directions: vec![Str("StrikeLeft".into())],
+                outcomes: vec![row(0.5, 0.0), row(0.5, 1.0)],
+                total: 1.0,
+                meta: Obj(vec![]),
+                merged_from: None,
+                carry_resolve: None,
+            };
+            assert_eq!(
+                write(&split),
+                write(&split_atoms(&merge_to_fight_tier_split(&full))),
+                "{}:{} merge_wear_bare split",
+                c.file,
+                c.line
+            );
+            assert_eq!(
+                write(&plain),
+                write(&atoms(&merge_to_fight_tier(&full))),
+                "{}:{} merge_wear_bare plain",
+                c.file,
+                c.line
+            );
+        }
+    }
+    c.done();
+}
 
 /// The per-build families. `write()` emits the raw and error rows at the end, read by
 /// [`blow_outcomes_raw_and_errors_match_js`], so the two tests split one stream without redoing a build's work.
@@ -211,7 +432,15 @@ fn blow_outcomes_match_js() {
         assert!(KINDS.contains(&kind.as_str()), "unknown family {kind}");
         if !matches!(
             kind.as_str(),
-            "build" | "full" | "fight" | "carry" | "sample_fight" | "sample_carry" | "trace"
+            "build"
+                | "full"
+                | "fight"
+                | "carry"
+                | "fight_split"
+                | "carry_split"
+                | "sample_fight"
+                | "sample_carry"
+                | "trace"
         ) {
             continue;
         }
@@ -250,6 +479,17 @@ fn blow_outcomes_match_js() {
                 };
                 check(&mut c, &head(t));
                 check(&mut c, &atoms(t));
+            }
+            "fight_split" => {
+                // The SPLIT fight tier beside the unsplit one: every sub-row's probability, damage and inline ratio.
+                let t = merge_to_fight_tier_split(full.as_ref().unwrap());
+                check(&mut c, &head(&t));
+                check(&mut c, &split_atoms(&t));
+            }
+            "carry_split" => {
+                let t = merge_to_carry_tier_split(full.as_ref().unwrap()).unwrap();
+                check(&mut c, &head(&t));
+                check(&mut c, &split_atoms(&t));
             }
             "sample_fight" | "sample_carry" => {
                 let t = match kind.as_str() {
@@ -301,6 +541,8 @@ fn blow_outcomes_match_js() {
         "full",
         "fight",
         "carry",
+        "fight_split",
+        "carry_split",
         "sample_fight",
         "sample_carry",
         "trace",
@@ -321,17 +563,15 @@ fn blow_outcomes_raw_and_errors_match_js() {
     let mut seen = BTreeMap::new();
     let mut last_build: Option<(Value, Value)> = None;
     let mut template: Option<Tier> = None;
-    let mut merges = 0;
     for mut c in common::stream("blow_outcomes") {
         let kind = c.kind.clone();
         assert!(KINDS.contains(&kind.as_str()), "unknown family {kind}");
         match kind.as_str() {
             "build" => {
-                assert_eq!(
-                    merges, 0,
-                    "build row after merge_raw: its template would be wrong"
-                );
+                // `merge_raw` names the LAST build, so a build may follow a `merge_wear` (which builds its own tier from
+                // hand atoms and does not use `template`); only `merge_raw` itself is pinned to the last build.
                 last_build = Some((c.value(&defs), c.value(&defs)));
+                template = None;
                 c.done();
             }
             "sample_raw" => {
@@ -365,7 +605,6 @@ fn blow_outcomes_raw_and_errors_match_js() {
                 c.done();
             }
             "merge_raw" => {
-                merges += 1;
                 let raw = c.value(&defs);
                 let (ch, args) = last_build.as_ref().expect("merge_raw: build row");
                 let mut t = template
@@ -374,13 +613,16 @@ fn blow_outcomes_raw_and_errors_match_js() {
                 t.kind = TierKind::Full;
                 t.directions = vec![Str("StrikeLeft".into())];
                 t.outcomes = raw.items().iter().map(row).collect();
-                check(&mut c, &atoms(&merge_to_fight_tier(&t)));
-                check(&mut c, &atoms(&merge_to_carry_tier(&t).unwrap()));
+                check(&mut c, &bare_atoms(&merge_to_fight_tier(&t)));
+                check(&mut c, &bare_atoms(&merge_to_carry_tier(&t).unwrap()));
                 c.done();
             }
             "tolerance" => {
                 check(&mut c, &Num(TOLERANCE));
                 c.done();
+            }
+            "merge_wear" | "merge_wear_same" | "merge_wear_bare" => {
+                merge_wear(&mut c, &defs);
             }
             "bad_hand" => {
                 let hand = c.value(&defs);
@@ -402,7 +644,13 @@ fn blow_outcomes_raw_and_errors_match_js() {
         }
         *seen.entry(kind).or_insert(0) += 1;
     }
-    for k in ["sample_raw", "merge_raw"] {
+    for k in [
+        "sample_raw",
+        "merge_raw",
+        "merge_wear",
+        "merge_wear_same",
+        "merge_wear_bare",
+    ] {
         let min = common::floor("blow_outcomes", k);
         assert!(
             seen.get(k).copied().unwrap_or(0) >= min,

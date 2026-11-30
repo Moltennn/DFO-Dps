@@ -288,8 +288,12 @@ pub fn power_ids_of(it: &Value) -> Vec<Value> {
 ///    (`??` takes the first non-nullish value; the generator reports the overlap, and the vectors cover every id of both).
 /// 2. The own `power` of the first legendary record with that id (`LEGENDARY_OWN_POWER_TOKENS`; a record with no power, or a
 ///    null one, falls through, as `??` does).
-/// 3. `_gilded?.powerOf(id)`: the gilded registry is module-private and unset on this import path, so it is `undefined`
-///    here, and the answer is `null`. The generator asserts `powerOf` of a made-up id is `null`.
+/// 3. The Gilded registry: the cut's `_gilded` is unset on this import path (the module-private registry is only set by
+///    `systems/gilded.js`), so the cut answers `null` there. The shipped 0.1.14631 build has one Gilded weapon whose power
+///    the model reads - `retributions-call` mints `Retribution`, a fire `brand` of flat 8 - and this file's
+///    [`retributions_call`] is its record. The `brand` damage arm that consumes it is
+///    `model_blow::loot_power_terms` (drift finding BRAND-14631, `CHANGELOG-MECHANICS.md`). It is 14631-only because
+///    that arm is. The rest of the registry stays unmodelled.
 ///
 /// An inherited name in `LEGENDARY_POWERS` is the Object.prototype member in JS (a function, or the prototype object
 /// for `__proto__`); a `Value` cannot hold one, so it reads as an empty record. A JS function DOES have a `.name`
@@ -307,10 +311,27 @@ pub fn power_of(id: &Value) -> Value {
     if inherited(s, &[OBJECT_PROTOTYPE_KEYS]) {
         return Value::Obj(Vec::new());
     }
-    match LEGENDARY_OWN_POWER_TOKENS.iter().find(|(k, _)| *k == s) {
-        Some((_, tok)) => parse(tok).unwrap_or_else(|e| panic!("generated power token: {e}")),
-        None => Value::Null,
+    if let Some((_, tok)) = LEGENDARY_OWN_POWER_TOKENS.iter().find(|(k, _)| *k == s) {
+        return parse(tok).unwrap_or_else(|e| panic!("generated power token: {e}"));
     }
+    // The one Gilded record whose power the loot switch reads (`retributions-call` -> `Retribution`, a fire `brand` of
+    // flat 8). Its record is built here rather than in a generated table: the cut's registry has no Gilded record, and
+    // the model reads only `kind`, `element` and `flat` (`power_ids_of` supplies the id from a gilded-rarity piece).
+    if s == "retributions-call" {
+        return retributions_call();
+    }
+    Value::Null
+}
+
+/// `powers/gilded`'s `retributions-call` power record (drift finding BRAND-14631): `Retribution`, kind `brand`, element
+/// `fire`, flat 8. The text fields are the record's own strings for a caller that prints a power.
+fn retributions_call() -> Value {
+    Value::Obj(vec![
+        ("name".into(), Value::Str("Retribution".into())),
+        ("kind".into(), Value::Str("brand".into())),
+        ("element".into(), Value::Str("fire".into())),
+        ("flat".into(), Value::Num(8.0)),
+    ])
 }
 
 /// `foeGroup(target)` (lootPowers.js:142-155): the kind of foe a slayer's edge reads. A player or a missing target

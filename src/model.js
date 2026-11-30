@@ -30,7 +30,8 @@ import {
 import { allowanceSpec, claimStreams, runAllowance } from './allowance.js';
 import { relayTraitsFor, resistBlow } from './bossTraits.js';
 import { BOW_FAST, bowFastDamage } from '../vendor/upstream/a3eb1605/src/combat/bowBloom.js';
-import { powerIdsOf, powerOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { powerIdsOf } from '../vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js';
+import { powerOf } from './gildedPowers.js';
 import { mobileAffinityMatches, ENCHANTMENT_TYPES as UPSTREAM_ENCHANTMENTS, POTENT_VS_DAMAGE, LOW_DAMAGE_VS } from '../vendor/upstream/a3eb1605/src/systems/enchantments.js';
 import { payloadRows } from './enchants.js';
 import { foeGroup } from '../vendor/upstream/a3eb1605/src/systems/loot/lootPowers.js';
@@ -733,9 +734,9 @@ export function masteryPct(ch, w, target, opts = {}) {
  * `e+a`) is cited in test/build14631.test.js and CHANGELOG-MECHANICS.md, pinned by vendor/dist-pins/.
  * The add enters the ROLL inside the weapon damage formula, before the strength, material and enemy-type terms
  * and before the mastery blow percent, the crit, the condition and the defence - so a crit multiplies it and the
- * gear does not scale. `ASSUMPTION:` the carried-chain ratio `e/(1+e+a)` a later blow of a chain reads is not
- * traced; this model never applies a chain ratio, so only the flat add is used. `duelGearAdd` (a peer's copy) and
- * the `sigilDueling()` gate are unmodelled: this model has no duel state.
+ * gear does not scale. The same seam's ratio `s = a > 0 ? max(0, raw)/max(1, raw + a) : 1` is `Sy`'s own answer and
+ * is what the weapon's wear is scaled by (`gearWearRatios`); only the wear path reads it. `ASSUMPTION:` the
+ * `duelGearAdd` peer copy and the `sigilDueling()` gate are unmodelled: this model has no duel state.
  */
 export function gearBlowAdd(ch, w, target, opts = {}) {
   if (buildOf(opts) !== '14631' || !ch || !w) return null;
@@ -748,6 +749,31 @@ export function gearBlowAdd(ch, w, target, opts = {}) {
   if (!(s > 0)) return null;
   return { lo: floor(s / 10), hi: floor(s / 5) };
 }
+
+/**
+ * The gear-wear ratios `Sy` writes, one per (add, roll) pair the card enumerates, in `weaponRolls`' order (adds outer,
+ * rolls inner). `s = a > 0 ? max(0, raw)/max(1, raw + a) : 1` on the RAW roll (`Sy` divides the roll before
+ * `damagePct`, `bonusDamage`, Strength and the material), not the finished one; with no gear add it returns `null` (the
+ * whole list is absent, not a list of 1s). This
+ * is the wear ratio only - `damageModel`'s output is unchanged. `null` when the hand has no add range (fists, wraps,
+ * 14512, a refused target). Drift finding WEAR-14631; see `CHANGELOG-MECHANICS.md`.
+ *
+ * The card lays these out per blow with the enemy-type bonus INNERMOST (`damageModel`: `shared.index.flatMap(k =>
+ * bonuses.map(...))`), so a blow's slot is `floor(r / (cards.length / ratios.length))` - see `ratioAt` in
+ * `blowOutcomes.js`. The ratio list itself is the same whether or not `bonuses` has more than one entry.
+ */
+export function gearWearRatios(w, gear) {
+  if (!w || !gear) return null;
+  const out = [];
+  for (let add = gear.lo; add <= gear.hi; add++) {
+    for (let r = w.min; r <= w.max; r++) out.push(gearRatio(r, add));
+  }
+  return out;
+}
+
+/** `Sy`'s ratio for one raw roll and its add: `a > 0 ? max(0, raw)/max(1, raw + a) : 1`. */
+export const gearRatio = (raw, add) => (add > 0 ? Math.max(0, raw) / Math.max(1, raw + add) : 1);
+
 
 function applyPct(damage, pct) {
   return pct > 0 ? damage + floor(damage * (pct / 100) + 1e-9) : damage;

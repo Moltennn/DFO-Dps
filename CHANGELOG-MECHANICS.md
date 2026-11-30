@@ -6,6 +6,75 @@ reference), what changed, which test proves it, and which outputs moved.
 Format: newest first. A change that only refactors code without moving a number
 does not belong here (use the commit message).
 
+## WEAR-14631: the weapon wears on `trunc(T * s)`, and Retribution's Call resolves to its brand (2026-11-30)
+
+**Source.** Readable only in the shipped 0.1.14631 build, so cited `dist:` (the weaker class; `AGENTS.md` rule 1) and a
+**drift finding**, valid for local-invariant tests only. Every offset below is a **character** offset (the chunks are one
+minified line; some byte offsets were mistaken for character ones in the sandbox report and are corrected here).
+
+- `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:229764@0.1.14631`
+  `Sy()`: `a=by(...); xy=a>0?Math.max(0,e)/Math.max(1,e+a):1` - the ratio `s = a > 0 ? max(0, raw)/max(1, raw+a) : 1`
+  on the RAW roll (before `damagePct`, `bonusDamage`, Strength and the material).
+  `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:229855@0.1.14631`
+  `Cy()` reads and resets it to 1.
+- `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:235370@0.1.14631`
+  `Pb()`: `l(r,e,Math.trunc(n*s))` for the attacker's weapon, `n` the blow `T`; the shield/armour arms get `T`.
+  `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:235735@0.1.14631`
+  is that hand-off. The leaf's floor is
+  `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:235693@0.1.14631`
+  `r===0&&Py(20,a())&&(r=1)`, with no check on `n`; `Pb` returns early only for no weapon or `T<=0`, so the floor's gate
+  is **`T > 0`**, not `trunc(T*s) > 0`.
+- `dist:worldTick-BQ30mT63.js:2c6e1abc9d3d4e8c:5947223@0.1.14631`
+  `wSt()` is the live tail;
+  `dist:worldTick-BQ30mT63.js:2c6e1abc9d3d4e8c:5959082@0.1.14631`
+  passes `Cee(e,t,x,te,ne,…)` the POST-armour, POST-off-hand-share blow (`x=le(x)`), so `T` is after the target's
+  defence and the off-hand share - unchanged behaviour. (These two were byte offsets 5947282/5959141 in the report; the
+  character offsets are these.)
+- **Retribution's Call:**
+  `dist:gilded-Y3NI2aeu.js:929d29ab11db7597:34919@0.1.14631`
+  `Gn` is the Gilded record `retributions-call`'s power: `{name:'Retribution', kind:'brand', element:'fire', flat:8}`.
+  `powerIdsOf` already requires the gilded rarity and the `brand` damage arm is 14631-only, so 14512 cannot move.
+
+**What changed.** `durability.blowWearScaled(T, wd, rolls)` wears on `wd` but floors on `T > 0`; `blowWear` delegates
+with `wd = T`. `model.gearWearRatios` gives one ratio per (add, roll) PAIR; `blowOutcomes` reads a blow's pair with
+`floor(r / (cards.length / ratios.length))` (the enemy-type bonus is the card's innermost fold) and puts the ratio on each
+landed atom (`wearRatio`, null on a miss / 14512 / no add). `mergeToFightTier`/`mergeToCarryTier` take `{ wearSplit }`
+(set only by `simulateFight` for durability): after the ordinary merge and sort each row splits into sub-rows grouped by
+wear key across the whole row (`(T, trunc(T*s))`, or `(T, s)` for carry) in first-appearance order. `simulateFight` keeps
+the `T > 0` gate and computes `wd = wearRatio === null ? T : trunc(T*s)`. The JS oracle (`src/`) got the same change, so
+the differential, frozen vectors and snapshots stay valid. `loot::power_of` maps `retributions-call` before its `Null`
+fallback.
+
+**No 14512 or no-gear number moves:** with no gear add the ratio is null, the split is skipped and the fight wears on
+`T` as before; the brand arm is 14631-only.
+
+**Tests (red first).** JS `test/weaponWear14631.test.js` (12 cases) and `test/build14631.test.js` "Retribution's Call
+resolves to its brand power"; Rust `rust/dfo-core/tests/ported_weapon_wear.rs` (9 cases) plus the vector families
+`fight_split`/`carry_split`/`merge_wear*` in `rust/dfo-core/tests/blow_outcomes.rs` and the wear fight cases in
+`rust/dfo-core/tests/simulate_fight.rs`. Red: with the old sources the ratio/merge/fight tests fail (`wearRatio` absent,
+`roll 0.99 wears nothing` → `237`, an enemy-type bonus wider than one panics the port on an out-of-bounds ratio index,
+A/B/A splits into three runs); the fight's only-old-wear line fails `a scaled fight wears on trunc(T*s)`; the
+Retribution case fails outright. Green after: JS 913 pass; Rust gate `747 passed`.
+
+**Spec cases (T, raw roll, add → wd, wear).** T=120 r=10 a=37 → wd 25, wear 3 (was 12); T=24 → wd 5, wear 1, no draw;
+T=23 [0.199/0.2] → wd 4, wear 1/0; T=120 r=1 a=250 [0.0/0.99] → wd 0, wear 1/0 (was 12); T=0 → nothing, no draw.
+
+**Outputs moved.** Rust frozen sample: `blow_outcomes.txt.gz` (each tier head gains a `ratios` list of its distinct
+wear ratios and each atom a pair INDEX into it, so the sample stays under 30 MiB; the split tiers and the `merge_wear*`
+rows inline the ratio as a 26th field), `simulate_fight.txt.gz` (durability traces gain `wearRatio`; 9 new hand-written
+`script` wear cases - a plain 0.199/0.2 pair, a group-bonus 0.0/0.99 pair (bonus width asserted = 10), a landed-T=0
+0.199/0.2 pair, a dual break+promotion, a carry+flow case and the 14512 twin - plus one `single` bow case proving the
+ranged path is refused) and their `module`/`kind` rows (`KIND-BRANCH.lock` also re-locked) in
+`rust/tests/frozen/MANIFEST`. The total is 29.7 MiB, inside the owner-fixed 20-30 MiB band (`SIZE_MAX` 30). The
+`blow_outcomes` bonus record's `fight_split` head carries 104 distinct ratios (the width every landed atom indexes).
+CLI snapshots (JS stack-trace line numbers only, no values):
+`cli_audit_edges::objective_range_error_exits_two`,
+`game_build::a_gear_line_past_the_js_enumeration_limit_crashes_like_the_js`,
+`objective::objective_engine_refusals_crash_like_the_js_cli`. Pins: `worldTick-BQ30mT63.js`
+(`2c6e1abc9d3d4e8c9a935843162d474e1ef5deaeaa77555964448b6e308e89b6`, 6034796 bytes) and the wear laws added to both
+`dist-pins` records. `node tools/gate.mjs rust` and `node tools/gate.mjs js` both green.
+
+
 ## Rust parity: the reference-foe JSON document, the string `_mods` refusal and the loop guards (2026-11-29)
 
 **Source.** `src/cli.js:1943-2061` (`if (!values.json)` wraps the crashing TEXT card; the `--json` object at `:2063` has

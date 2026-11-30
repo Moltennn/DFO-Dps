@@ -17,12 +17,15 @@ The class is per file (some files mix a local assertion set with an oracle compa
 | CLI differential (snapshot + local pins) | 5 | 48 | stage 3 snapshots + the ported local pins |
 
 New Rust targets (this branch): `rust/dfo-core/tests/ported_common/mod.rs` and
-`ported_{backstab,condition,cws,dist_pins,dot_fight,enchants,gear_profile,imprints,invariants,model,objectives,probe,racial,relay,rng,stochastic,theory,tiers,waivers}.rs`,
-plus `rust/dfo-cli/tests/ported_cli_usage.rs`. They hold 188 `#[test]`s and run in about 35 s.
+`ported_{backstab,condition,cws,dist_pins,dot_fight,enchants,gear_profile,imprints,invariants,model,objectives,probe,racial,relay,rng,stochastic,theory,tiers,waivers,weapon_wear}.rs`,
+plus `rust/dfo-cli/tests/ported_cli_usage.rs`. They hold 201 `#[test]`s and run in about 35 s.
 
-One more target, `rust/dfo-core/tests/zz_dbg.rs`, carries the default-build card pins (`build14631.test.js`'s
-"the default is the live build" and "an unknown gameBuild prices as the live build"). It has a scratch name
-because this session cannot rename or delete a repository file; rename it `ported_build_default.rs`.
+`ported_weapon_wear.rs` is the WEAR-14631 ratio and the Retribution's Call record (drift finding, `dist:` weak
+evidence); its vectors are the `fight_split`/`carry_split`/`merge_wear*` families of `tests/blow_outcomes.rs` and the
+wear fight cases of `tests/simulate_fight.rs`.
+
+One more target, `rust/dfo-core/tests/ported_build_default.rs`, carries the default-build card pins (`build14631.test.js`'s
+"the default is the live build" and "an unknown gameBuild prices as the live build").
 
 ## What is lost for good (no Rust-reachable form)
 
@@ -221,24 +224,25 @@ capped rate plus the proc component, not merely shorter than the allowance.
 ## `test/build14631.test.js`
 
 **Class:** local unit/invariant — ported
-**Rust:** tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
+**Rust:** tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 
-- 14631 gear: the flat add range and mean at gear 0 / 250 / 700, no mastery percent — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: the flat add does NOT scale with the blow (unlike a percent) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: the guards - player target, warded, offline, fists — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: Axe and Blunt share the sword's single climb (the half line is gone) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: the theory card at gear 0 / 250 / 700, mean add and exact support — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: an exhaustive joint card, so a cap inside the spread is clipped per blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: a hit cap inside the spread clips per blow, identical on the card and the tier — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: sharing the work of equal roll values changes no blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: the fight tier's support IS the add's support (700 gear) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14631 gear: a bow and the off hand keep the widened band — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- 14512 regression: the cut's card numbers still hold (roll 100, NPC target) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- the default is the live build; only an explicit 14512 selects the cut — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- the brand power prices only on the live build, and an unknown string normalises to it — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- the 14631 cap sheet drops the gear percent, the 14512 sheet is byte-identical — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- an unknown gameBuild prices as the live build (one normalisation point) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
-- the dist: citations in this file are pinned (rule 1, pin first) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + zz_dbg.rs (the default-build card pins)
+- 14631 gear: the flat add range and mean at gear 0 / 250 / 700, no mastery percent — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: the flat add does NOT scale with the blow (unlike a percent) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: the guards - player target, warded, offline, fists — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: Axe and Blunt share the sword's single climb (the half line is gone) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: the theory card at gear 0 / 250 / 700, mean add and exact support — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: an exhaustive joint card, so a cap inside the spread is clipped per blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: a hit cap inside the spread clips per blow, identical on the card and the tier — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: sharing the work of equal roll values changes no blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: the fight tier's support IS the add's support (700 gear) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: a bow and the off hand keep the widened band — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14512 regression: the cut's card numbers still hold (roll 100, NPC target) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- the default is the live build; only an explicit 14512 selects the cut — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- the brand power prices only on the live build, and an unknown string normalises to it — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- Retribution's Call resolves to its brand power, and 14512 adds nothing from it — ported → tests/ported_weapon_wear.rs + tests/gear_14631.rs
+- the 14631 cap sheet drops the gear percent, the 14512 sheet is byte-identical — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- an unknown gameBuild prices as the live build (one normalisation point) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- the dist: citations in this file are pinned (rule 1, pin first) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 
 ## `test/classicStrength.test.js`
 
@@ -1441,6 +1445,27 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - vendor: the subset loads and the overhaul installs — delete
 - vendor: the subset is a small fraction of the client it is cut from — delete
 - vendor: the source maps back to the documented upstream paths — delete
+
+## `test/weaponWear14631.test.js`
+
+**Class:** local invariant, cited from the shipped `dist:` build 0.1.14631 (weak evidence); the JS cases are ported.
+**Rust:** tests/ported_weapon_wear.rs (the port's own laws); the vectors are in tests/blow_outcomes.rs and
+tests/simulate_fight.rs.
+
+- WEAR-14631: the ratio and the four spec cases, with the floor gated on T > 0 — ported → ported_weapon_wear.rs
+- WEAR-14631: the card carries one ratio per (add, roll) pair, null off 14631 and for fists — ported → ported_weapon_wear.rs
+- WEAR-14631: the merge splits a row by (T, trunc(T*ratio)) and keeps the wear expectation — ported → ported_weapon_wear.rs
+- WEAR-14631: the split tier may add rows, but the same blow draw still lands on the same blow — frozen in tests/blow_outcomes.rs (the `fight_split` family)
+- WEAR-14631: a scaled fight wears on trunc(T*s) and draws the floor only below 20% — ported → ported_weapon_wear.rs + tests/simulate_fight.rs (the plain 0.199/0.2 wear scripts)
+- WEAR-14631: a landed T=0 blow wears nothing and draws nothing (the spec's T=0 row) — frozen in tests/simulate_fight.rs (the landed-T=0 script pair; the generator asserts a landed T=0 blow exists)
+- WEAR-14631: a bow is refused, so the ranged path never reaches the wear code — frozen in tests/simulate_fight.rs (the `single` bow case)
+- WEAR-14631 control: the ratio never changes a blow; 14512 and no-durability do not move — frozen in tests/simulate_fight.rs (vectors)
+- WEAR-14631: the sampler still draws the split table — JS test only (the frozen `sample_fight` family samples the unsplit tier; the split tier is validated row for row by the `fight_split` vectors, not through a sampler)
+- WEAR-14631: an enemy-type bonus wider than one gives each blow the ratio of its (add, roll) pair — ported → ported_weapon_wear.rs (bit-exact `ratios[floor(roll/10)]`, rejects the modulo mapping) + tests/blow_outcomes.rs (the bonus `fight_split`/`carry_split` record)
+- WEAR-14631: the split groups by wear key across the whole row (an A/B/A row is two sub-rows) — ported → ported_weapon_wear.rs
+- WEAR-14631: the split tier of a bonus card sums to the full tier — JS test only (its Σp·E[wear] equality); the frozen `fight_split` vectors prove each split sub-row's probability and damage against the JS, and the vectors' total conservation is checked by the sampler/means families, not by this sum
+- WEAR-14631: the gear ratios are built after the card's own range guard — ported (the JS test only; the port's range guard is in the vectors)
+- WEAR-14631: a split sub-row has the ordinary fight-row shape — ported → ported_weapon_wear.rs
 
 ## `test/wardSuppression.test.js`
 

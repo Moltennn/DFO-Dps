@@ -1,8 +1,8 @@
 import {
   TOLERANCE, blowOutcomes, blowFightTier, mergeToFightTier, mergeToCarryTier, createBlowSampler, tierMeans,
 } from '../src/blowOutcomes.js';
-import { weaponOf, SWING_DIRECTIONS, createCarryState } from '../src/model.js';
-import { makeTarget } from '../src/target.js';
+import { weaponOf, referenceFoe, SWING_DIRECTIONS, createCarryState, damageModel, gearBlowAdd } from '../src/model.js';
+import { enemyTarget, makeTarget } from '../src/target.js';
 import { encodeValue as V } from './rust-codec.mjs';
 import { sweep } from './rust-sweep.mjs';
 import { readFileSync } from 'node:fs';
@@ -17,10 +17,19 @@ function neighbour(x, offset = 1n) {
 }
 const around = x => [neighbour(x, -1n), x, neighbour(x), neighbour(x, 2n)];
 
-const atom = o => [o.p, o.direction, o.directionIndex, o.facing, o.backstab, o.crit, o.hit, o.whole, o.part,
+// WEAR-14631 (F6): each atom's wear ratio is not inlined. A full/fight/carry tier stores its distinct ratio list once
+// (the `ratios` head field) and each atom a pair INDEX into it; the split tiers inline the ratio (they are the only rows
+// whose ratio is not implied by an index). `null`/`undefined` = no ratio. A card with no gear add has an empty list, so
+// its atoms keep today's 25 fields.
+const atom = (o, ratios) => [...[
+  o.p, o.direction, o.directionIndex, o.facing, o.backstab, o.crit, o.hit, o.whole, o.part,
   o.roll, o.preFinish, o.card, o.blowBase, o.branch, o.blow, o.echoDamage, o.damage, o.claim, o.cappedDamage,
-  o.echoMask, o.echoHits, o.echoEligible, o.formulaPositive, o.strikesDamage, o.strikesPositive];
-const head = t => [t.kind, t.exact, t.carry, t.hand, t.cap, t.directions, t.total, t.meta, t.mergedFrom, !!t.carryResolve, Object.values(tierMeans(t))];
+  o.echoMask, o.echoHits, o.echoEligible, o.formulaPositive, o.strikesDamage, o.strikesPositive,
+], ...(ratios ? [o.wearRatio == null ? null : ratios.findIndex((r) => Object.is(r, o.wearRatio))] : [])];
+// The split rows inline the ratio as the 26th field (`null` when none), so the sample can show the split's own ratios.
+const splitAtom = (o) => [...atom(o, null), o.wearRatio ?? null];
+const ratiosOf = (t) => [...new Set(t.outcomes.map((o) => o.wearRatio).filter((r) => typeof r === 'number'))];
+const head = t => [t.kind, t.exact, t.carry, t.hand, t.cap, t.directions, t.total, t.meta, t.mergedFrom, !!t.carryResolve, Object.values(tierMeans(t)), ratiosOf(t)];
 function checked(f) {
   try { return f(); } catch (e) { return e.name; }
 }
@@ -71,24 +80,33 @@ export function outcomeVectors(Out) {
   const out = new Out('blow_outcomes', 'R4c: encodeValue tier head and every atom in order; binary64 CDF and explicit-roll selections', true);
   const counts = {};
   const emit = (kind, ...v) => { out.add(kind, ...v.map(V)); counts[kind] = (counts[kind] ?? 0) + 1; };
-  const tier = (kind, t) => emit(kind, head(t), t.outcomes.map(atom));
-  const record = (ch, args, trace = false) => {
+  const tier = (kind, t) => {
+    const ratios = ratiosOf(t);
+    const split = /_split$/.test(kind);
+    emit(kind, head(t), t.outcomes.map((o) => (split ? splitAtom(o) : atom(o, ratios))));
+  };
+  const record = (ch, args, trace = false, split = false) => {
     const full = blowOutcomes(ch, args);
     const fight = mergeToFightTier(full);
     emit('build', ch, args);
     tier('full', full);
     tier('fight', fight);
     emit('sample_fight', checked(() => samples(fight)));
+    // WEAR-14631: the SPLIT fight tier (the durability path's own), serialised whole beside the unsplit one so the Rust
+    // replay compares every sub-row's probability, damage and ratio. Only the hand-written wear cases ask for it, so the
+    // sampled sweep (which has no gear add) does not double the sample.
+    if (split) tier('fight_split', mergeToFightTier(full, { wearSplit: true }));
     if (args.carry === true) {
       const carry = blowFightTier(ch, args);
       tier('carry', carry);
       emit('sample_carry', checked(() => samples(carry)));
+      if (split) tier('carry_split', mergeToCarryTier(full, { wearSplit: true }));
       if (trace) {
         const state = createCarryState();
         const indices = [o => o.blowBase > 0 && o.echoMask !== 0, o => !o.hit, o => o.hit && !(o.blowBase > 0), o => o.blowBase > 0 && !o.crit,
           o => o.blowBase > 0 && o.crit && o.backstab, o => o.blowBase > 0 && o.crit, o => o.blowBase > 0 && !o.whole]
           .map(f => carry.outcomes.findIndex(f)).filter(i => i >= 0);
-        emit('trace', Array.from({length: 3}, () => indices).flat().map(i => [i, atom(carry.carryResolve(carry.outcomes[i], state))]));
+        emit('trace', Array.from({length: 3}, () => indices).flat().map(i => [i, atom(carry.carryResolve(carry.outcomes[i], state), ratiosOf(carry))]));
       }
     }
   };
@@ -173,6 +191,60 @@ export function outcomeVectors(Out) {
         backstab:false, crit:false, hit:true, whole:true, part:0, roll:idx, preFinish:0, card:0,
         blow:idx, echoDamage:0, damage:idx, claim:idx, cappedDamage:idx, echoMask:0, echoHits:0,
         echoEligible:false, formulaPositive:false, strikesDamage:idx, strikesPositive:false, ...fields});
+      // WEAR-14631 (drift finding): the split merge, hand-written so the frozen sample keeps every row. The first block
+      // is a synthetic full tier whose atoms interleave two wear inputs A, B, A in one merge key (the enemy-type fold
+      // puts equal wear inputs apart), and whose carry tier is a second: the split must fold A, B, A into A and B, not
+      // into three consecutive runs. The second block is real cards (an online attacker with weapon-skill gear) whose
+      // split fight and carry tiers serialise every row, so the Rust replay compares the whole split, not a mean.
+      {
+        // A/B/A, both tiers (fight and carry), split and unsplit, so the difference is visible row for row.
+        const wearRow = (p, ratio, fields = {}) => row(p, 0, {
+          blow: 17, echoDamage: 0, damage: 17, claim: 17, cappedDamage: 17,
+          strikesDamage: 10, strikesPositive: true, ...fields, wearRatio: ratio,
+        });
+        const full = {kind:'full', exact:true, hand:'main', cap:0, directions:['StrikeLeft'],
+          outcomes: [wearRow(0.2, 0.5), wearRow(0.3, 0.9), wearRow(0.5, 0.5)],
+          meta:{carryResolve: () => { throw new Error('synthetic tier has no resolver'); }}};
+        emit('merge_wear', [0.5, 0.9], mergeToFightTier(full, {wearSplit: true}).outcomes.map(splitAtom),
+          mergeToFightTier(full).outcomes.map((o) => atom(o, ratiosOf(full))));
+        // Two wear inputs that truncate the SAME amount are one split row (the key is trunc(T*s), not s).
+        const same = {kind:'full', exact:true, hand:'main', cap:0, directions:['StrikeLeft'],
+          outcomes: [wearRow(0.4, 0.5), wearRow(0.6, 0.6)],
+          meta:{}};
+        emit('merge_wear_same', mergeToFightTier(same, {wearSplit: true}).outcomes.map(splitAtom));
+        // No ratio at all: the split leaves the row exactly as the unsplit merge does (two distinct blows, no split).
+        const bare = {kind:'full', exact:true, hand:'main', cap:0, directions:['StrikeLeft'],
+          outcomes: [row(0.5, 0), row(0.5, 1)], meta:{}};
+        emit('merge_wear_bare', mergeToFightTier(bare, {wearSplit: true}).outcomes.map(splitAtom),
+          mergeToFightTier(bare).outcomes.map((o) => atom(o, ratiosOf(bare))));
+      }
+      // Real cards: `gearBlowAdd` needs an online attacker and an unwarded non-player target, and the ratio list is
+      // per (add, roll) pair; both the fight and the carry split tiers are serialised whole. The second card carries an
+      // enemy-type bonus WIDER THAN ONE: `attackModifierFlags` bit 0x02 against a Daedra-group class foe, Willpower 100
+      // -> the bonus is 10, so the card lays 104 pairs * 10 = 1040 blows and a raw-index read would run off the list.
+      {
+        const wch = { online: true, skills: { 29: 100 }, masterSkills: true, masteredSkills: [29],
+          _mods: { skills: { 29: 250 } }, stats: { strength: 50 } };
+        const card = { templateIndex: 121, min: 3, max: 16, damagePct: 0, bonusDamage: 0, material: 9,
+          conditionPercent: 100, skillId: 29 };
+        const wtarget = referenceFoe(5, 'tough');
+        record(wch, { weapon: card, target: wtarget, swing: 'StrikeLeft', carry: true }, true, true);
+        const bonusCh = { ...wch, willpower: 100, career: { attackModifierFlags: 0x02 },
+          stats: { strength: 50, willpower: 100 } };
+        const bonusTarget = enemyTarget(31, { playerLevel: 20, level: 20, exactLevel: true, rolls: () => 0.5 });
+        const bonusCard = { ...card, min: 5, max: 8 };
+        const bonusWeapon = weaponOf(bonusCard);
+        const gear = gearBlowAdd(bonusCh, bonusWeapon, bonusTarget, {});
+        if (!gear) throw new Error('blow_outcomes wear record: no gear add on the bonus card');
+        // The card's own (add, roll) pairs: the descriptor's min..max times the add range (weaponOf reads the template
+        // bounds, not the item's `min`/`max`).
+        const pairs = (gear.hi - gear.lo + 1) * (bonusWeapon.max - bonusWeapon.min + 1);
+        const d = damageModel(bonusCh, bonusWeapon, bonusTarget, 'StrikeLeft', 'overhaul', {});
+        const width = d.plainRolls.length / pairs;
+        if (width !== 10) throw new Error(`blow_outcomes wear record: bonus width ${width}, expected 10`);
+        if (d.parts.enemyType.decoded !== 1) throw new Error('blow_outcomes wear record: not a bonus');
+        record(bonusCh, { weapon: bonusCard, target: bonusTarget, swing: 'StrikeLeft', carry: true }, true, true);
+      }
       for (let i = 0; i < 2048; i++) {
         const q = i % 4 === 0 ? 0.5 : neighbour(TOLERANCE, BigInt(i - 1024));
         const p = [q, Number.MIN_VALUE, -0, 0, NaN, -2, 1 - q, 2 ** -53, 2 ** -54];
@@ -192,7 +264,7 @@ export function outcomeVectors(Out) {
           row(q, 11, {blow:NaN, facing:true, formulaPositive:true}), row(q, 12, {blow:NaN, facing:true})];
         const full = {kind:'full', exact:true, hand:'main', cap:0, directions:['StrikeLeft'], outcomes: rows,
           meta:{carryResolve: () => { throw new Error('synthetic tier has no resolver'); }}};
-        emit('merge_raw', rows.map(atom), mergeToFightTier(full).outcomes.map(atom), mergeToCarryTier(full).outcomes.map(atom));
+        emit('merge_raw', rows.map((o) => atom(o, null)), mergeToFightTier(full).outcomes.map((o) => atom(o, null)), mergeToCarryTier(full).outcomes.map((o) => atom(o, null)));
       }
       console.log(`blow_outcomes: ${Object.entries(counts).map(([k,v]) => `${k} ${v}`).join(', ')}`);
       return {blow_outcomes: out.write()};

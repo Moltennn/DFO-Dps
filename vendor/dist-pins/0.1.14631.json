@@ -95,7 +95,17 @@
       "bytes": 252289,
       "lines": 1,
       "pinnedFor": [
-        "the blow formula Ob and the roll seam Sy that the gear value feeds (flat add, not a percent)"
+        "the blow formula Ob and the roll seam Sy that the gear value feeds (flat add, not a percent); the wear ratio Sy writes and hands to the equipment-damage leaf (Pb's local l(r,e,Math.trunc(n*s))), and its 20% floor whose gate is T>0"
+      ]
+    },
+    {
+      "chunk": "worldTick-BQ30mT63.js",
+      "path": "assets/worldTick-BQ30mT63.js",
+      "sha256": "2c6e1abc9d3d4e8c9a935843162d474e1ef5deaeaa77555964448b6e308e89b6",
+      "bytes": 6034796,
+      "lines": 1,
+      "pinnedFor": [
+        "the live armour-reduction tail that hands the post-defence, post-off-hand-share blow to the equipment-damage call (wSt and the Cee call after x=le(x))"
       ]
     }
   ],
@@ -125,10 +135,46 @@
       "offset": 229764
     },
     {
+      "law": "the gear-wear ratio Sy writes (s = a>0 ? max(0,raw)/max(1,raw+a) : 1), and the NULL-safe carry seam Cy that resets it to 1",
+      "chunk": "spellcast-EF3EGbYP.js",
+      "anchor": "function Cy(",
+      "offset": 229855
+    },
+    {
+      "law": "equipment damage hands the wear leaf trunc(T*s) when a gear add exists (the weapon's own wear); the armour/shield arms get T",
+      "chunk": "spellcast-EF3EGbYP.js",
+      "anchor": "l(r,e,Math.trunc(n*s))",
+      "offset": 235735
+    },
+    {
+      "law": "Pb() is the wear leaf: it returns for no weapon or T<=0, then hands trunc(n*s) to its l()",
+      "chunk": "spellcast-EF3EGbYP.js",
+      "anchor": "function Pb(",
+      "offset": 235370
+    },
+    {
+      "law": "the wear leaf's 20% floor fires whenever its amount is 0 - Pb has already returned for T<=0, so T>0 is implied and r===0&&Py(20,a())&&(r=1) has no other gate",
+      "chunk": "spellcast-EF3EGbYP.js",
+      "anchor": "r===0&&Py(20,a())&&(r=1)",
+      "offset": 235693
+    },
+    {
+      "law": "the armour-reduction tail hands the POST-defence, POST-off-hand-share blow (x=le(x)) to Cee, the equipment-damage call",
+      "chunk": "worldTick-BQ30mT63.js",
+      "anchor": "Cee(e,t,x,te,ne,{rolls:s,say:d})",
+      "offset": 5959082
+    },
+    {
       "law": "brand loot power",
       "chunk": "lootPowers-Dm823tWJ.js",
       "anchor": "case`brand`",
       "offset": 3482
+    },
+    {
+      "law": "Retribution's Call's power record (Retribution, brand, fire, flat 8), the one Gilded record whose power the loot switch reads",
+      "chunk": "gilded-Y3NI2aeu.js",
+      "anchor": "Gn=Object.freeze({name:`Retribution`",
+      "offset": 34919
     },
     {
       "law": "defender set record",

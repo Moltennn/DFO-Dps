@@ -189,6 +189,8 @@ pub struct Atom {
     pub formula_positive: bool,
     pub strikes_damage: f64,
     pub strikes_positive: bool,
+    /// `Sy`'s gear-wear ratio for this blow (0.1.14631); `None` on a miss, on 14512 and on a hand with no gear add.
+    pub wear_ratio: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -274,6 +276,7 @@ impl CarryResolve {
         card = model::finish_blow(card, &self.finish_opts, draw.crit);
         if let (Some(part), Some(branch)) = (draw.part, draw.branch) {
             if let Some(o) = self.defence.resolve(card, part, draw.whole).get(branch) {
+                // The drawn atom's `wear_ratio` survives (`draw.clone()`), as `T` is recomputed.
                 return finish(draw.clone(), o, self.cap);
             }
         }
@@ -531,6 +534,12 @@ pub fn blow_outcomes(ch: &Value, args: &Value) -> Result<Tier, BlowError> {
     };
     let mut behind_opts = opts.clone();
     behind_opts.set("backstabBonus", Num(back_skill));
+    // `Sy`'s wear ratio per enumerated blow (adds outer, rolls inner); `None` without an add. The effective `w` already
+    // carries the off-hand swap and the RRI bounds, so each hand gets its own weapon's gear. Drift finding WEAR-14631.
+    let wear_ratios = model::gear_wear_ratios(
+        w,
+        model::gear_blow_add(&ch, w, Some(&defence.target), &opts),
+    );
     let mut cache = HashMap::new();
     let misses = defence
         .contexts
@@ -597,6 +606,14 @@ pub fn blow_outcomes(ch: &Value, args: &Value) -> Result<Tier, BlowError> {
                 }
                 let cards = d.get(cards[usize::from(crit)]).items();
                 let roll_p = 1.0 / cards.len() as f64;
+                // `damageModel` lays the card out with the enemy-type bonus INNERMOST (`shared.index.flatMap(k =>
+                // bonuses.map(...))`), so a blow's (add, roll) slot is `r / (cards.len() / ratios.len())`, floored.
+                // The ratio list has one entry per (add, roll) pair, whatever the bonus count is.
+                let ratio_slot = |r: usize| {
+                    wear_ratios
+                        .as_ref()
+                        .map(|xs| xs[r / (cards.len() / xs.len())])
+                };
                 let parts = hit.get("byPart").get(if crit { "crit" } else { "plain" });
                 for (part, &wt) in weights.iter().enumerate() {
                     // mutation: equivalent - both generated body-part tables contain every part 0..6, so all their weights are positive.
@@ -646,6 +663,8 @@ pub fn blow_outcomes(ch: &Value, args: &Value) -> Result<Tier, BlowError> {
                                             blow_base: carry
                                                 .then(|| d.get("blowBaseRolls").at(r).to_number()),
                                             branch: carry.then_some(branch),
+                                            // `Sy`'s ratio for this blow's (add, roll) pair (the bonus is innermost).
+                                            wear_ratio: ratio_slot(r),
                                             ..common
                                         },
                                         o,
@@ -766,8 +785,17 @@ fn compare(a: &Atom, b: &Atom, carry: bool) -> Ordering {
 }
 
 fn merge(full: &Tier, carry: bool) -> Tier {
+    merge_split(full, carry, false)
+}
+
+/// The merge, with the `wearSplit` refinement of `blow_outcomes::merge` (0.1.14631 durability only): after the ordinary
+/// grouping and sort, each row splits into sub-rows grouped by `(strikes_damage, trunc(strikes_damage * ratio))`
+/// (`(strikes_damage, ratio)` for the carried tier), across the whole group in first-appearance order. The ordinary key
+/// drops the ratio and keeps the first row's `strikes_damage`, which would bias wear; a sub-row carries its own. A row
+/// with no ratio (14512, no gear) is left as it is. Drift finding WEAR-14631.
+fn merge_split(full: &Tier, carry: bool, wear_split: bool) -> Tier {
     let mut groups = HashMap::new();
-    let mut rows = Vec::<(Atom, Sum)>::new();
+    let mut rows = Vec::<(Atom, Sum, Vec<Atom>)>::new();
     for o in &full.outcomes {
         let key = (
             prefix(o),
@@ -780,26 +808,81 @@ fn merge(full: &Tier, carry: bool) -> Tier {
         let i = *groups.entry(key).or_insert_with(|| {
             let mut first = o.clone();
             first.detail = None;
+            first.wear_ratio = wear_split.then_some(o.wear_ratio).flatten();
             if !carry {
                 first.part = None;
                 first.blow_base = None;
                 first.branch = None;
             }
             let i = rows.len();
-            rows.push((first, Sum::default()));
+            rows.push((first, Sum::default(), Vec::new()));
             i
         });
         rows[i].1.add(o.p);
+        if wear_split {
+            rows[i].2.push(o.clone());
+        }
     }
-    let mut outcomes: Vec<_> = rows
+    let mut rows: Vec<(Atom, Sum, Vec<Atom>)> = rows
         .into_iter()
-        .map(|(mut o, sum)| {
+        .map(|(mut o, sum, atoms)| {
             o.p = sum.value();
-            o
+            (o, sum, atoms)
         })
         .collect();
     // Hash order is never observed: ties preserve the first appearance of each key.
-    outcomes.sort_by(|a, b| compare(a, b, carry));
+    rows.sort_by(|a, b| compare(&a.0, &b.0, carry));
+    let mut outcomes = Vec::new();
+    for (row, _, atoms) in rows {
+        if !wear_split {
+            outcomes.push(row);
+            continue;
+        }
+        // Sub-rows keyed on the wear input, across the WHOLE group (not only adjacent atoms): the card's own
+        // enumeration interleaves the enemy-type bonus, so equal wear inputs are often not consecutive. First
+        // appearance order is the order the sub-rows keep.
+        let mut index: HashMap<Option<String>, usize> = HashMap::new();
+        let mut runs: Vec<(Atom, Sum)> = Vec::new();
+        for o in &atoms {
+            let wear = o.wear_ratio.map(|ratio| {
+                if carry {
+                    format!("{}|{}", o.strikes_damage, key_number(ratio))
+                } else {
+                    format!(
+                        "{}|{}",
+                        o.strikes_damage,
+                        (o.strikes_damage * ratio).trunc()
+                    )
+                }
+            });
+            match index.get(&wear) {
+                Some(&i) => runs[i].1.add(o.p),
+                None => {
+                    let mut sum = Sum::default();
+                    sum.add(o.p);
+                    // The sub-row keeps `fightRow`'s per-tier shape: no roll detail, and no part/base/branch off the
+                    // carry tier (the JS `fightRow` strips exactly these).
+                    let mut first = o.clone();
+                    first.detail = None;
+                    if !carry {
+                        first.part = None;
+                        first.blow_base = None;
+                        first.branch = None;
+                    }
+                    index.insert(wear, runs.len());
+                    runs.push((first, sum));
+                }
+            }
+        }
+        if runs.len() == 1 {
+            outcomes.push(row);
+            continue;
+        }
+        for (mut first, sum) in runs {
+            first.p = sum.value();
+            outcomes.push(first);
+        }
+    }
     let mut t = Sum::default();
     for o in &outcomes {
         t.add(o.p);
@@ -826,6 +909,11 @@ pub fn merge_to_fight_tier(full: &Tier) -> Tier {
     merge(full, false)
 }
 
+/// [`merge_to_fight_tier`] with the `wearSplit` refinement (0.1.14631 durability only).
+pub fn merge_to_fight_tier_split(full: &Tier) -> Tier {
+    merge_split(full, false, true)
+}
+
 /// JS:380-410. Keep the body part, pre-percentage base, and defence branch in the key.
 pub fn merge_to_carry_tier(full: &Tier) -> Result<Tier, BlowError> {
     if full.carry_resolve.is_none() {
@@ -834,12 +922,31 @@ pub fn merge_to_carry_tier(full: &Tier) -> Result<Tier, BlowError> {
     Ok(merge(full, true))
 }
 
+/// [`merge_to_carry_tier`] with the `wearSplit` refinement (0.1.14631 durability only).
+pub fn merge_to_carry_tier_split(full: &Tier) -> Result<Tier, BlowError> {
+    if full.carry_resolve.is_none() {
+        return Err(BlowError::CarryRequired);
+    }
+    Ok(merge_split(full, true, true))
+}
+
 pub fn blow_fight_tier(ch: &Value, args: &Value) -> Result<Tier, BlowError> {
+    blow_fight_tier_split(ch, args, false)
+}
+
+/// [`blow_fight_tier`] with the `wearSplit` refinement (0.1.14631 durability only).
+pub fn blow_fight_tier_split(
+    ch: &Value,
+    args: &Value,
+    wear_split: bool,
+) -> Result<Tier, BlowError> {
     let full = blow_outcomes(ch, args)?;
-    if matches!(args.get("carry"), Bool(true)) {
-        merge_to_carry_tier(&full)
-    } else {
-        Ok(merge_to_fight_tier(&full))
+    let carry = matches!(args.get("carry"), Bool(true));
+    match (carry, wear_split) {
+        (true, true) => merge_to_carry_tier_split(&full),
+        (true, false) => merge_to_carry_tier(&full),
+        (false, true) => Ok(merge_to_fight_tier_split(&full)),
+        (false, false) => Ok(merge_to_fight_tier(&full)),
     }
 }
 
