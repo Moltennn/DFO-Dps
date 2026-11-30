@@ -258,6 +258,42 @@ fn dual_wield_strikes_with_the_off_hand_and_two_handed_weapons_never_pair() {
     assert!(!matches!(r.hands, dfo_core::analyze::Hands::Dual { .. }));
 }
 
+/// LOCAL INVARIANT (a documented divergence, not a differential): an off-hand template the `WEAPONS` table does not
+/// know makes `weaponOf(ch.offWeapon)` return null, and the JS `paired_card` then reads `offWeapon.weight` off it and
+/// throws a `TypeError` (`src/model.js:1322`). This port prices the MAIN hand alone, exactly as if `--dual` were absent,
+/// so no crash and no invented dual card.
+#[test]
+fn an_unknown_off_hand_template_prices_the_main_hand_only() {
+    let mut ch = theory_character(&obj([("blade", n(121.0))])).expect("the dual character");
+    let off = obj([
+        ("templateIndex", n(9999.0)),
+        ("group", s("Weapons")),
+        ("equipSlot", n(21.0)),
+        ("material", n(9.0)),
+    ]);
+    ch.set("offWeapon", off);
+    let target = reference_foe(45.0, "tough");
+    let scenario = |dual: bool| {
+        let mut args = obj([
+            ("target", target.clone()),
+            ("core", s("overhaul")),
+            ("rri", b(true)),
+        ]);
+        if dual {
+            args.set("dual", b(true));
+        }
+        args
+    };
+    let with_dual = analyze(&ch, &scenario(true));
+    let without_dual = analyze(&ch, &scenario(false));
+    assert!(!matches!(
+        with_dual.hands,
+        dfo_core::analyze::Hands::Dual { .. }
+    ));
+    assert_eq!(with_dual.dps, without_dual.dps, "the main hand alone");
+    assert_eq!(with_dual.per_swing, without_dual.per_swing);
+}
+
 // ── spells.test.js ────────────────────────────────────────────────
 
 fn mage() -> Value {

@@ -588,3 +588,79 @@ pub fn skill_name(id: &Value) -> Value {
     }
     Value::Str(id.to_js_string())
 }
+
+/// The `_mods` channels the model reads as numbers. A channel entry that is a STRING (or any other non-number, non-nullish
+/// value) makes the JS `+` CONCATENATE where a formula expected a number: `_mods.skills["29"] = "15"` turns a skill line
+/// into `"77015"`, `_mods.stats["agility"] = "5"` turns `liveStat` into `110`, and a BOOLEAN is `true`/`false` truthy, so
+/// the JS adds 1/0. A `Value` read as a number answers NaN there instead (`value::Value::num_or`), so this port would
+/// print `NaN` where the JS prints a concatenated number-ish value. That is a deliberate refusal, not a port bug: name
+/// the field so the reader can fix the save.
+///
+/// Returns the offending `_mods.<channel>["<key>"]` (or `_enchantMods.skillMods["<key>"]`) path, if one is present, with
+/// "is not a number" for a string/boolean probe. Only what [`character_from_save`] actually READS is checked: a live
+/// `equipSlots` table re-folds `_mods` from the gear, so the save's own `_mods` there is ignored and is not refused.
+pub fn string_typed_mod(save: &Value) -> Option<String> {
+    // A channel is read by KEY (`_mods.stats.agility`) or by INDEX (`_mods.skills[29]`): the JS `obj[key]` finds an
+    // array element for an index key, so both shapes carry the same concatenation hazard. Walk whichever shape is there.
+    fn walk(prefix: &str, map: &Value, out: &mut Vec<(String, Value)>) {
+        match map {
+            Value::Obj(entries) => {
+                for (key, value) in entries {
+                    out.push((format!("{prefix}[\"{key}\"]"), value.clone()));
+                }
+            }
+            Value::Arr(items) => {
+                for (index, value) in items.iter().enumerate() {
+                    out.push((format!("{prefix}[{index}]"), value.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    // The same choice `character_from_save` makes: a truthy object `equipSlots` discards the save's `_mods`.
+    let equip = save.get("equipSlots");
+    let live = equip.truthy() && is_object(equip);
+    let mut checked: Vec<(String, Value)> = Vec::new();
+    if !live && save.get("_mods").truthy() {
+        // `stats`/`statMax` are read by NAME (`_mods.stats[name]`), so only an object's keys are numbers to the model;
+        // an array there reads `undefined` for every name (`?? 0`) and is not a hazard.
+        for channel in ["stats", "statMax"] {
+            if let Value::Obj(entries) = save.get("_mods").get(channel) {
+                for (key, value) in entries {
+                    checked.push((format!("_mods.{channel}[\"{key}\"]"), value.clone()));
+                }
+            }
+        }
+        // `skills` is read by ID (`_mods.skills[29]`), which finds an object key OR an array index.
+        walk(
+            "_mods.skills",
+            save.get("_mods").get("skills"),
+            &mut checked,
+        );
+    }
+    // `_enchantMods.skillMods` is read as numbers by skill id (`skillModOf`), object key or array index alike.
+    let enchant = save.get("_enchantMods");
+    if enchant.truthy() {
+        walk(
+            "_enchantMods.skillMods",
+            enchant.get("skillMods"),
+            &mut checked,
+        );
+    }
+    for (path, value) in checked {
+        match value {
+            Value::Num(_) | Value::Undefined | Value::Null => {}
+            Value::Bool(_) => {
+                return Some(format!(
+                    "{path} is a boolean; the model reads it as a number (true is 1, false is 0), so this save names a value the port will not price"
+                ));
+            }
+            _ => {
+                return Some(format!(
+                    "{path} is not a number; the model reads it as one, so a string there would print NaN where the JS concatenates"
+                ));
+            }
+        }
+    }
+    None
+}

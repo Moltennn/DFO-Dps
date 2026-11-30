@@ -401,6 +401,9 @@ pub fn expected_capped(min: f64, max: f64, cap: f64) -> f64 {
     if hi < lo {
         return js_min(cap, (min + max) / 2.0);
     }
+    // `Math.ceil`/`Math.floor` can land past 2^53 (a `maxDamage` of 1e300), where `d += 1` never advances: the JS
+    // `for (d = lo; d <= hi; d++)` hangs there and this port raised the same `RangeError` its `Array.from` gives.
+    check_stepped_range(lo, hi);
     let mut d = lo;
     let mut total = 0.0;
     while d <= hi {
@@ -1151,8 +1154,31 @@ pub const MAX_ENUMERATED_BLOWS: f64 = 124_500.0;
 /// `Array.from({ length })` (`model.js:1024`) throws above this: JS's own array-length ceiling, 2^32-1.
 pub const MAX_ADD_ARRAY_LENGTH: f64 = 4_294_967_295.0;
 
+/// `x + 1.0 == x` once `|x| >= 2^53` in binary64, so a `for (v = lo; v <= hi; v += 1)` loop never leaves a range that
+/// reaches it (the JS `for` loops hang there and grow forever; this port refuses instead).
+pub const MAX_STEPPED_RANGE: f64 = 9_007_199_254_740_992.0;
+
 fn js_range_error(message: &str) -> ! {
     std::panic::panic_any(JsRangeError(message.to_owned()))
+}
+
+/// Refuse a range a `+ 1` step can never leave: an INFINITE upper bound (`v <= +inf` is always true) or a finite range
+/// that reaches 2^53 (`|bound| >= 2^53`, where `v + 1 == v`). Either way the loop would never advance and its memory
+/// would grow without end. A port guard, not a JS behaviour: the JS hangs on the same input before it can raise
+/// anything, and the message is the one its `Array.from` raises at a range too large to hold.
+fn check_stepped_range(lo: f64, hi: f64) {
+    // A NaN end is never walked (an empty list on both sides) and an infinite LOWER bound never enters the loop
+    // (`-inf + 1 == -inf` and `-inf <= hi` is false for a finite hi), so only `hi` can make a walk endless.
+    if hi.is_infinite() && hi > 0.0 {
+        js_range_error("RangeError: Invalid array length");
+    }
+    if lo.is_finite()
+        && hi.is_finite()
+        && lo <= hi
+        && (lo <= -MAX_STEPPED_RANGE || hi >= MAX_STEPPED_RANGE)
+    {
+        js_range_error("RangeError: Invalid array length");
+    }
 }
 
 /// The same `RangeError` panic for the tests that pin [`crate::fault::guard`] (and only them): a private function that
@@ -1174,7 +1200,11 @@ fn check_enumeration(gear: Option<(f64, f64)>, roll_lo: f64, roll_hi: f64) {
         Some((lo, hi)) if lo.is_infinite() || hi.is_infinite() => {
             js_range_error("RangeError: Invalid array length")
         }
-        Some((lo, hi)) => hi - lo + 1.0,
+        Some((lo, hi)) => {
+            // A range past 2^53 never advances under `+ 1`, so its loop would grow forever.
+            check_stepped_range(lo, hi);
+            hi - lo + 1.0
+        }
         None => 1.0,
     };
     if adds > MAX_ADD_ARRAY_LENGTH {
@@ -1187,6 +1217,7 @@ fn check_enumeration(gear: Option<(f64, f64)>, roll_lo: f64, roll_hi: f64) {
     } else if roll_lo.is_infinite() || roll_hi.is_infinite() {
         f64::INFINITY
     } else {
+        check_stepped_range(roll_lo, roll_hi);
         roll_hi - roll_lo + 1.0
     };
     if js_max(adds, 1.0) * js_max(rolls, 1.0) > MAX_ENUMERATED_BLOWS {
@@ -1882,5 +1913,83 @@ mod enumeration_guards {
         // The legal edges still pass: one add and one roll, and a NaN roll with no gear.
         check_enumeration(None, f64::NAN, 100.0);
         check_enumeration(Some((0.0, 0.0)), 1.0, 2.0);
+    }
+
+    /// A range whose `+ 1` step cannot advance (`|bound| >= 2^53`) is refused BEFORE either loop runs: `check_stepped_range`
+    /// alone, so a huge input is never walked (the JS `for (d += 1)` hangs there; the port raises its `Array.from`
+    /// message at once). The guard is exercised directly, never through `damage_model`'s pricing path.
+    #[test]
+    fn a_range_past_two_pow_53_is_refused_before_it_is_walked() {
+        for (lo, hi) in [
+            (1e16, 1e16), // equal ends: `v + 1 == v`, one pass then forever in JS
+            (9_007_199_254_740_992.0, 1e300), // 2^53 exactly is the first stuck double
+            (-1e300, -1e299), // negative and stuck
+            (-1e300, 1e300), // spans the whole line
+        ] {
+            let payload = std::panic::catch_unwind(|| check_stepped_range(lo, hi))
+                .expect_err("a range past 2^53 never advances");
+            let range = payload
+                .downcast_ref::<JsRangeError>()
+                .expect("the JS RangeError payload");
+            assert_eq!(range.0, "RangeError: Invalid array length", "{lo}..{hi}");
+        }
+        // The last terminating double and ordinary ranges still pass.
+        check_stepped_range(9_007_199_254_740_991.0, 9_007_199_254_740_991.0);
+        check_stepped_range(1.0, 100.0);
+        check_stepped_range(-100.0, 100.0);
+        // An empty range (lo > hi) is zero passes, so it is not stuck and is not refused; neither is a NaN end (no pass).
+        check_stepped_range(5.0, 4.0);
+        check_stepped_range(f64::NAN, 1e300);
+    }
+
+    /// The OTHER `for (d += 1)` loop of this class, `expected_capped`: a `maxDamage` past 2^53 used to walk forever. The
+    /// guard runs before the loop, so this returns at once (a hang would time the test out, not fail it).
+    #[test]
+    fn expected_capped_refuses_a_max_past_two_pow_53_before_it_walks() {
+        let payload = std::panic::catch_unwind(|| expected_capped(1.0, 1e300, 50.0))
+            .expect_err("a max past 2^53 never advances");
+        let range = payload
+            .downcast_ref::<JsRangeError>()
+            .expect("the JS RangeError payload");
+        assert_eq!(range.0, "RangeError: Invalid array length");
+        // An INFINITE upper bound is the same hang (the JS `for` never leaves it), and it is refused through the guard
+        // function only - `expected_capped`'s own early returns/`max <= cap` arms would otherwise mask it, and the loop
+        // itself must never run (a hang would time the test out).
+        let payload = std::panic::catch_unwind(|| check_stepped_range(1.0, f64::INFINITY))
+            .expect_err("an infinite max is refused");
+        let range = payload
+            .downcast_ref::<JsRangeError>()
+            .expect("the JS RangeError payload");
+        assert_eq!(range.0, "RangeError: Invalid array length");
+        // A small range still prices, and so does one with a NaN bound (the JS answers there without a loop).
+        assert_eq!(
+            expected_capped(1.0, 5.0, 3.0),
+            (1.0 + 2.0 + 3.0 + 3.0 + 3.0) / 5.0
+        );
+        assert!(expected_capped(f64::NAN, 5.0, 3.0).is_nan());
+    }
+
+    /// The WIRING: `check_enumeration` must call `check_stepped_range` on both its add range and its roll range. Each
+    /// case is a panic asserted through `check_enumeration` itself; if the call at its line is removed the range falls
+    /// through to the width tests (which pass for a one-wide stuck range), so the test fails. Guard-only: no
+    /// `damage_model`, no enumeration.
+    #[test]
+    fn check_enumeration_wires_the_stepped_guard_into_the_add_and_roll_ranges() {
+        // The gear add range `[1e16, 1e16]` is one wide (`hi - lo + 1 == 1`), so only the stepped guard can refuse it.
+        let payload = std::panic::catch_unwind(|| check_enumeration(Some((1e16, 1e16)), 1.0, 1.0))
+            .expect_err("the add range is checked");
+        let range = payload
+            .downcast_ref::<JsRangeError>()
+            .expect("the JS RangeError payload");
+        assert_eq!(range.0, "RangeError: Invalid array length", "add range");
+        // The roll range `[1e16, 1e16]` with one legal add: the same one-wide shape on the roll side.
+        let payload = std::panic::catch_unwind(|| check_enumeration(Some((0.0, 0.0)), 1e16, 1e16))
+            .expect_err("the roll range is checked");
+        let range = payload
+            .downcast_ref::<JsRangeError>()
+            .expect("the JS RangeError payload");
+        assert_eq!(range.0, "RangeError: Invalid array length", "roll range");
+        // A small legal pair still passes through the same wiring.
+        check_enumeration(Some((0.0, 3.0)), 1.0, 10.0);
     }
 }

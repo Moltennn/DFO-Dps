@@ -751,15 +751,18 @@ fn analyze_card(ch: &Value, args: &Value, book: &Spellbook) -> Card {
     opts.set("critDamage", default(args.get("critDamage"), Bool(true)));
 
     let off_item = ch.get("offWeapon");
+    // An off-hand template the table does not know is no weapon: `weaponOf` answers null, and the JS `paired_card`
+    // then reads `offWeapon.weight` off that null and throws a `TypeError`. This port prices the MAIN hand alone
+    // instead, exactly as if `--dual` were absent (the deliberate divergence in `rust/README.md`).
     let dual = opts.get("dual").truthy()
         && off_item.truthy()
         && !w.get("twoHanded").truthy()
         && !w.get("gun").truthy()
-        && !obj_table_get(
+        && obj_table_get(
             crate::generated::data::WEAPONS,
             off_item.get("templateIndex"),
         )
-        .is_some_and(|row| row.two_handed);
+        .is_some_and(|row| !row.two_handed);
     let pair = opts.get("pair").truthy() && w.get("templateIndex").strict_eq(&Num(562.0));
     if dual || pair {
         return paired_card(ch, &opts, &w, &t, &traits, dual, book);

@@ -332,6 +332,9 @@ fn basename(path: &Path) -> String {
 }
 
 /// `loadSave(ref)` (`src/save.js:96-104`): the entry and the parsed save document. Read-only.
+///
+/// This is the ONE place a save is turned into a document, so the string-`_mods` refusal lives here rather than in each
+/// caller: every path that reads a save (`character` for the card commands, `doctor`, and anything added later) gets it.
 pub fn load_save(reference: &str) -> Result<(SaveEntry, Value), String> {
     let entry = resolve_save(reference)?;
     let save = read_json(&entry.file)
@@ -341,6 +344,9 @@ pub fn load_save(reference: &str) -> Result<(SaveEntry, Value), String> {
             "{} is not a save object",
             entry.file.to_string_lossy()
         ));
+    }
+    if let Some(field) = dfo_core::save::string_typed_mod(&save) {
+        return Err(format!("this save's {field}"));
     }
     Ok((entry, save))
 }

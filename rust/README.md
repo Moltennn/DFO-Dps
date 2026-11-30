@@ -62,7 +62,8 @@ bullets below and in the per-command notes.
 - **Reports are create-only.** Every page command (`probe`, `graph`, `report`, `firmament`, `imprints`,
   `enchant-plan`/`gear-plan`, `spells`, `weapons`/`skills`, `loadout`/`real-dps`) uses `O_CREAT|O_EXCL`: an existing file
   is refused with exit 2 and left untouched. The JS `writeFileSync` truncates it.
-- **Extra positionals and unread flags are refused by name (exit 2).** The JS ignores them.
+- **Extra positionals are refused (exit 2), and so is a flag whose name the command would silently drop where the JS
+  ignores it.** The JS ignores both. Many shared flags are accepted and ignored as in the JS (see "What does not run").
 - **An invalid `--core`, `--target`, `--star-stat` or `--star-skill` is refused globally (exit 2),** even by a command
   that never reads it (`saves`, `doctor`); the JS validates them inside the branch that prices the scenario, so it exits
   0 there. The refusal is the same message the JS prints where it does validate; only error vs success differs.
@@ -84,6 +85,20 @@ bullets below and in the per-command notes.
   `.map` throws). The port skips the null entry and reads a non-array enchant list as absent, so it prints its card with
   exit 0 where the JS crashes. Deliberate: a save reader refusing a file the game's own loader tolerates would be the
   bug. Pinned by `tests/save_text_edges.rs::malformed_records_the_js_throws_on_stay_lenient`.
+- **An inherited name in `--race`, `--passive` or `--swing` is refused (exit 2).** The JS tests those against a plain
+  object, so `--race constructor`, `--passive constructor` and `--swing toString` pass its `if (!TABLE[name])` check (a
+  built-in is truthy) and it prices a card reading a function; this CLI refuses all three by name, the same message an
+  unknown value gets. Pinned by `tests/ported_cli_usage.rs::inherited_names_in_race_passive_and_swing_are_refused`.
+- **A save whose `_mods` channel or `_enchantMods.skillMods` entry is not a number is refused by name (exit 2).** The
+  model reads those entries as numbers; a STRING there makes the JS `+` concatenate (`_mods.skills["29"] = "15"` prints
+  a skill line `"77015"`, `_mods.stats["agility"] = "5"` makes `liveStat` `110`) and a BOOLEAN is added as `1`/`0`. A
+  `Value` read as a number gives NaN instead, so this port refuses the save with the offending field
+  (`save::string_typed_mod`, called in `saves::load_save`, the one place a save becomes a document, so `doctor` and
+  every card command get it). It checks only what the model actually reads: `_mods.skills` and `_enchantMods.skillMods`
+  by key OR array index (skill ids), `_mods.stats`/`statMax` by key (a name), and NOT the save's own `_mods` when a live
+  `equipSlots` table re-folds it. A boolean says so (true is 1). A deliberate difference pinned by
+  `tests/save_text_edges.rs::a_non_number_mod_channel_is_refused_by_name` (the JS answers there; this CLI exits 2, and
+  `doctor` prints one `save:` line).
 - **An inherited name reads as absent, not a panic** (the GUI-facing core especially). A JS property read of a name the
   receiver inherits (`constructor`, `__proto__`, `toString`, ...) yields a built-in function or object, which a `Value`
   cannot hold. The port now reads an absent property / table entry, and `loot::power_of` an empty power record (every
@@ -92,10 +107,11 @@ bullets below and in the per-command notes.
   exit 1. `tests/save_text_edges.rs`/`tests/cli_hardening.rs` pin the card. Only the *label* differs where JS prints a
   function (`skillName("constructor")` is `"constructor"` here; the JS label is the function's text).
 - **A NaN rank row's position is this port's, not V8's.** `rankWeapons` sorts on `b.cappedDps - a.cappedDps || b.dps -
-  a.dps`; a row with a NaN `cappedDps`/`dps` (a save whose `_mods.skills` entry for the weapon skill is a string) makes
-  that comparator non-transitive, so V8's own order among the NaN rows is implementation-defined and Rust's `sort_by`
-  panicked on it. The port sorts the finite rows stably into the slots they held and leaves each NaN row in its generated
-  position: the finite rows are JS's exact order, the NaN rows' positions are the residual. It cannot panic.
+  a.dps`; a row with a NaN `cappedDps`/`dps` (a crafted character whose NaN reaches a card field) makes that comparator
+  non-transitive, so V8's own order among the NaN rows is implementation-defined and Rust's `sort_by` panicked on it. The
+  port sorts the finite rows stably into the slots they held and leaves each NaN row in its generated position: the finite
+  rows are JS's exact order, the NaN rows' positions are the residual. It cannot panic. (A save's string `_mods.skills`
+  entry no longer reaches it: that save is refused by field name, see the `_mods` bullet above.)
 - **A field-type magnitude follows the JS chain exactly.** `cws::roll_magnitude` returns a `Value`: `?? 0` reads the raw
   field, every `+` is an ECMAScript `+` (so `{10, "20"}` is the number 105, and `{"10", 20}` is the STRING `"1050"`), and
   `-`/`*`/`/` coerce. The CWS landing's own fields are numbers in the port, so `roll_magnitude_num` reads a string
@@ -134,8 +150,19 @@ bullets below and in the per-command notes.
   fails. The default report page name stays `dfo-dps-report.html` on both sides.
 - **Probe page escaping.** The page escapes capture-derived text that the JS inserts raw. A safe capture's page is
   byte-identical.
-- **`theory` on a reference foe exits 2.** `theory --target tough|soft|human` crashes the JS card on
-  `r.health.toLocaleString()`; this CLI prints one message and exits 2 before any card.
+- **`theory` on a reference foe is refused in text mode (exit 2).** `theory --target tough|soft|human` crashes the JS
+  TEXT card on `r.health.toLocaleString()`; this CLI prints one message and exits 2 before any card. `--json` has no HP
+  line, so the JS document builds there and this CLI prints the same document.
+- **`--dual` with an off-hand template the game does not know prices the main hand alone.** `weaponOf(ch.offWeapon)` is
+  null there, and the JS `paired_card` then reads `offWeapon.weight` off it and throws a `TypeError` (`src/model.js:1322`).
+  This port treats the unknown off hand as no weapon and prices the main hand exactly as if `--dual` were absent, on
+  both the pricing path (`analyze`) and the sampled-fight path (`simulate_fight`). Pinned by
+  `dfo-core/tests/ported_theory.rs` and `ported_tiers.rs`.
+- **A non-integer player count in a probe capture is the JS `RangeError` (exit 1).** The JS
+  `Array(Math.max(0, count - known.length))` (`src/probe.js:65`) throws a `RangeError` for a fractional or NaN fill
+  count; this port used to truncate it. It now follows the JS `Math.max` (a NaN count stays NaN, not 0) and raises the
+  same `RangeError: Invalid array length`, pinned by `dfo-core/tests/probe.rs` (a NaN count is asserted on
+  `fight_summary` directly, since `summarizeProbe` sanitises a NaN `players` to a default first).
 - **Custom spell records in a save.** A save's `spells` entries are read as the JS reads them: a number is a stock
   index, and any other entry is kept whole (a shallow copy, `save.js:283`) and priced only when it has an `effects`
   array (`resolveSpells`, `spells.js:97-104`). Only `spell` and `spells` read them. Cast When Strikes never does: its
@@ -190,7 +217,10 @@ bullets below and in the per-command notes.
   ten to seventeen readers, and `firmament`/`probe`/`spells`/`spell`/`saves`/`doctor` still refuse the flag by name.
   A hypothetical `--gear-lb` past V8's spread limit crashes the JS with a `RangeError` (exit 1); the port raises the
   same `RangeError` (`model_blow::JsRangeError`, `MAX_ENUMERATED_BLOWS`) instead of running to an OOM, so it prices
-  exactly the cards the JS prices.
+  exactly the cards the JS prices. A weapon `minDamage`/`maxDamage` (or a gear add) at or past 2^53 is a range an
+  `x += 1` loop can never leave: the JS hangs there and the port refuses it first, raising the same
+  `RangeError: Invalid array length` (`model_blow::check_stepped_range`) in `check_enumeration` and in
+  `expected_capped` before either loop runs.
 
 ### Verification status
 
@@ -357,11 +387,16 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   `table` measures widths in UTF-16 code units, as JS `length`/`padStart` do. `grouped_number` is fixed to en-US
   grouping: the JS `toLocaleString()` follows the host locale, so a non-en-US host would format its own way - a
   documented, deliberate limitation (no locale dependency is added).
-- **What does not run, explicitly.** Every flag a command does not read (`--encounter` outside `loadout`, `--shortlist`
-  outside `loadout`, `--from` outside `scale`/`graph`, ...) fails with exit 2 instead of being accepted and ignored; an
-  unknown command or option also exits 2, and extra positionals are refused (the JS ignores them). `--help` lists every
-  command and flag. `--objective` is the exception: it is read by `objective` and by `loadout --shortlist`, and the JS
-  accepts and ignores it everywhere else, so this CLI does too (a `build --objective ...` is the same card as `build`).
+- **What does not run, explicitly.** A flag that belongs to a DIFFERENT command fails with exit 2 instead of being
+  accepted silently: `--encounter`/`--all-encounters`/`--shortlist` outside `loadout`/`real-dps`, `--from`/`--to`/`--step`
+  outside `scale`/`graph`, `--build`/`--stars`/`--refresh` outside `firmament`, `--family`/`--sort` outside `imprints`,
+  the `spell`/`spells`-only names, `--categories` outside `weapons`/`skills`, `--series` outside `graph`, `--data`
+  outside `probe`/`spell`/`spells`, and the like (the full list is `check_output_flags`). An unknown command or option
+  also exits 2, and extra positionals are refused (the JS ignores them). `--help` lists every command and flag.
+  **Many other shared flags are accepted and ignored, exactly as the JS accepts and ignores them**: a scenario flag a
+  branch never prices (`--pair`, `--dual`, `--spam`, `--stacks`, the sampled-objective flags, `--base-stats`, the
+  star channels, `--objective` outside `objective`/`loadout --shortlist`, ...) builds the same card as without it, so a
+  shared command line moves between commands as it does in the JS.
 - **The JSON parser.** Discovery parses a user-supplied document, so the slice uses `serde_json` (`preserve_order` for
   object keys and `float_roundtrip` for decimal rounding). It is the parser the workbench import
   already uses; the writer is still `JSON.stringify(v, null, 2)` in this file. Two documented edges: a number too large
@@ -370,10 +405,11 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
 - **Hostile input.** The save read is bounded at 64 MiB and the parser refuses a document past its nesting limit, so a
   runaway or crafted file is an ordinary error. `SaveInfo.txt` is optional: a missing or malformed one is ignored.
   Four crash paths have a guard instead of an OOM or a panic report: a `scale`/`graph` range whose `v + step` never
-  advances (or asks for more than `MAX_SCALE_POINTS` points), a probe player group past `MAX_PROBE_PLAYERS` filled
-  players (the JS `RangeError`), a closed/full stdout (the JS keeps its exit status), and an argument with an invalid
-  UTF-8 byte (the JS reads `argv` lossily). A panic the core raises for a corrupt save (an inherited property name, a
-  write onto a primitive) prints its one line and exits 1, the JS crash shape, never a panic report.
+  advances (or asks for more than `MAX_SCALE_POINTS` points), a probe player group that is non-integer or past
+  `MAX_PROBE_PLAYERS` filled players (both the JS `RangeError`, `Invalid array length`), a closed/full stdout (the JS
+  keeps its exit status), and an argument with an invalid UTF-8 byte (the JS reads `argv` lossily). A panic the core
+  raises for a corrupt save (a write onto a primitive) prints its one line and exits 1, the JS crash shape, never a
+  panic report.
   `dfo-cli/tests/cli_hardening.rs` pins all of them.
 - **Differential.** `dfo-cli/tests/build.rs` spawns `node bin/dfo-dps.js build ...` and the Rust binary on the same
   arguments: stdout must match byte for byte for both the text card and `--json`, over theory and save-backed characters,
@@ -424,9 +460,13 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   and the shared `analyze`/`Profiles`/`THEORY_CAPS`. The command always reads the theory character (the JS branch sets
   `values.theory = true` for `theory`) and prints the branch's `>38% damage` warning on stderr. One documented
   difference, a refusal rather than invented parity: a reference-foe target (`--target tough|soft|human`) crashes
-  the JS card on `r.health.toLocaleString()`, so this CLI exits 2 with one message before printing any card.
+  the JS TEXT card on `r.health.toLocaleString()`, so this CLI exits 2 with one message before printing any card;
+  `--json` has no HP line, so the JS document builds and that mode is compared byte for byte.
   `--gear-lines`/`--line-points` are accepted (the JS prints its obsolete note on stderr and carries on; this CLI does
   the same for `theory` and refuses the pair by name elsewhere).
+  A reference-foe target is refused in TEXT mode only: a non-boss card has no `health` line, and the JS text card
+  crashes on it (`--target tough|soft|human`), so this CLI exits 2 with one message before printing any card; `--json`
+  has no HP line, the JS document builds, and that mode is compared byte for byte.
   `dfo-cli/tests/cli_theory.rs` pins the whole command byte for byte against the JS CLI (default, `--json`, a boss
   target, the Firmament preset, explicit gear and damage, the `ARMOURED` spelling, the gate remap and the obsolete
   pair's stdout/stderr/exit 0); `tests/theory.rs`
@@ -1517,7 +1557,10 @@ the affix bands, the gem rows, `THUNDERLOCK_TEMPLATE` (560, `characters/thunderl
 - `model.js` and `blowOutcomes.js` (a grep survey of `ch.` reads, not a line-by-line read): `career.weaponArmorShieldsBitfield`,
   `level`, `raceId`, `martialPath`, `_mods`, `_enchantMods.chanceToHitMod`, `skills`, `online`, `weapon`, `offWeapon`,
   `wraps`, `firmamentDamagePct`. The weapon's `skillId`, `templateIndex`, `affixes`, `item` are read there too.
-- `dualWield.js` and `durability.js`: not surveyed in this round (the grep matched no character field in them); not ported.
+- `dualWield.js` and `durability.js` are surveyed and ported where a character field reaches them: `dualWield.js` is
+  `dual_wield` (the off-hand blow weight, the burden, the exchange schedule) used by `analyze`'s dual arm, `blow_outcomes`,
+  `simulate_fight` and `relay_fight`; `durability.js` is `durability` (the wear and break streams), used by the sampled
+  fights under `durability: true`. The `offWeapon` field of `model.js` is read as `analyze`'s dual arm does.
 
 ### Not ported, and why
 
@@ -1540,19 +1583,22 @@ the affix bands, the gem rows, `THUNDERLOCK_TEMPLATE` (560, `characters/thunderl
   need a `Vec<u16>` variant; none of the vectors does. The one read that makes one is `prop` on a string at an index that
   is half of an astral character (`'😀'[0]`): the port gives `undefined` for it, and the generator skips that case rather
   than write it (`genValueFamily`, the `prop` loop). The `prop` count is therefore 2500 cases the Rust side sees.
-- Inherited reads (settled): a JS read of a name the receiver does not own, but a built-in prototype does, yields a function
-  or an object (`({}).constructor` is `Object`, `[].map` a function, `'a'.length` a number). A `Value` cannot hold a
-  function, so the port refuses those names by panicking (`value::refuse_inherited`, the lists in `js_prototypes.rs`):
-  `Value::prop` on an object, array, string, number or boolean; `obj_table_get`/`obj_table_has` on the object tables
-  (`WEAPON_SKILL`, `PROFICIENCY_FLAG`, `RACE_NAMES`, `WEAPON_HANDS`, `WEAPONS`); `powerOf`; `skillName`. Two exceptions are
-  exact, not refused: an array's `length` is its length (`skillName('length')` is 35, a number), and a Map read
-  (`map_table_get`, `WEAPON_SKILL_USED`) never sees a prototype. The vectors never pass an inherited name (the generator
-  filters them with the engine's own list), and the unit tests pin the refusal.
-- `skillName`: `SKILL_NAMES` is an array: an index names a skill; `length` is 35; any other inherited name refuses; anything
-  else is its string. (Returns a `Value`, since `length` is a number.)
+- Inherited reads (settled, and no longer a panic): a JS read of a name the receiver does not own, but a built-in
+  prototype does, yields a function or an object (`({}).constructor` is `Object`, `[].map` a function, `'a'.length` a
+  number). A `Value` cannot hold a function, so the port reads those names as ABSENT (`value::inherited` plus the lists
+  in `js_prototypes.rs`): `Value::prop` on an object, array, string, number or boolean; `obj_table_get`/`obj_table_has`
+  on the object tables (`WEAPON_SKILL`, `PROFICIENCY_FLAG`, `RACE_NAMES`, `WEAPON_HANDS`, `WEAPONS`); `powerOf`;
+  `skillName`. It used to panic by name (`value::refuse_inherited`, now gone), which a hand-edited save could trigger.
+  Two exceptions are exact, not absent: an array's `length` is its length (`skillName('length')` is 35, a number), and a
+  Map read (`map_table_get`, `WEAPON_SKILL_USED`) never sees a prototype. The label is the one residual
+  (`skillName("constructor")` is `"constructor"` here where the JS prints the function's text). The vectors never pass
+  an inherited name (the generator filters them), and `value.rs`'s unit test pins the absent read.
+- `skillName`: `SKILL_NAMES` is an array: an index names a skill; `length` is 35; any other inherited name reads as
+  absent (its own string); anything else is its string. (Returns a `Value`, since `length` is a number.)
 - `powerOf` (settled, see `loot::power_of`): `LEGENDARY_POWERS[id]` first, then the legendary's own `power` (nine records), then
   null. `_gilded` is unset on this path. An inherited name in `LEGENDARY_POWERS` is the Object.prototype member (a function,
-  or for `__proto__` the prototype object): refused. Reachable from a save whose legendary item carries such an id.
+  or for `__proto__` the prototype object): read as absent (an empty power record). Reachable from a save whose legendary
+  item carries such an id.
 - `foeGroup` reads no object table.
 - `addMap`'s guard (`save.js:184`): a `null` or `''` key, or a non-finite value, is skipped; `rebuildEnchantMods` keys by the
   number's string form (`number_to_string`, so `-0` is `"0"`).

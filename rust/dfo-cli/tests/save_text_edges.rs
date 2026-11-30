@@ -373,3 +373,141 @@ fn the_enumeration_limit_is_the_js_range_error() {
     }
     fs::remove_dir_all(&root).expect("cleanup");
 }
+
+/// A non-number `_mods` channel is a deliberate refusal, pinned OFF the JS (which concatenates or adds 1/0): a string
+/// `_mods.skills["29"] = "15"` makes the JS skill line `"77015"`, `_mods.stats["agility"] = "5"` makes `liveStat` `110`,
+/// and a boolean is `1`/`0`. A `Value` read as a number answers NaN instead, so this port refuses the save by field name.
+/// The JS side is asserted too, so the divergence's premise stays checked: it exits 0 with the odd value.
+///
+/// Four shapes the audit named: an OBJECT-shaped channel (`"29": {"x":1}`), an ARRAY-shaped channel (`"skills": [..]`,
+/// read by index), `_enchantMods.skillMods`, and a boolean (its own message). Plus a save whose `_mods` is IGNORED because
+/// a live `equipSlots` table re-folds it: that one must NOT be refused (the model never reads it).
+#[test]
+fn a_non_number_mod_channel_is_refused_by_name() {
+    let root = temp_root("string-mods");
+    let save = save_arg(&root);
+    let head = r#"{"name":"Strings","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50,"agility":50,"speed":50,"luck":50,"endurance":50,"willpower":50},
+"skills":[40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74],
+"items":[{"group":"Weapons","templateIndex":121,"equipSlot":19,"name":"Blade","material":9,"currentCondition":100,"maxCondition":100}]"#;
+    let skills_arr = (0..35)
+        .map(|i| {
+            if i == 29 {
+                "\"15\"".to_owned()
+            } else {
+                "0".to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    for (tail, field, needle) in [
+        (
+            r#","_mods":{"skills":{"29":"15"}}}"#.to_owned(),
+            "_mods.skills[\"29\"]",
+            "not a number",
+        ),
+        (
+            r#","_mods":{"stats":{"agility":"5"}}}"#.to_owned(),
+            "_mods.stats[\"agility\"]",
+            "not a number",
+        ),
+        (
+            r#","_mods":{"statMax":{"agility":"10"}}}"#.to_owned(),
+            "_mods.statMax[\"agility\"]",
+            "not a number",
+        ),
+        // An OBJECT-shaped channel value: the same NaN where the JS concatenates `[object Object]`.
+        (
+            r#","_mods":{"stats":{"agility":{"x":1}}}}"#.to_owned(),
+            "_mods.stats[\"agility\"]",
+            "not a number",
+        ),
+        // An ARRAY-shaped `skills` channel, read by index: `_mods.skills[29]` is the string.
+        (
+            format!(r#","_mods":{{"skills":[{skills_arr}]}}}}"#),
+            "_mods.skills[29]",
+            "not a number",
+        ),
+        // `_enchantMods.skillMods` is read as numbers by `skillModOf`, so it is refused too.
+        (
+            r#","_enchantMods":{"skillMods":{"29":"15"}}}"#.to_owned(),
+            "_enchantMods.skillMods[\"29\"]",
+            "not a number",
+        ),
+        // A boolean gets its own message (the JS adds 1/0).
+        (
+            r#","_mods":{"stats":{"agility":true}}}"#.to_owned(),
+            "_mods.stats[\"agility\"]",
+            "boolean",
+        ),
+    ] {
+        write_save(&root, &format!("{head}{tail}"));
+        let want = js(&["build", "--save", save.as_str(), "--json"], &root);
+        assert_eq!(
+            want.status.code(),
+            Some(0),
+            "{field}: the JS answers (concatenating/adding)"
+        );
+        let got = rust(&["build", "--save", save.as_str(), "--json"], &root);
+        assert_eq!(
+            got.status.code(),
+            Some(2),
+            "{field}: the port refuses: {}",
+            String::from_utf8_lossy(&got.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            stderr.contains(field),
+            "the refusal names {field}: {stderr}"
+        );
+        assert!(
+            stderr.contains(needle),
+            "the {field} refusal says the right thing ({needle}): {stderr}"
+        );
+        assert!(got.stdout.is_empty(), "a refusal prints no card");
+    }
+
+    // A live `equipSlots` table re-folds `_mods` from the gear, so the save's own `_mods` is IGNORED: the same odd value
+    // must load and print the JS card, not be refused.
+    let live = r#"{"name":"Live","level":30,"raceId":1,"race":"Breton","health":100,"maxHealth":120,
+"stats":{"strength":50,"agility":50,"speed":50,"luck":50,"endurance":50,"willpower":50},
+"skills":[40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74],
+"equipSlots":{"19":{"group":"Weapons","templateIndex":121,"name":"Blade","material":9,"currentCondition":100,"maxCondition":100}},
+"_mods":{"stats":{"agility":"5"},"skills":{"29":"15"}}}"#;
+    write_save(&root, live);
+    let want = js(&["build", "--save", save.as_str(), "--json"], &root);
+    assert_eq!(want.status.code(), Some(0), "js live-shaped");
+    let got = rust(&["build", "--save", save.as_str(), "--json"], &root);
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "a live save's ignored _mods must not be refused: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&got.stdout),
+        String::from_utf8_lossy(&want.stdout),
+        "the live card matches the JS"
+    );
+
+    // `doctor` reads the save through the same `saves::load_save`, so it prints the same refusal (the audit's gap: the
+    // check was only on `character`, which `doctor` does not call). One `save:` line and exit 0, as a load failure is
+    // a `doctor` line, not a usage error; the field is still named.
+    write_save(
+        &root,
+        &format!("{head}{}", r#","_mods":{"skills":{"29":"15"}}}"#),
+    );
+    let doctor = rust(&["doctor", "--save", save.as_str()], &root);
+    assert_eq!(
+        doctor.status.code(),
+        Some(0),
+        "doctor keeps its exit code: {}",
+        String::from_utf8_lossy(&doctor.stderr)
+    );
+    let text = String::from_utf8_lossy(&doctor.stdout);
+    assert!(
+        text.contains("save: this save's _mods.skills[\"29\"]"),
+        "doctor names the field: {text}"
+    );
+    fs::remove_dir_all(&root).expect("cleanup");
+}

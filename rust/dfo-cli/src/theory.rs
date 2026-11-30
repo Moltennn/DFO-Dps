@@ -12,9 +12,10 @@
 //! the `>38%` damage warning). Both are the caller's to emit; the flag table accepts the obsolete pair for `theory` and
 //! refuses it elsewhere.
 //!
-//! Unported variant, explicit: the JS branch crashes (`TypeError: Cannot read properties of null (reading
+//! Unported variant, explicit: the JS branch's TEXT card crashes (`TypeError: Cannot read properties of null (reading
 //! 'toLocaleString')`) on a reference-foe target, because a non-boss card has no `health` to print. This port refuses
-//! such a target with a usage error before writing anything, rather than reproducing a crash.
+//! such a target with a usage error before writing any card, rather than reproducing a crash; with `--json` the JS
+//! document builds (no HP line in it), so that mode prints the same document as the JS.
 //!
 //! [`fmt`], [`fmt2`], [`pc`], [`table`] and [`crate::allowance_rows`] are local copies of the CLI's private helpers
 //! (`src/cli.js:386-399,729-737`), as the other card modules keep theirs, so this module and `tests/theory.rs` compile
@@ -232,6 +233,9 @@ pub struct Input {
     /// `values['game-build'] ?? DEFAULT_GAME_BUILD` (`src/cli.js:1918,1963,1971,1998,2063`): the cap sheet and the
     /// formula-cap row follow it. The scenario carries it too, so the numbers do.
     pub game_build: String,
+    /// `--json`: the reference-foe refusal is the TEXT card's alone (the JS document builds; only the text card
+    /// dereferences `r.health`), so the renderer needs to know which output was asked for.
+    pub json: bool,
 }
 
 /// The resolved `maxLb` / `maxCs` / `damage` the card prints and the stages read.
@@ -477,9 +481,10 @@ pub fn render(input: &Input, base: &Value, book: &Spellbook) -> Result<Rendered,
     let max_behind = run(&max_ch, base, book, true);
     let card = max_r.to_value();
 
-    // A reference foe carries no `health`, which the JS card then dereferences and crashes on. Refuse it here, once,
-    // with a message (the deliberate divergence documented at the module top).
-    if card.get("health").is_nullish() {
+    // A reference foe carries no `health`, which the TEXT card then dereferences and crashes on. Refuse it there, once,
+    // with a message (the deliberate divergence documented at the module top); `--json` has no HP line, so the JS
+    // document builds and this port prints the same document.
+    if !input.json && card.get("health").is_nullish() {
         return Err(
             "the theory card needs a boss or gate target (a reference foe has no HP line, and the JS card crashes on it)"
                 .to_owned(),

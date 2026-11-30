@@ -79,8 +79,10 @@
 //! invalidate); a plan's numbers are identical either way.
 //!
 //! The save is imported READ-ONLY by [`saves`]: discovery and parsing live there, the character normalisation is
-//! `dfo_core::save::character_from_save`, and nothing is retained or written (AGENTS.md rule 11). Every flag a command
-//! does not price is refused by name instead of being accepted and ignored.
+//! `dfo_core::save::character_from_save`, and nothing is retained or written (AGENTS.md rule 11). A flag a command does
+//! not price is refused by name instead of being accepted and ignored - except the flags the JS itself accepts and
+//! ignores on that path (`--objective` outside `objective`/`loadout --shortlist`, and the placeholders a branch never
+//! reads), which this CLI also accepts and ignores so the shared command lines behave the same.
 //!
 //! Every rule lives in `dfo-core`; this file owns argument text, the two output formats and exit codes (a usage
 //! error is 2, as `bin/dfo-dps.js` does).
@@ -203,7 +205,8 @@ document with `--json`; a group outside the four named ones is the JS stderr lin
 speed/damage crossover by boss health (`--target`/`--health`/`--armor` do not reach those fixed pools).
 `theory` prints the level-45 long-blade ceiling card: the header, the push stages, the cap sheet, both scaling curves,
 the Firmament and legal-frontier tables, the long-blade table and the result card, text or `--json`; it always reads
-the theory character and needs a boss/gate target (a reference foe is refused, where the JS card crashes).
+the theory character and needs a boss/gate target in text mode (a reference foe is refused there, where the JS card
+crashes; `--json` has no HP line and prints the JS document).
 `weapons` (and its alias `skills`) prints the level-45 weapon ceiling page: every melee template and the dual pairs at
 their real Firmament trees, the per-hit-capped table, the relay/uncapped sections and, unless `--categories`, one
 skill-scaling curve per weapon family plus the Critical Strike curve. `--categories` keeps one winner per weapon type
@@ -286,14 +289,16 @@ Flags:
   --json
   -h, --help
 
-Every JS `COMMANDS` entry is handled. A flag a command does not read is refused by name instead of being accepted and
-ignored, as the JS `parseArgs`/`validateFlags` do.";
+Every JS `COMMANDS` entry is handled. Every flag a command does not read is refused by name instead of being accepted and
+ignored, as the JS `parseArgs`/`validateFlags` do; the flags BOTH CLIs share and the JS itself accepts-and-ignores
+(`--objective` outside `objective`/`loadout --shortlist`, and the placeholders a branch does not price) are accepted and
+ignored here too.";
 
 fn main() -> ExitCode {
     // A JS crash is a message line and exit 1 (`bin/dfo-dps.js` prints `e.stack`; this CLI prints the line only). Two
     // paths reach here as a panic: the `JsRangeError` a JS `RangeError` raises, and the core's "not representable"
-    // refusals (a corrupt save naming an inherited property, or writing a property onto a primitive, which the JS
-    // would silently succeed at or throw a `TypeError` on). Both print one line and exit 1 instead of a panic report.
+    // refusals (writing a property onto a primitive, which the JS would silently succeed at or throw a `TypeError` on).
+    // Both print one line and exit 1 instead of a panic report.
     // The `objective` branch is the one exception: it catches an `isUsageFailure` error (a `RangeError` included) and
     // exits 2 with the bare message, so the flag below tells the hook to do that.
     let default_hook = std::panic::take_hook();
@@ -313,10 +318,9 @@ fn main() -> ExitCode {
             std::process::exit(code);
         }
         let line = {
-            // A corrupt save naming an inherited property (`templateIndex: "constructor"`) makes a read the JS
-            // answers with a function, and a save whose `_mods.statMax` is a primitive makes the JS `TypeError`
-            // on the write. Neither is a port bug: the JS crashes (or prices nonsense), this prints the line and
-            // exits 1 like every other JS crash. Any other panic keeps its report, because that IS a port bug.
+            // A save whose `_mods.statMax` (or another channel) is a primitive makes the JS `TypeError` on the write.
+            // That is not a port bug: the JS crashes, so this prints the line and exits 1 like every other JS crash.
+            // Any other panic keeps its report, because that IS a port bug.
             let text = payload
                 .downcast_ref::<String>()
                 .map(String::as_str)
@@ -1090,37 +1094,37 @@ const NUMERIC_FLAGS: [(&str, f64, Range); 30] = [
     ("armor", 0.0, range(0.0, f64::INFINITY, false, false)),
     ("backstab", 0.0, range(0.0, 1.0, false, false)),
     ("blow-x", 1.0, range(0.0, f64::INFINITY, false, true)),
-    ("top", 20.0, range(1.0, f64::INFINITY, true, false)),
     (
         "trials",
         MIN_STOCHASTIC_TRIALS as f64,
         range(1.0, f64::INFINITY, true, false),
     ),
+    ("top", 20.0, range(1.0, f64::INFINITY, true, false)),
     ("potency", 0.0, ANY),
     ("pierce", 0.0, ANY),
-    ("health-share", 1.0, range(0.0, 1.0, false, false)),
-    ("self-health-share", 1.0, range(0.0, 1.0, false, false)),
-    ("gear-lb", 0.0, range(0.0, f64::INFINITY, false, false)),
-    ("gear-cs", 0.0, range(0.0, f64::INFINITY, false, false)),
     ("repairs", 1.0, range(0.0, f64::INFINITY, true, false)),
     ("regen", 0.0, range(0.0, f64::INFINITY, true, false)),
+    ("seconds", 30.0, range(0.0, f64::INFINITY, false, true)),
+    ("health-share", 1.0, range(0.0, 1.0, false, false)),
+    ("self-health-share", 1.0, range(0.0, 1.0, false, false)),
+    ("base-stats", 50.0, ANY),
+    ("star-damage", 0.0, ANY),
+    ("from", 0.0, ANY),
+    ("to", 0.0, ANY),
+    ("step", 10.0, range(0.0, f64::INFINITY, false, true)),
+    ("gear-lb", 0.0, range(0.0, f64::INFINITY, false, false)),
+    ("gear-cs", 0.0, range(0.0, f64::INFINITY, false, false)),
     ("damage-pct", 0.0, ANY),
+    ("cast-speed", 0.0, ANY),
+    ("magicka", 0.0, ANY),
     ("stars", 98.0, range(0.0, 98.0, true, false)),
     (
         "blade",
         DEFAULT_BLADE,
         range(1.0, f64::INFINITY, true, false),
     ),
-    ("star-damage", 0.0, ANY),
-    ("base-stats", 50.0, ANY),
-    ("from", 0.0, ANY),
-    ("to", 0.0, ANY),
-    ("step", 10.0, range(0.0, f64::INFINITY, false, true)),
     ("skill", -1.0, range(0.0, 34.0, true, false)),
     ("gear-skill", -1.0, range(0.0, 34.0, true, false)),
-    ("seconds", 30.0, range(0.0, f64::INFINITY, false, true)),
-    ("cast-speed", 0.0, ANY),
-    ("magicka", 0.0, ANY),
 ];
 
 struct Values {
@@ -1416,6 +1420,23 @@ impl Values {
                 )));
             }
         }
+        // `validateFlags` (`src/cli.js:360-364`): `--traits`, then `--passive` (365-370), then `--race` (371-373).
+        let passive = match parsed.raw("passive") {
+            Some(raw) => {
+                let passive = raw.to_lowercase();
+                if passive != "none" && !in_flags(MARTIAL_PATH_NAMES, &passive) {
+                    return Err(usage(format!(
+                        "--passive must be none or one of {}, got \"{raw}\"",
+                        MARTIAL_PATH_NAMES
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                }
+                Some(passive)
+            }
+            None => None,
+        };
         if let Some(race) = parsed.raw("race") {
             if race_id(race).is_none() {
                 return Err(usage(format!(
@@ -1424,7 +1445,7 @@ impl Values {
                 )));
             }
         }
-        // `validateFlags` (`src/cli.js:372-374`): the imprints order, checked here for every command as the JS does.
+        // `validateFlags` (`src/cli.js:374-376`): the imprints order, checked here for every command as the JS does.
         if let Some(sort) = parsed.raw("sort") {
             if !["boss", "uncapped", "conditional"].contains(&sort) {
                 return Err(usage(format!(
@@ -1432,8 +1453,8 @@ impl Values {
                 )));
             }
         }
-        // `validateFlags` (`src/cli.js:375-379`): `--shield` must be a template number, `none` or `auto`. It is
-        // checked BEFORE `--game-build` (`:383-384`), so two bad flags name the shield.
+        // `validateFlags` (`src/cli.js:377-382`): `--shield` must be a template number, `none` or `auto`. It is
+        // checked BEFORE `--game-build` (`:383-385`), so two bad flags name the shield.
         let shield = match parsed.raw("shield") {
             Some(raw) => {
                 let shield = raw.to_lowercase();
@@ -1451,7 +1472,7 @@ impl Values {
             }
             None => "auto".to_owned(),
         };
-        // `validateFlags` (`src/cli.js:383-384`): the shipped build, checked after `--shield` and before `--encounter`.
+        // `validateFlags` (`src/cli.js:383-385`): the shipped build, checked after `--shield` and before `--weapon`.
         if let Some(game_build) = parsed.raw("game-build") {
             if !GAME_BUILDS.contains(&game_build) {
                 return Err(usage(format!(
@@ -1460,7 +1481,12 @@ impl Values {
                 )));
             }
         }
-        // `validateFlags` (`src/cli.js:382-384`): every command's `--encounter`, checked before the branch runs.
+        // `validateFlags` (`src/cli.js:386`): `--weapon` is checked before `--encounter` (387-389).
+        let weapon = match parsed.raw("weapon") {
+            Some(raw) => Some(weapon_flag(raw)?),
+            None => None,
+        };
+        // `validateFlags` (`src/cli.js:387-389`): every command's `--encounter`, checked before the branch runs.
         if let Some(encounter) = parsed.raw("encounter") {
             if !ENCOUNTER_IDS.contains(&encounter.to_lowercase().as_str()) {
                 return Err(usage(format!(
@@ -1469,10 +1495,6 @@ impl Values {
                 )));
             }
         }
-        let weapon = match parsed.raw("weapon") {
-            Some(raw) => Some(weapon_flag(raw)?),
-            None => None,
-        };
         let core = parsed.raw("core").unwrap_or("overhaul").to_owned();
         if !matches!(core.to_lowercase().as_str(), "overhaul" | "classic") {
             return Err(usage(format!(
@@ -1490,22 +1512,6 @@ impl Values {
         let star_damage = nums.get("star-damage").copied();
         let base_stats = nums.get("base-stats").copied();
         let (star_stats, star_skills) = star_options(parsed)?;
-        let passive = match parsed.raw("passive") {
-            Some(raw) => {
-                let passive = raw.to_lowercase();
-                if passive != "none" && !in_flags(MARTIAL_PATH_NAMES, &passive) {
-                    return Err(usage(format!(
-                        "--passive must be none or one of {}, got \"{raw}\"",
-                        MARTIAL_PATH_NAMES
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )));
-                }
-                Some(passive)
-            }
-            None => None,
-        };
         Ok(Values {
             theory: parsed.flag("theory"),
             json: parsed.flag("json"),
@@ -3219,6 +3225,7 @@ fn theory_command(values: &Values) -> Result<String, CliError> {
         },
         rri: values.rri,
         game_build: values.game_build.clone(),
+        json: values.json,
     };
     let rendered = theory::render(&input, &scenario, &book).map_err(usage)?;
     // `src/cli.js:1817-1819`: the hypothetical damage line's warning, on stderr before the card.
@@ -4146,6 +4153,7 @@ fn build_summary(
 /// imported save describes. The save is read-only and dropped after the character is built (AGENTS.md rule 11).
 fn character(values: &Values, book: &Spellbook) -> Result<Value, CliError> {
     if !values.theory {
+        // The string-`_mods` refusal lives in `saves::load_save`, so this path and `doctor` both get it.
         let (entry, save) =
             saves::load_save(values.save.as_deref().unwrap_or("")).map_err(usage)?;
         let martial = match values.passive.as_deref() {

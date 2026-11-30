@@ -922,15 +922,24 @@ for (const name of ['Sky-ketch', 'Brass', 'Court champion', 'plain']) {
 }
 
 // ── A fractional player count: `Array(count - known.length)` throws in the JS, so this is NOT a differential ───────
-// The port applies its documented truncation instead; the cases prove the JS throw, which is what makes the port's
-// answer a documented assumption rather than a port bug. They are deliberately absent from the `summary` family.
+// The port raises the same RangeError; the cases prove the JS throw, which is what makes the port's refusal a faithful
+// answer rather than a port bug. They are deliberately absent from the `summary` family.
 {
   const data = capture({ seconds: 10 });
   data.players = 2.5;
   data.levels = [45];
   let threw = false;
   try { summarizeProbe(data); } catch { threw = true; }
-  if (!threw) throw new Error('fractional players: expected the JS RangeError this port documents');
+  if (!threw) throw new Error('fractional players: expected the JS RangeError this port raises');
+}
+// A NaN player count: `Math.max(1, NaN, …)` is NaN in the JS (not 0), so the fill count is NaN and `Array(NaN)` throws.
+// `summarizeProbe` sanitises a NaN `players` to a default (`Number(x) || default`), so this is asserted on
+// `fightSummary` directly - the same function the port's guard sits in.
+{
+  const samples = capture({ seconds: 10 }).samples;
+  let threw = false;
+  try { fightSummary(samples, { players: NaN }); } catch { threw = true; }
+  if (!threw) throw new Error('NaN players: expected the JS RangeError this port raises');
 }
 
 // ── A refusal is not a capture: the JS `Error`'s own message ──────────────────────────────────────────────────────

@@ -328,6 +328,56 @@ fn probe_discovers_the_newest_capture_like_the_js() {
     fs::remove_dir_all(&empty).expect("cleanup");
 }
 
+/// LOCAL INVARIANT pinned against the JS: two captures with the SAME `capturedAt` keep Node's `readdirSync` order (a
+/// sorted name list) and the JS's STABLE `.sort((a, b) => b.at - a.at)`, so the alphabetically first name wins whatever
+/// the mtimes say. The port must sort names, not rely on the directory's own listing order: `z.json` is CREATED first
+/// (so a creation-ordered directory lists it first) while `a.json` is the sorted winner, so an unsorted scan picks `z`
+/// and fails.
+#[test]
+fn probe_equal_stamps_pick_the_first_name_like_the_js() {
+    let root = temp_dir("tie");
+    let live = root
+        .join(".local")
+        .join("share")
+        .join("dfo-tools")
+        .join("probe-mod")
+        .join("captures");
+    fs::create_dir_all(live.join("old")).expect("captures folder");
+    let stamp = r#""version":1,"capturedAt":"2026-11-04T04:23:27.201Z""#;
+    // `z.json` is created FIRST and `a.json` second, so a directory that lists in creation order offers `z` first; the
+    // sorted name order makes `a` the winner. `a.json` also carries the OLDER mtime, so only the sort can pick it.
+    fs::write(
+        live.join("z.json"),
+        capture(10, false).replace(r#""version":1"#, stamp),
+    )
+    .expect("z capture");
+    fs::write(
+        live.join("a.json"),
+        capture(20, false).replace(r#""version":1"#, stamp),
+    )
+    .expect("a capture");
+    pin_mtime_at(&live.join("a.json"), 1_700_000_000);
+    pin_mtime_at(&live.join("z.json"), 1_700_001_000);
+    let home: [(&str, &OsStr); 1] = [("HOME", root.as_os_str())];
+    let want = js_at(&live, &["probe", "--json"], Some(&root), &home, None);
+    assert_eq!(want.status.code(), Some(0), "js");
+    fs::remove_file(live.join("probe.html")).expect("cleanup the JS page");
+    let got = rust_at(&live, &["probe", "--json"], &home);
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "rust: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&got.stdout),
+        String::from_utf8_lossy(&want.stdout),
+        "the tied stamp must resolve to the same capture on both sides"
+    );
+    fs::remove_file(live.join("probe.html")).expect("cleanup the port page");
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
 #[test]
 fn probe_prints_the_card_without_fights_like_the_js() {
     let dir = temp_dir("nofight");

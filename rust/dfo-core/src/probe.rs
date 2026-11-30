@@ -6,9 +6,9 @@
 //! `tests/probe.rs` replays every case here, field for field.
 //!
 //! A non-integer (or NaN) `players` makes the JS `fightSummary` throw a `RangeError` from `Array(count - known.length)`
-//! (`src/probe.js:65`); this port truncates that count and answers instead. A capture carries a whole player count, so
-//! the two agree on every real input; `tests/probe_oracle.mjs` pins that the JS throws for such a document, and
-//! `tests/probe.rs` pins the port's truncation as a local invariant (not a differential).
+//! (`src/probe.js:65`); this port raises the same `RangeError`, because the truncated count the port used to answer
+//! with was a card the JS never prints. `tests/probe_oracle.mjs` pins that the JS throws for such a document, and
+//! `tests/probe.rs` pins the port's refusal as a local invariant (not a differential).
 #![allow(clippy::neg_cmp_op_on_partial_ord)] // `!(dt > 0)` is the JS guard, and it also rejects NaN.
 
 use crate::encounters::{boss_ref, encounter_by_id, purse_of, Encounter};
@@ -239,12 +239,14 @@ pub fn fight_summary(samples: &[Value], opts: &Value) -> Value {
     } else {
         Num(sorted[sorted.len() / 2])
     };
-    // ASSUMPTION: the JS `Array(count - known.length)` throws on a non-integer count; this port truncates it.
-    let fill_count = (count - known.len() as f64).max(0.0).trunc();
-    // `Array(...)` cannot hold this many players: the JS throws a `RangeError` (or dies of OOM), so a crafted capture
-    // or `--players 1e15` is that same crash line and exit 1, not a multi-gigabyte fill. Every group the JS prices is
-    // far below the guard, so no card moves.
-    if fill_count > MAX_PROBE_PLAYERS {
+    // `Array(Math.max(0, count - known.length))` throws a `RangeError` for a non-integer count (V8's array length is a
+    // whole `uint32`): the JS raises it from this same expression, so the port raises it too instead of truncating.
+    // `count` is a `Math.max(1, …)` of the caller's count, the gate's fighters and the known levels, so a fractional
+    // player count, a fractional `gate.fighters` and a fractional level list all reach it. The `Math.max` is the JS one:
+    // a NaN count (a NaN `players`, which `Math.max(1, NaN, …)` propagates) gives NaN, not 0, so it is refused too. A
+    // count past the guard is that same crash line, not a multi-gigabyte fill (the JS throws or dies of OOM there).
+    let fill_count = js_max(0.0, count - known.len() as f64);
+    if !fill_count.is_finite() || fill_count.fract() != 0.0 || fill_count > MAX_PROBE_PLAYERS {
         std::panic::panic_any(crate::model_blow::JsRangeError(
             "RangeError: Invalid array length".to_owned(),
         ));

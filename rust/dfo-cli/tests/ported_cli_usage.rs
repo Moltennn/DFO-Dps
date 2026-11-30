@@ -111,6 +111,73 @@ fn validation_errors_exit_2_without_a_stack() {
 }
 
 #[test]
+fn two_bad_flags_name_the_one_the_js_names() {
+    // LOCAL INVARIANT (pinned to the JS `validateFlags` order, `src/cli.js:322-390`): with two bad flags the JS
+    // reports whichever it checks first. The port must name the same one, not merely fail.
+    let root = empty_root("twobad");
+    for (args, needle) in [
+        (
+            // `--weapon` (386) before `--encounter` (387-389).
+            &["theory", "--weapon", "999", "--encounter", "x"][..],
+            "--weapon: unknown weapon template 999",
+        ),
+        (
+            // `--passive` (365-370) before `--race` (371-373).
+            &["build", "--passive", "x", "--race", "y"][..],
+            "--passive must be none or one of",
+        ),
+        (
+            // `--trials` (330) before `--top` (331): both numeric, trials is checked first.
+            &["build", "--trials", "0", "--top", "0"][..],
+            "--trials must be an integer at least 1",
+        ),
+        (
+            // `--race` (371-373) before `--shield` (377-382).
+            &["build", "--race", "y", "--shield", "zzz"][..],
+            "--race must be one of",
+        ),
+        (
+            // `--game-build` (383-385) before `--weapon` (386).
+            &["build", "--game-build", "1", "--weapon", "999"][..],
+            "--game-build must be one of",
+        ),
+    ] {
+        let out = run(&root, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains(needle), "{args:?}: {stderr}");
+    }
+}
+
+/// `--race`/`--passive` with a built-in name (`constructor`) and `--swing` with `toString` pass the JS by accident:
+/// `THEORY_RACES["constructor"]`, `MARTIAL_PATHS["constructor"]` and `SWING_MODS["toString"]` are inherited members, so
+/// the JS `if (!THEORY_RACES[...])` is false and it prices a card (or reads a function as a swing). This port refuses
+/// all three by name: a deliberate divergence, pinned to exit 2 here.
+#[test]
+fn inherited_names_in_race_passive_and_swing_are_refused() {
+    let root = empty_root("inherited");
+    for (args, needle) in [
+        (
+            &["build", "--theory", "--race", "constructor"][..],
+            "--race must be one of",
+        ),
+        (
+            &["build", "--theory", "--passive", "constructor"][..],
+            "--passive must be none or one of",
+        ),
+        (
+            &["build", "--theory", "--swing", "toString"][..],
+            "--swing must be random or one of",
+        ),
+    ] {
+        let out = run(&root, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains(needle), "{args:?}: {stderr}");
+    }
+}
+
+#[test]
 fn an_unknown_core_exits_2() {
     let root = empty_root("core");
     usage_error(

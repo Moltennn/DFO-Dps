@@ -200,30 +200,38 @@ fn captures_dir() -> PathBuf {
         .join("captures")
 }
 
-/// The newest `.json` in the live capture folder, or in `old/` with `--old` (`src/cli.js:1269-1287`): a capture's
-/// `capturedAt` (via [`date_parse`]) outranks the file's mtime; an unreadable or unstamped file keeps its mtime.
+/// The newest `.json` in the live capture folder, or in `old/` with `--old` (`src/cli.js:1291-1312`): a capture's
+/// `capturedAt` (via [`date_parse`]) outranks the file's mtime; an unreadable or unstamped file keeps its mtime. Names
+/// are sorted first because Node's `readdirSync` returns them in `alphasort` order (libuv's `uv__fs_scandir_sort`), and
+/// the JS `.sort((a, b) => b.at - a.at)` is stable: two captures with the same stamp keep that name order, so the first
+/// name wins here too.
 fn latest_capture(old: bool) -> Result<String, CliError> {
     let live = captures_dir();
     let dir = if old { live.join("old") } else { live };
+    let mut names: Vec<String> = match fs::read_dir(&dir) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    names.sort();
     let mut latest: Option<(String, f64)> = None;
-    if let Ok(entries) = fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.ends_with(".json") {
-                continue;
+    for name in names {
+        if !name.ends_with(".json") {
+            continue;
+        }
+        let full = dir.join(&name);
+        let mut at = mtime_ms(&full);
+        if let Ok(capture) = read_json(&full) {
+            let stamp = capture.get("capturedAt");
+            // `Date.parse(...) || at`: a zero stamp (epoch) also keeps the mtime, and so does an unparsed one.
+            if let Some(parsed) = date_parse(&stamp.to_js_string()).filter(|p| *p != 0.0) {
+                at = parsed;
             }
-            let full = dir.join(&name);
-            let mut at = mtime_ms(&full);
-            if let Ok(capture) = read_json(&full) {
-                let stamp = capture.get("capturedAt");
-                // `Date.parse(...) || at`: a zero stamp (epoch) also keeps the mtime, and so does an unparsed one.
-                if let Some(parsed) = date_parse(&stamp.to_js_string()).filter(|p| *p != 0.0) {
-                    at = parsed;
-                }
-            }
-            if latest.as_ref().is_none_or(|(_, best)| at > *best) {
-                latest = Some((full.to_string_lossy().into_owned(), at));
-            }
+        }
+        if latest.as_ref().is_none_or(|(_, best)| at > *best) {
+            latest = Some((full.to_string_lossy().into_owned(), at));
         }
     }
     latest.map(|(file, _)| file).ok_or_else(|| CliError {

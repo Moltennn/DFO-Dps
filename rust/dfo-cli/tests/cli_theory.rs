@@ -10,8 +10,9 @@
 //! to its own empty temp root, so neither CLI can see the player's launcher config or game files.
 //!
 //! LIMITS (deliberate, not parity claims):
-//!   - a reference-foe target (`--target tough|soft|human`) crashes the JS card on `r.health.toLocaleString()`; this CLI
-//!     refuses it with exit 2 and one message instead of reproducing a crash, so no case compares that shape.
+//!   - a reference-foe target (`--target tough|soft|human`) crashes the JS TEXT card on `r.health.toLocaleString()`;
+//!     this CLI refuses that with exit 2 and one message instead of reproducing a crash. `--json` has no HP line, so
+//!     both sides print the same document and that mode is compared.
 //!   - the JS writes its `>38% damage` warning to stderr; the output-only cases do not pin it (the obsolete
 //!     `--gear-lines`/`--line-points` note is compared, stderr included, by its own test).
 //!   - `weapons`/`skills` (the same page family) remain unported and are not touched here.
@@ -230,5 +231,16 @@ fn a_reference_foe_is_refused_instead_of_crashing() {
     assert!(String::from_utf8_lossy(&want.stderr).contains("toLocaleString"));
     assert!(got.stdout.is_empty(), "a refusal must print no card");
     assert!(String::from_utf8_lossy(&got.stderr).contains("boss or gate target"));
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+/// `--json` has no HP line, so the JS document builds for a reference foe and this port prints the same document. The
+/// refusal is the TEXT card's alone (`src/cli.js:1943` wraps the printing branch, not the `--json` object at `:2063`).
+#[test]
+fn a_reference_foe_json_document_matches_the_js() {
+    let root = temp_root("foe-json");
+    for target in ["tough", "soft", "human"] {
+        same(&["theory", "--target", target, "--json"], &root);
+    }
     fs::remove_dir_all(&root).expect("cleanup");
 }

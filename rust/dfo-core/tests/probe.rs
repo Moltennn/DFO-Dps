@@ -167,9 +167,10 @@ fn differential() {
 }
 
 #[test]
-fn a_fractional_player_count_is_truncated_not_refused() {
-    // LOCAL ASSUMPTION (src/probe.js:65): the JS `Array(count - known.length)` is a RangeError for a non-integer count,
-    // and `tests/probe_oracle.mjs` pins that the JS throws. The port answers the same document instead of panicking.
+fn a_fractional_player_count_is_the_js_range_error() {
+    // LOCAL INVARIANT (src/probe.js:65): `Array(Math.max(0, count - known.length))` is a RangeError for a non-integer
+    // fill count, and `tests/probe_oracle.mjs` pins that the JS throws. The port raises the same RangeError instead of
+    // truncating to a card the JS never prints.
     let sample = |t: f64, hp: f64| {
         Value::Obj(vec![
             ("t".into(), Value::Num(t)),
@@ -195,15 +196,30 @@ fn a_fractional_player_count_is_truncated_not_refused() {
     let fight = &out.get("fights").items()[0];
     assert_eq!(fight.get("players"), &Value::Num(2.0));
 
-    // A fractional count: the JS throws (pinned in `tests/probe_oracle.mjs`); the port truncates the player fill, so the
-    // fight's own count is the integer one. The capture's top-level `players` still echoes the document (as the JS does).
+    // A fractional count: the fill count (count - known.length) is 2.5, so the JS `Array(...)` throws and the port does
+    // too. The capture's top-level `players` still echoes the document, as the JS does.
     data.set("players", Value::Num(2.5));
-    let frac = probe::summarize_probe(&data, &Value::Undefined).expect("the port answers");
-    assert_eq!(frac.get("players"), &Value::Num(2.5));
-    assert_eq!(
-        frac.get("fights").items()[0].get("players"),
-        &Value::Num(2.0)
-    );
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe::summarize_probe(&data, &Value::Undefined)
+    }))
+    .expect_err("a fractional fill count is refused");
+    let range = payload
+        .downcast_ref::<dfo_core::model_blow::JsRangeError>()
+        .expect("the JS RangeError payload");
+    assert_eq!(range.0, "RangeError: Invalid array length");
+
+    // A NaN count: `summarizeProbe` sanitises a NaN `players` to the default (`Number(x) || default`), so NaN reaches the
+    // fill only through `fightSummary`'s own `players` option, which is where the JS `Math.max(1, NaN)` is NaN and
+    // `Array(NaN)` throws. This is a LOCAL INVARIANT of that function (the JS script's pins are at the summarize level).
+    let nan_opts = Value::Obj(vec![("players".into(), Value::Num(f64::NAN))]);
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe::fight_summary(samples.items(), &nan_opts)
+    }))
+    .expect_err("a NaN fill count is refused, not read as 0");
+    let range = payload
+        .downcast_ref::<dfo_core::model_blow::JsRangeError>()
+        .expect("the JS RangeError payload");
+    assert_eq!(range.0, "RangeError: Invalid array length");
 }
 
 #[test]

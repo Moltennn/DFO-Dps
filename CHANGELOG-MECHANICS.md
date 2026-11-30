@@ -6,6 +6,45 @@ reference), what changed, which test proves it, and which outputs moved.
 Format: newest first. A change that only refactors code without moving a number
 does not belong here (use the commit message).
 
+## Rust parity: the reference-foe JSON document, the string `_mods` refusal and the loop guards (2026-11-29)
+
+**Source.** `src/cli.js:1943-2061` (`if (!values.json)` wraps the crashing TEXT card; the `--json` object at `:2063` has
+no HP line), `src/save.js:152-181` (`?? 0` then an ECMAScript `+`, which CONCATENATES a string), `src/model.js:581-590`
+(`expectedCapped`'s `for (d = lo; d <= hi; d++)`) and `:1022-1041` (`weaponRolls`' `for (let r = w.min; r <= w.max; r++)`),
+`src/probe.js:65` (`Array(Math.max(0, count - known.length))`).
+
+**T1, `theory --target tough|soft|human --json`.** This port refused every reference-foe target; the JS only crashes in
+TEXT mode (a non-boss card has no `health` line), so its `--json` document builds. The refusal is now
+`!input.json &&`-gated, and `tests/cli_theory.rs::a_reference_foe_json_document_matches_the_js` compares the document
+byte for byte (recorded from the real JS). Red first: the port exited 2 where the JS exits 0. Text mode still refuses.
+
+**T2, a non-number `_mods`/`_enchantMods` entry.** `_mods.skills["29"] = "15"` makes the JS skill line `"77015"` (a `+`
+concatenation), `_mods.stats["agility"] = "5"` makes `liveStat` `110`, and a BOOLEAN is added as 1/0; this port's numeric
+read answers NaN there. It now refuses the save by field name (`save::string_typed_mod`, called from `saves::load_save` so
+`doctor` and every card command share it), exit 2. It covers a string, an object, an array-shaped channel and
+`_enchantMods.skillMods`, gives a boolean its own message, and does NOT refuse a save whose `_mods` a live `equipSlots`
+table re-folds (the model never reads it). A DELIBERATE difference, pinned by
+`tests/save_text_edges.rs::a_non_number_mod_channel_is_refused_by_name` (it asserts the JS exits 0, and that `doctor`
+names the field). Red first: the port built the card with exit 0; the array-shaped channel was not caught until the
+`walk` fix.
+
+**T3, a weapon bound at or past 2^53.** A `minDamage`/`maxDamage` (or a gear add) that reaches 2^53 makes an `x += 1`
+loop stand still, and an INFINITE upper bound never leaves it at all: the JS `for` hangs and grows without end (an OOM),
+where the port now raises its `Array.from` message first (`model_blow::check_stepped_range`, called from
+`check_enumeration` and `expected_capped`). A port guard: the JS never reaches a stable answer, so the check is a local
+invariant (`model_blow::enumeration_guards`), never run through the pricing path or the JS CLI; the wiring itself is
+pinned by a `check_enumeration` case per range so removing either call fails. Red first: the guard absent, the range
+check returned.
+
+**P1/P2 beside them.** A probe capture whose player count is fractional OR NaN now raises the JS `RangeError`
+(`fight_summary` follows the JS `Math.max(0, …)`, so a NaN count stays NaN instead of clamping to 0; red first: the NaN
+case returned a card with `players` 0). Probe discovery sorts the capture names before ranking so two captures with the
+same `capturedAt` resolve to the JS's first name on any filesystem (red first: an unsorted scan picked the wrong one).
+
+**No number moves** on any input the JS prices: T1 adds a mode the port refused, T2 refuses a save that printed NaN, and
+T3/P1/P2 refuse ranges or captures the JS itself throws on. The default theory card, the save-backed cards and every
+sampled fight are unchanged.
+
 ## Rust parity: two fixes on the Firmament/price and spell-field commits (2026-11-27)
 
 **Source.** `src/cws.js:72-78` `rollMagnitude` and `src/firmament.js` `planBuild`/`planFromTree`, both read against the

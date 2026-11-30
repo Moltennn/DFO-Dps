@@ -173,6 +173,38 @@ fn a_single_weapon_batch_is_bit_identical_to_standalone_fights() {
 }
 
 #[test]
+fn a_dual_schedule_with_an_unknown_off_hand_template_prices_the_main_hand_only() {
+    // The sampled-fight path (`create_attack_schedule` -> `analyze`): an unknown off-hand template is no weapon, so a
+    // `--dual` scenario prices the MAIN hand alone (the same documented divergence as `analyze`'s dual arm); it never
+    // builds a dual schedule whose off leg would be a null weapon. The JS `paired_card` crashes on `offWeapon.weight`.
+    let (ch, it) = single_character();
+    let mut broken = ch.clone();
+    broken.set(
+        "offWeapon",
+        obj([
+            ("group", s("Weapons")),
+            ("templateIndex", n(9999.0)),
+            ("equipSlot", n(21.0)),
+            ("material", n(9.0)),
+        ]),
+    );
+    let args = obj([
+        ("target", reference_foe(30.0, "tough")),
+        ("health", n(20000.0)),
+        ("weapon", dfo_core::model_blow::weapon_of(&it, false)),
+        ("dual", b(true)),
+    ]);
+    let schedule = dfo_core::simulate_fight::create_attack_schedule(&broken, &args, &book())
+        .expect("a single schedule, not a refusal")
+        .expect("a schedule");
+    assert!(
+        !schedule.assumptions.get("schedule").is_str("dual"),
+        "the unknown off hand is not a dual leg: {}",
+        schedule.assumptions.get("schedule").to_js_string()
+    );
+}
+
+#[test]
 fn a_dual_batch_and_a_durability_batch_stay_identical() {
     let (ch, it) = single_character();
     let mut dual = ch.clone();

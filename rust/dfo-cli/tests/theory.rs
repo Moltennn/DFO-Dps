@@ -63,6 +63,7 @@ fn input(gear: theory::GearFlags) -> theory::Input {
         target_name: "gate".to_owned(),
         rri: true,
         game_build: "14512".to_owned(),
+        json: false,
     }
 }
 
