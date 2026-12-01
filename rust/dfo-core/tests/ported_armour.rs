@@ -8,6 +8,7 @@
 
 mod ported_common;
 
+use dfo_core::model_blow::weapon_of;
 use dfo_core::target::{
     armour_condition_multiplier, armour_material_id, armour_reduction, equip_armour,
     has_worn_equipment, left_hand_shield, struck_slot_item, Item, Strike, Target, Weapon,
@@ -408,14 +409,59 @@ fn a_shield_also_lowers_the_hit_chance_armor_values_on_its_covered_parts() {
 
 #[test]
 fn an_arrow_uses_the_same_target_defence_path_as_a_melee_blow() {
-    // ORACLE-DERIVED (armour 152): a geared foe cuts an arrow's 100-point blow exactly as it cuts a blade's - the
-    // target-defence path reads the armour, not the incoming kind (an archery weapon id is a blade row).
-    let all: Vec<Item> = [107.0, 106.0, 105.0, 102.0, 103.0, 104.0, 108.0]
-        .iter()
-        .map(|t| piece(*t, 521.0, 1.0))
-        .collect();
-    let mut geared = daedra_lord();
-    equip_armour(&mut geared, &all, false);
+    // ORACLE-DERIVED (armour 152): a geared foe cuts an arrow's blow exactly as it cuts a blade's (the target-defence
+    // path reads the armour, not the incoming kind), and the analysed per-swing figure is strictly lower on the geared
+    // foe than on the gearless one. A short bow pulls x1, so the direction alone is not confounding it.
+    let arrow_item = weapon(129.0, 9.0, 1.0);
+    let ch = Desc::new()
+        .level(45.0)
+        .stat("strength", 60.0)
+        .stat("agility", 60.0)
+        .stat("speed", 60.0)
+        .stat("luck", 50.0)
+        .skills(0.0)
+        .skill(33, 120.0)
+        .skill(34, 20.0)
+        .sim(Some(arrow_item.clone()));
+    let gearless = target_value(7.0, false, "Darkness", "humanoid", [-50.0; 7], &[], -1.0);
+    let geared = target_value(
+        7.0, false, "Darkness", "humanoid", [30.0; 7], ALL_SLOTS, -1.0,
+    );
+    let w = weapon_of(&arrow_item, false);
+    let a = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", gearless),
+            ("core", s("overhaul")),
+            ("weapon", w.clone()),
+            ("swing", s("StrikeDown")),
+        ]),
+        &book(),
+    );
+    let b = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", geared),
+            ("core", s("overhaul")),
+            ("weapon", w),
+            ("swing", s("StrikeDown")),
+        ]),
+        &book(),
+    );
+    assert!(
+        a.weapon.get("ranged").truthy(),
+        "an archery weapon is ranged"
+    );
+    assert!(
+        b.per_swing < a.per_swing,
+        "the arrow is reduced by the worn armour: {} vs {}",
+        b.per_swing,
+        a.per_swing
+    );
+    // The per-part path agrees: an arrow and a blade take the same value on every part of the geared foe.
+    let shaped = dfo_core::blow_outcomes::defence_target(&target_value(
+        7.0, false, "Darkness", "humanoid", [30.0; 7], ALL_SLOTS, -1.0,
+    ));
     let arrow = Weapon {
         skill_id: Some(33.0),
         ..Default::default()
@@ -424,14 +470,14 @@ fn an_arrow_uses_the_same_target_defence_path_as_a_melee_blow() {
     for part in 0..7 {
         assert_eq!(
             dfo_core::target::target_part_damage(
-                Some(&geared),
+                Some(&shaped),
                 100.0,
                 f64::from(part),
                 Some(&arrow),
                 false
             ),
             dfo_core::target::target_part_damage(
-                Some(&geared),
+                Some(&shaped),
                 100.0,
                 f64::from(part),
                 Some(&blade),
@@ -439,24 +485,6 @@ fn an_arrow_uses_the_same_target_defence_path_as_a_melee_blow() {
             ),
             "part {part}"
         );
-    }
-    // And the armour binds the arrow: a geared part is below the same part on the gearless foe.
-    for part in 0..7 {
-        let bare_v = dfo_core::target::target_part_damage(
-            Some(&daedra_lord()),
-            100.0,
-            f64::from(part),
-            Some(&arrow),
-            false,
-        );
-        let geared_v = dfo_core::target::target_part_damage(
-            Some(&geared),
-            100.0,
-            f64::from(part),
-            Some(&arrow),
-            false,
-        );
-        assert!(geared_v <= bare_v, "part {part}: {geared_v} vs {bare_v}");
     }
 }
 
@@ -495,5 +523,504 @@ fn a_pair_of_stats_moves_the_chance_and_the_block_stays_an_expected_value() {
     assert_eq!(
         dfo_core::target::target_part_damage(Some(&t), 100.0, 3.0, Some(&edged()), false),
         81.5
+    );
+}
+
+// ── boss armour and integration (armour.test.js 154-161) ────────────────────
+//
+// The targets are the JavaScript's own `gateTarget(45)` / `enemyTarget(mobile, { level })` after `equipArmour`, rebuilt
+// field for field from the JS print at `node /tmp/opencode/forge/dump.mjs` (armorValues included, which a hand-built
+// `Target` would have to repeat).
+
+/// The blown-up target Value the blow path reads: the seven worn slots and the minted armorValues.
+fn target_value(
+    mobile: f64,
+    is_class: bool,
+    affinity: &str,
+    group: &str,
+    armor_values: [f64; 7],
+    slots: &[(f64, f64, f64)],
+    min_metal: f64,
+) -> Value {
+    let mut slot_obj = Value::Obj(vec![]);
+    for (slot, tpl, mat) in slots {
+        slot_obj.set(
+            &format!("{}", *slot as i64),
+            obj([
+                ("group", s("Armor")),
+                ("templateIndex", n(*tpl)),
+                ("material", n(*mat)),
+                ("maxCondition", n(32768.0)),
+                ("currentCondition", n(32768.0)),
+            ]),
+        );
+    }
+    obj([
+        ("isPlayer", b(false)),
+        ("isClass", b(is_class)),
+        ("level", n(45.0)),
+        (
+            "combatLevel",
+            n(if mobile == 31.0 && !is_class {
+                21.0
+            } else {
+                45.0
+            }),
+        ),
+        ("mobileType", n(mobile)),
+        ("careerIndex", n(mobile)),
+        ("group", s(group)),
+        ("affinity", s(affinity)),
+        (
+            "armorValues",
+            arr(armor_values.iter().map(|v| n(*v)).collect()),
+        ),
+        ("minMetalToHit", n(min_metal)),
+        ("spareGear", b(false)),
+        ("health", n(100.0)),
+        ("maxHealth", n(100.0)),
+        (
+            "stats",
+            obj([
+                ("strength", n(50.0)),
+                ("intelligence", n(50.0)),
+                ("willpower", n(50.0)),
+                ("agility", n(50.0)),
+                ("endurance", n(50.0)),
+                ("personality", n(50.0)),
+                ("speed", n(50.0)),
+                ("luck", n(50.0)),
+            ]),
+        ),
+        (
+            "skills",
+            Value::Obj(
+                (0..35)
+                    .map(|i| (format!("{i}"), n(100.0)))
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        ("activeEffects", arr(vec![])),
+        ("career", Value::Null),
+        ("equip", obj([("slots", slot_obj)])),
+    ])
+}
+
+const ALL_SLOTS: &[(f64, f64, f64)] = &[
+    (12.0, 107.0, 521.0),
+    (13.0, 106.0, 521.0),
+    (15.0, 105.0, 521.0),
+    (18.0, 102.0, 521.0),
+    (20.0, 103.0, 521.0),
+    (23.0, 104.0, 521.0),
+    (26.0, 108.0, 521.0),
+];
+
+/// `enemyTarget(31, { level: 45 })` with all seven parts daedric: the fixed -50 hit-chance armour, the worn pieces.
+fn e31_geared() -> Value {
+    target_value(31.0, false, "Daedra", "daedra", [-50.0; 7], ALL_SLOTS, 5.0)
+}
+
+/// `gateTarget(45)` after `equipArmour([cuirass])`: the fixed 60 stays, one chest piece is worn.
+fn g45_cuirass() -> Value {
+    let mut t = breached();
+    let mut slots = Value::Obj(vec![]);
+    slots.set(
+        "18",
+        obj([
+            ("group", s("Armor")),
+            ("templateIndex", n(102.0)),
+            ("material", n(521.0)),
+            ("maxCondition", n(32768.0)),
+            ("currentCondition", n(32768.0)),
+        ]),
+    );
+    t.set("equip", obj([("slots", slots)]));
+    t
+}
+
+/// `gateTarget(45)` after `equipArmour(ALL_PARTS)`: the fixed 60 stays, the pieces are worn, and the allowance the
+/// real gate carries is kept.
+fn g45_geared() -> Value {
+    let mut t = breached();
+    let mut slots = Value::Obj(vec![]);
+    for (slot, tpl, mat) in ALL_SLOTS {
+        slots.set(
+            &format!("{}", *slot as i64),
+            obj([
+                ("group", s("Armor")),
+                ("templateIndex", n(*tpl)),
+                ("material", n(*mat)),
+                ("maxCondition", n(32768.0)),
+                ("currentCondition", n(32768.0)),
+            ]),
+        );
+    }
+    t.set("equip", obj([("slots", slots)]));
+    t
+}
+
+/// `enemyTarget(7, { level: 45 })` with a daedric cuirass on the chest (its row armour 25, the chest -5).
+fn e7_chest() -> Value {
+    target_value(
+        7.0,
+        false,
+        "Darkness",
+        "humanoid",
+        [25.0, 25.0, 25.0, -5.0, 25.0, 25.0, 25.0],
+        &[(18.0, 102.0, 521.0)],
+        -1.0,
+    )
+}
+
+fn breached() -> Value {
+    let mut t = dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined);
+    t.set("bossTraits", arr(vec![]));
+    t
+}
+
+fn fixed_weapon() -> Value {
+    let item = obj([
+        ("group", s("Weapons")),
+        ("templateIndex", n(121.0)),
+        ("material", n(9.0)),
+        ("minDamage", n(100.0)),
+        ("maxDamage", n(100.0)),
+        ("maxCondition", n(100.0)),
+        ("currentCondition", n(100.0)),
+    ]);
+    let mut w = weapon_of(&item, false);
+    w.set("min", n(100.0));
+    w.set("max", n(100.0));
+    w
+}
+
+fn integration_character() -> Value {
+    Desc::new()
+        .level(45.0)
+        .stat("strength", 60.0)
+        .stat("agility", 50.0)
+        .stat("speed", 50.0)
+        .stat("luck", 50.0)
+        .stat("endurance", 50.0)
+        .stat("willpower", 50.0)
+        .skills(0.0)
+        .skill(29, 100.0)
+        .skill(34, 0.0)
+        .sim(None)
+}
+
+#[test]
+fn the_boss_gate_keeps_its_fixed_sixty_and_a_gearless_hide() {
+    // ORACLE-DERIVED (armour 154): the gate's first armorValue is 60, it wears nothing, has no shield, and a 100-point
+    // edged blow on the chest is the Daedra Lord's 95 hide.
+    let gate = breached();
+    assert_eq!(f(gate.get("armorValues").at(0)), 60.0);
+    let shaped = dfo_core::blow_outcomes::defence_target(&gate);
+    assert!(!dfo_core::target::has_worn_equipment(Some(&shaped)));
+    assert_eq!(dfo_core::target::left_hand_shield(Some(&shaped)), None);
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&shaped), 100.0, 3.0, Some(&edged()), false),
+        95.0,
+        "Daedra Lord hide"
+    );
+}
+
+#[test]
+fn boss_armour_and_worn_gear_are_separate() {
+    // ORACLE-DERIVED (armour 155): the geared gate's armorValues stay at 60; the chest becomes 34 and other parts keep
+    // the 95 hide.
+    let geared = g45_cuirass();
+    let shaped = dfo_core::blow_outcomes::defence_target(&geared);
+    assert_eq!(
+        f(geared.get("armorValues").at(0)),
+        60.0,
+        "the fixed armour is untouched"
+    );
+    assert!(dfo_core::target::has_worn_equipment(Some(&shaped)));
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&shaped), 100.0, 3.0, Some(&edged()), false),
+        34.0,
+        "the chest piece replaces the hide"
+    );
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&shaped), 100.0, 0.0, Some(&edged()), false),
+        95.0,
+        "other parts keep it"
+    );
+}
+
+#[test]
+fn armour_resolves_before_the_boss_traits_and_the_per_hit_cap() {
+    // ORACLE-DERIVED (armour 156): an all-part daedric foe with stoneskin and a 20-point cap gives perSwing 23.04 and
+    // cappedPerSwing 12.8 - armour (targetPartDamage), then the trait (resistBlow), then the cap, in that order.
+    let mut target = e31_geared();
+    target.set("bossTraits", arr(vec![s("stoneskin")]));
+    target.set("hitCap", n(20.0));
+    let ch = integration_character();
+    let r = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", target),
+            ("core", s("overhaul")),
+            ("weapon", fixed_weapon()),
+            ("swing", s("StrikeLeft")),
+        ]),
+        &book(),
+    );
+    assert!(
+        near_eps(r.per_swing, 23.04, 1e-9),
+        "perSwing {}",
+        r.per_swing
+    );
+    assert!(
+        near_eps(r.capped_per_swing, 12.8, 1e-9),
+        "capped {}",
+        r.capped_per_swing
+    );
+    assert!(r.capped_per_swing < r.per_swing);
+    assert_eq!(r.cap_source, s("hit cap"));
+}
+
+#[test]
+fn armour_plus_the_breach_allowance_lowers_the_blow_and_lengthens_the_kill() {
+    // ORACLE-DERIVED (armour 157): an all-part daedric gate cuts the capped blow 98.77833333333335 -> 35.24333333333333
+    // and the allowance-bound kill 125.13149589732825 -> 343.5987797180737 s.
+    let ch = integration_character();
+    let w = fixed_weapon();
+    let bare = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", breached()),
+            ("health", n(12000.0)),
+            ("weapon", w.clone()),
+        ]),
+        &book(),
+    );
+    let geared = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", g45_geared()),
+            ("health", n(12000.0)),
+            ("weapon", w),
+        ]),
+        &book(),
+    );
+    assert!(
+        geared.allowance.is_some(),
+        "the relay allowance is still produced"
+    );
+    assert!(
+        near_eps(bare.capped_per_swing, 98.77833333333335, 1e-9),
+        "bare {}",
+        bare.capped_per_swing
+    );
+    assert!(
+        near_eps(geared.capped_per_swing, 35.24333333333333, 1e-9),
+        "geared {}",
+        geared.capped_per_swing
+    );
+    assert!(near_eps(bare.ttk.expect("ttk"), 125.13149589732825, 1e-9));
+    assert!(near_eps(geared.ttk.expect("ttk"), 343.5987797180737, 1e-9));
+}
+
+#[test]
+fn single_and_dual_wield_both_resolve_the_target_armour_once() {
+    // ORACLE-DERIVED (armour 158): a worn all-part foe reads wornArmour true on both hands; the pair's dps
+    // (4.535988054755793) beats the single's (4.21936640654032) but stays under twice it.
+    let ch = Desc::new()
+        .level(45.0)
+        .stat("strength", 60.0)
+        .stat("agility", 60.0)
+        .stat("speed", 60.0)
+        .stat("luck", 50.0)
+        .skills(0.0)
+        .skill(29, 120.0)
+        .skill(34, 40.0)
+        .sim(Some(weapon(121.0, 9.0, 1.0)));
+    let t = e31_geared();
+    let single = dfo_core::analyze::analyze(
+        &ch,
+        &obj([("target", t.clone()), ("core", s("overhaul"))]),
+        &book(),
+    );
+    let mut dual_ch = ch.clone();
+    let mut off = dual_ch.get("weapon").clone();
+    off.set("equipSlot", n(21.0));
+    dual_ch.set("offWeapon", off);
+    let dual = dfo_core::analyze::analyze(
+        &dual_ch,
+        &obj([("target", t), ("core", s("overhaul")), ("dual", b(true))]),
+        &book(),
+    );
+    assert!(single.target_defense.worn_armour);
+    match &dual.hands {
+        dfo_core::analyze::Hands::Dual { off_hand, .. } => {
+            assert!(off_hand.target_defense.worn_armour)
+        }
+        _ => panic!("a dual card"),
+    }
+    assert!(
+        near_eps(single.dps, 4.21936640654032, 1e-9),
+        "single {}",
+        single.dps
+    );
+    assert!(
+        near_eps(dual.dps, 4.535988054755793, 1e-9),
+        "dual {}",
+        dual.dps
+    );
+    assert!(dual.dps > single.dps);
+    assert!(
+        dual.dps < single.dps * 2.0,
+        "the off hand is a share, not a second full blow"
+    );
+}
+
+#[test]
+fn a_gearless_reference_foe_and_the_gate_are_untouched() {
+    // ORACLE-DERIVED (armour 159): a tough reference foe and the gearless gate read wornArmour false; the gate's
+    // hideAt100 is 95, and a gearless part's damage is the plain intrinsic figure.
+    let ch = integration_character();
+    let tough = reference_foe(45.0, "tough");
+    let r = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", tough.clone()),
+            ("core", s("overhaul")),
+            ("weapon", fixed_weapon()),
+        ]),
+        &book(),
+    );
+    assert!(!r.target_defense.worn_armour);
+    let gate = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", breached()),
+            ("core", s("overhaul")),
+            ("weapon", fixed_weapon()),
+        ]),
+        &book(),
+    );
+    assert!(!gate.target_defense.worn_armour);
+    assert_eq!(gate.target_defense.hide_at_100, 95.0);
+    let shaped = dfo_core::blow_outcomes::defence_target(&tough);
+    let d = f(r.damage.get("plainRolls").at(0));
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&shaped), d, 3.0, Some(&edged()), false),
+        dfo_core::target::intrinsic_damage(Some(&shaped), d, Some(&edged()), false)
+    );
+}
+
+#[test]
+fn hit_chance_and_worn_armour_share_the_same_body_part_roll() {
+    // ORACLE-DERIVED (armour 160): a foe whose row armour is 25 (chest -5 under a daedric cuirass) gives a joint
+    // perSwing of 3.608; the product of two separate averages (3.496) is 0.112 away, so the correlation is real.
+    let t = e7_chest();
+    let w = fixed_weapon();
+    let ch = Desc::new()
+        .level(1.0)
+        .stat("strength", 50.0)
+        .stat("agility", 50.0)
+        .stat("speed", 50.0)
+        .stat("luck", 50.0)
+        .skills(0.0)
+        .skill(29, 10.0)
+        .skill(34, 0.0)
+        .sim(None);
+    let r = dfo_core::analyze::analyze(
+        &ch,
+        &obj([
+            ("target", t.clone()),
+            ("core", s("overhaul")),
+            ("weapon", w.clone()),
+            ("swing", s("StrikeLeft")),
+        ]),
+        &book(),
+    );
+    let shaped = dfo_core::blow_outcomes::defence_target(&t);
+    let weights = dfo_core::target::body_part_weights(dfo_core::target::Core::Overhaul);
+    let c = f(r.hit.get("crit").get("chance"));
+    let mean = |xs: &[f64]| xs.iter().sum::<f64>() / xs.len() as f64;
+    let plains = r.damage.get("plainRolls").items();
+    let crits = r.damage.get("critRolls").items();
+    let mut joint = 0.0;
+    let (mut all_plain, mut all_crit) = (0.0, 0.0);
+    for (part, weight) in weights.iter().enumerate() {
+        let pd: Vec<f64> = plains
+            .iter()
+            .map(|d| {
+                dfo_core::target::target_part_damage(
+                    Some(&shaped),
+                    f(d),
+                    part as f64,
+                    Some(&weapon_struct(&w)),
+                    false,
+                )
+            })
+            .collect();
+        let cd: Vec<f64> = crits
+            .iter()
+            .map(|d| {
+                dfo_core::target::target_part_damage(
+                    Some(&shaped),
+                    f(d),
+                    part as f64,
+                    Some(&weapon_struct(&w)),
+                    false,
+                )
+            })
+            .collect();
+        let p_plain = f(r.hit.get("byPart").get("plain").at(part));
+        let p_crit = f(r.hit.get("byPart").get("crit").at(part));
+        joint += weight * ((1.0 - c) * p_plain * mean(&pd) + c * p_crit * mean(&cd));
+        all_plain += weight * mean(&pd);
+        all_crit += weight * mean(&cd);
+    }
+    assert!(
+        near_eps(r.per_swing, joint, 1e-9),
+        "perSwing {} vs joint {}",
+        r.per_swing,
+        joint
+    );
+    let product =
+        (1.0 - c) * f(r.hit.get("hitPlain")) * all_plain + c * f(r.hit.get("hitCrit")) * all_crit;
+    assert!(
+        (r.per_swing - product).abs() > 1e-3,
+        "the separate averages would be a different number"
+    );
+}
+
+fn weapon_struct(item: &Value) -> dfo_core::target::Weapon {
+    let w = weapon_of(item, false);
+    dfo_core::target::Weapon {
+        skill_id: w.get("skillId").num_or(29.0).into(),
+        material: Some(w.get("material").num_or(9.0)),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_body_part_expectation_keeps_the_table_not_an_average_piece() {
+    // ORACLE-DERIVED (armour 161): the overhaul body-part weights are seven, sum to 1, Chest is 4/20 and Head 1/20; a
+    // chest-only daedric piece gives the chest 34 and the head 95.
+    let weights = dfo_core::target::body_part_weights(dfo_core::target::Core::Overhaul);
+    assert_eq!(weights.len(), 7);
+    assert!(near_eps(
+        weights.iter().sum::<f64>(),
+        1.0000000000000002,
+        1e-12
+    ));
+    assert_eq!(weights[3], 0.2, "Chest is four of the twenty entries");
+    assert_eq!(weights[0], 0.05, "Head is one");
+    let mut t = daedra_lord();
+    equip_armour(&mut t, &[piece(102.0, 521.0, 1.0)], false);
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&t), 100.0, 3.0, Some(&edged()), false),
+        34.0
+    );
+    assert_eq!(
+        dfo_core::target::target_part_damage(Some(&t), 100.0, 0.0, Some(&edged()), false),
+        95.0
     );
 }

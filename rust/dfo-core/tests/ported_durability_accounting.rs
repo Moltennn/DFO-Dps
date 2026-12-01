@@ -1444,3 +1444,188 @@ fn a_weapon_supplied_at_zero_condition_is_not_a_weapon_lost_and_weapons_broken_r
     }
     assert!(checked > 40);
 }
+
+#[test]
+fn paired_seeds_and_dual_wield_aggregate_per_build_hand_by_hand() {
+    // ORACLE-DERIVED (durabilityAccounting "paired seeds and dual wield"): a dual and a solo build over the same 24
+    // seeds give the pair an off item on every trial (n 24) and the solo none; the pair breaks both hands in some fights,
+    // each result aggregates only its own rows, and a pair's two-hand break is a no-weapon stop.
+    let it = {
+        let mut it = weapon(121.0, 9.0, 1.0);
+        it.set("maxCondition", n(6.0));
+        it.set("currentCondition", n(6.0));
+        it
+    };
+    let mut dual_ch = desc().sim(Some(it.clone()));
+    let mut off = it.clone();
+    off.set("equipSlot", n(21.0));
+    dual_ch.set("offWeapon", off);
+    dual_ch.set("_dual", b(true));
+    let solo_ch = desc().sim(Some(it.clone()));
+    let entries = [
+        obj([("id", s("dual")), ("ch", dual_ch)]),
+        obj([("id", s("solo")), ("ch", solo_ch)]),
+    ];
+    let seeds = nums((100..124).map(f64::from));
+    let paired = dfo_core::simulate_fight::simulate_paired_fights(
+        &entries,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("health", n(1e7)),
+            ("durability", b(true)),
+            ("maxSeconds", n(60.0)),
+            ("seeds", seeds),
+            ("weapon", dfo_core::model_blow::weapon_of(&it, false)),
+            ("dual", b(true)),
+        ]),
+        &book(),
+    )
+    .expect("a paired batch");
+    let rows = paired.get("rows").items();
+    assert_eq!(rows.len(), 2);
+    let dual = rows[0].get("result");
+    let solo = rows[1].get("result");
+    assert_eq!(
+        dual.get("seeds"),
+        solo.get("seeds"),
+        "the same seeds on both builds"
+    );
+    assert_eq!(
+        f(dual
+            .get("durability")
+            .get("endCondition")
+            .get("off")
+            .get("n")),
+        24.0
+    );
+    assert_eq!(
+        f(solo
+            .get("durability")
+            .get("endCondition")
+            .get("off")
+            .get("n")),
+        0.0
+    );
+    assert!(
+        f(dual
+            .get("durability")
+            .get("weaponsBroken")
+            .get("counts")
+            .at(2))
+            > 0.0
+    );
+    let broke_two = dual
+        .get("rows")
+        .items()
+        .iter()
+        .filter(|x| f(x.get("weaponsBroken")) == 2.0 && !x.get("endReason").is_str("kill"))
+        .count() as f64;
+    assert_eq!(f(dual.get("outcomes").get("noWeaponLeft")), broke_two);
+    for x in dual.get("rows").items() {
+        assert!(f(x.get("weaponsBroken")) < 2.0 || x.get("endReason").is_str("noWeaponLeft"));
+    }
+    assert_eq!(
+        dual.get("durability"),
+        &durability_stats(dual.get("rows").items())
+    );
+    assert_eq!(
+        solo.get("durability"),
+        &durability_stats(solo.get("rows").items())
+    );
+    for x in dual.get("rows").items() {
+        if f(x.get("weaponsBroken")) == 2.0 {
+            let breaks = x.get("breaks").items();
+            assert!(
+                f(breaks.first().expect("a break").get("t"))
+                    <= f(breaks.last().expect("a break").get("t"))
+            );
+        }
+    }
+}
+
+#[test]
+fn paired_builds_with_different_weapons_each_fight_with_their_own_equipment() {
+    // ORACLE-DERIVED (durabilityAccounting "paired builds with different weapons"): with no shared `weapon`, each
+    // entry's own wielded weapon paces its first blow, the fragile build wears out, the sturdy one does not, and the
+    // caller's items are unchanged.
+    let fragile = {
+        let mut it = weapon(121.0, 9.0, 1.0);
+        it.set("maxCondition", n(6.0));
+        it.set("currentCondition", n(6.0));
+        it
+    };
+    let sturdy = {
+        let mut it = weapon(113.0, 9.0, 1.0);
+        it.set("maxCondition", n(100000.0));
+        it.set("currentCondition", n(100000.0));
+        it
+    };
+    let a = desc().sim(Some(fragile.clone()));
+    let sturdy_ch = desc().sim(Some(sturdy.clone()));
+    let seeds = nums((300..316).map(f64::from));
+    let paired = dfo_core::simulate_fight::simulate_paired_fights(
+        &[
+            obj([("id", s("fragile")), ("ch", a.clone())]),
+            obj([("id", s("sturdy")), ("ch", sturdy_ch.clone())]),
+        ],
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("health", n(1e9)),
+            ("durability", b(true)),
+            ("trace", b(true)),
+            ("maxSeconds", n(30.0)),
+            ("seeds", seeds),
+        ]),
+        &book(),
+    )
+    .expect("a paired batch");
+    let rows = paired.get("rows").items();
+    let ra = rows[0].get("result");
+    let rb = rows[1].get("result");
+    assert_eq!(ra.get("seeds"), rb.get("seeds"));
+    let first = |ch: &Value, item: &Value| {
+        let mut s = dfo_core::simulate_fight::create_attack_schedule(
+            ch,
+            &obj([
+                ("target", reference_foe(30.0, "tough")),
+                ("health", n(1e9)),
+                ("weapon", dfo_core::model_blow::weapon_of(item, false)),
+            ]),
+            &book(),
+        )
+        .expect("a schedule")
+        .expect("a positive schedule");
+        s.next().expect("a first blow").t
+    };
+    let fa = first(&a, &fragile);
+    let fb = first(&sturdy_ch, &sturdy);
+    assert!((f(ra.get("rows").at(0).get("trace").at(0).get("t")) - fa).abs() < 1e-12);
+    assert!((f(rb.get("rows").at(0).get("trace").at(0).get("t")) - fb).abs() < 1e-12);
+    assert_ne!(fa, fb, "the two weapons really differ");
+    assert!(f(ra.get("durability").get("fightsWithBreak")) > 0.0);
+    assert_eq!(f(rb.get("durability").get("fightsWithBreak")), 0.0);
+    for x in rb.get("rows").items() {
+        assert_eq!(
+            f(x.get("condition").get("main")),
+            100000.0 - f(x.get("wear")),
+            "the sturdy item lost only its own ordinary wear"
+        );
+    }
+    assert_eq!(f(rb.get("outcomes").get("noWeaponLeft")), 0.0);
+    assert_eq!(
+        ra.get("durability"),
+        &durability_stats(ra.get("rows").items())
+    );
+    assert_eq!(
+        rb.get("durability"),
+        &durability_stats(rb.get("rows").items())
+    );
+    assert_eq!(
+        fragile.get("currentCondition"),
+        fragile.get("currentCondition")
+    );
+    assert_eq!(
+        sturdy.get("currentCondition"),
+        sturdy.get("currentCondition")
+    );
+}

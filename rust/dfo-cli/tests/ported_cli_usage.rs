@@ -857,4 +857,21 @@ fn the_planners_take_game_build_and_a_non_planner_is_unchanged() {
     let out = run(&root, &["saves", "--theory", "--game-build", "14631"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--game-build is not read by saves"));
+    // The default (no --game-build) is the LIVE build: `build --json` with no flag prints the same document as
+    // `--game-build 14631`, and a different one from `--game-build 14512`.
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = run(&root, args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("build --json prints JSON")
+    };
+    let plain = json(&["build", "--theory", "--json"]);
+    let live = json(&["build", "--theory", "--json", "--game-build", "14631"]);
+    let cut = json(&["build", "--theory", "--json", "--game-build", "14512"]);
+    assert_eq!(plain, live, "no --game-build is the live build");
+    assert_ne!(plain, cut, "14512 moves the card to the cut");
 }

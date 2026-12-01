@@ -360,8 +360,6 @@ fn equipped_equals_with_edit_across_the_hold_configurations() {
     // item that carries them, for the one-handed, two-handed, pair, long-bow, backstab-1 and backstab-0.5 holds; a
     // dual build's off hand is its own item, and a dual off-hand imprint is priced on the off-hand card.
     let gate_target = gate();
-    let power = dfo_core::loot::power_of(&s("anseis-edge"));
-    let venom = dfo_core::loot::power_of(&s("tsaesci-fang"));
     let spellbook = book();
     let mut profiles = Profiles::new(&spellbook);
     let mut build = |t: f64| {
@@ -369,7 +367,6 @@ fn equipped_equals_with_edit_across_the_hold_configurations() {
             .max_character(&n(t), &obj([("gameBuild", s("14512"))]))
             .expect("a max character")
     };
-    let with_item = |ch: &Value, fields: &[(&str, Value)]| carry(ch.get("weapon"), fields);
     let go = |ch: &Value, extra: &[(&str, Value)]| {
         analyze(ch, &args_for(ch.get("weapon"), extra, &gate_target)).to_value()
     };
@@ -383,19 +380,79 @@ fn equipped_equals_with_edit_across_the_hold_configurations() {
     ];
     for (template, extra) in configs {
         let ch = build(template);
-        let plain = go(&ch, extra);
-        for (id, pw) in [("anseis-edge", &power), ("tsaesci-fang", &venom)] {
-            let carrying = carry(&ch, &[("weapon", with_item(&ch, &imprinted(id, false)))]);
-            let equipped = go(&carrying, extra);
+        // Each (edit, item fields) pair: the priced edit versus the item that carries it.
+        let edits: Vec<(Value, Vec<(&'static str, Value)>)> = vec![
+            (
+                obj([("imprint", dfo_core::loot::power_of(&s("anseis-edge")))]),
+                imprinted("anseis-edge", false),
+            ),
+            (
+                obj([("imprint", dfo_core::loot::power_of(&s("tsaesci-fang")))]),
+                imprinted("tsaesci-fang", false),
+            ),
+            (
+                obj([("imprint", dfo_core::loot::power_of(&s("warp-edge")))]),
+                imprinted("warp-edge", false),
+            ),
+            (
+                obj([("potentVs", n(5.0))]),
+                vec![(
+                    "enchantments",
+                    arr(vec![obj([("type", n(4.0)), ("param", n(1.0))])]),
+                )],
+            ),
+            (
+                obj([("loot", obj([("pct", n(25.0)), ("flat", n(0.0))]))]),
+                vec![(
+                    "affixes",
+                    arr(vec![obj([
+                        ("id", s("slayer")),
+                        ("param", s("daedra")),
+                        ("value", n(25.0)),
+                    ])]),
+                )],
+            ),
+            (
+                obj([("loot", obj([("pct", n(0.0)), ("flat", n(6.0))]))]),
+                vec![(
+                    "affixes",
+                    arr(vec![obj([
+                        ("id", s("elemental")),
+                        ("param", s("fire")),
+                        ("value", n(6.0)),
+                    ])]),
+                )],
+            ),
+        ];
+        let base = go(&ch, extra);
+        for (edit, fields) in edits {
+            let mut carrying_ch = ch.clone();
+            let mut new_weapon = carrying_ch.get("weapon").clone();
+            for (k, v) in &fields {
+                if *k == "affixes" {
+                    let mut all = new_weapon.get("affixes").items().to_vec();
+                    all.extend(v.items().iter().cloned());
+                    new_weapon.set("affixes", arr(all));
+                } else {
+                    new_weapon.set(k, v.clone());
+                }
+            }
+            carrying_ch.set("weapon", new_weapon);
+            let equipped = go(&carrying_ch, extra);
             let priced = analyze_with(
                 &ch,
                 &args_for(ch.get("weapon"), extra, &gate_target),
-                &obj([("imprint", (*pw).clone())]),
+                &edit,
                 &book(),
             )
             .to_value();
-            same(&equipped, &priced, &format!("{template} {id}"));
-            let _ = &plain;
+            same(&equipped, &priced, &format!("{template} {edit:?}"));
+            // Non-vacuity: the edit moves at least one figure off the base, so the identity is not two equal no-ops.
+            assert_ne!(
+                equipped.get("perSwing"),
+                base.get("perSwing"),
+                "{template} {edit:?}: the edit must move perSwing"
+            );
         }
     }
     // The dual build: an imprint rides the main hand, and the off hand is its own card.
@@ -416,7 +473,7 @@ fn equipped_equals_with_edit_across_the_hold_configurations() {
     let priced = analyze_with(
         &dual,
         &dual_args,
-        &obj([("imprint", power.clone())]),
+        &obj([("imprint", dfo_core::loot::power_of(&s("anseis-edge")))]),
         &book(),
     )
     .to_value();
@@ -481,5 +538,58 @@ fn the_allowance_reads_the_imprinted_card_through_the_purse_and_ignores_a_scale_
     assert!(
         c.get("ceilingDps").to_number() > a.get("ceilingDps").to_number(),
         "the imprint reaches the purse through the blow"
+    );
+}
+
+#[test]
+fn a_potent_vs_row_is_on_every_swing_not_a_hit_weighted_five() {
+    // LOCAL (equippedBuild 6b, the local half): the pre-2.11a enchant layer added `hit x 5` outside the blow, so a swing
+    // that missed got nothing. The blow path adds the five to every swing: an equipped Potent Vs row raises perSwing by
+    // more than 5 x (1 - hit) x 0.99 (a miss still carries the payload), which the old `hit x 5` could not reach.
+    let ch = Desc::new()
+        .level(8.0)
+        .stat("strength", 60.0)
+        .stat("agility", 60.0)
+        .stat("speed", 70.0)
+        .stat("luck", 40.0)
+        .skills(0.0)
+        .skill(29, 35.0)
+        .skill(34, 0.0);
+    let stand_in =
+        dfo_core::analyze::boss_target(&obj([("mobileType", n(31.0))])).expect("the stand-in");
+    let base_item = weapon(121.0, 9.0, 1.0);
+    let pv_item = carry(
+        &base_item,
+        &[(
+            "enchantments",
+            arr(vec![obj([("type", n(4.0)), ("param", n(1.0))])]),
+        )],
+    );
+    let base = analyze(
+        &ch.sim(Some(base_item.clone())),
+        &obj([
+            ("target", stand_in.clone()),
+            ("core", s("overhaul")),
+            ("weapon", weapon_of(&base_item, false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    )
+    .to_value();
+    let now = analyze(
+        &ch.sim(Some(pv_item.clone())),
+        &obj([
+            ("target", stand_in),
+            ("core", s("overhaul")),
+            ("weapon", weapon_of(&pv_item, false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    )
+    .to_value();
+    let hit = f(base.get("hit").get("hit"));
+    assert!(
+        f(now.get("perSwing")) - f(base.get("perSwing")) > 5.0 * (1.0 - hit) * 0.99,
+        "the five is on every swing: {} vs {} (hit {hit})",
+        f(now.get("perSwing")),
+        f(base.get("perSwing"))
     );
 }

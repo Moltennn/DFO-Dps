@@ -1567,3 +1567,346 @@ fn a_weapons_elemental_affix_is_not_a_spell_so_no_element_proof_touches_it() {
         "spellproof does not quarter an affix"
     );
 }
+
+// ── bossTraits: procs, allowance order, the override, imprint pricing (249, 251, 253, 254) ──
+
+fn dot_spell_with_element(element: f64, dot: bool, magnitude: f64) -> Value {
+    obj([
+        ("name", s(&format!("s{element}"))),
+        ("index", n(7.0)),
+        ("element", n(element)),
+        ("rangeType", n(0.0)),
+        ("cost", n(10.0)),
+        (
+            "effects",
+            arr(vec![obj([
+                ("type", n(if dot { 1.0 } else { 4.0 })),
+                ("subType", n(0.0)),
+                ("magnitudeBaseLow", n(magnitude)),
+                ("magnitudeBaseHigh", n(magnitude)),
+                ("magnitudeLevelBase", n(1.0)),
+                ("magnitudeLevelHigh", n(1.0)),
+                ("magnitudePerLevel", n(1.0)),
+                ("durationBase", n(if dot { 5.0 } else { 0.0 })),
+                ("durationMod", n(0.0)),
+                ("durationPerLevel", n(1.0)),
+                ("chanceBase", n(0.0)),
+                ("chanceMod", n(0.0)),
+                ("chancePerLevel", n(1.0)),
+            ])]),
+        ),
+    ])
+}
+
+#[test]
+fn procs_and_dots_are_resolved_like_the_spells_they_are() {
+    // ORACLE-DERIVED (bossTraits "procs and DoTs"): a magic proc's instant is 0 either way for a (1,0)-only row, the DoT
+    // tick goes 9.435 -> 2.35875 at the Breach, and a claim cap of 1 clips the resisted tick to 0.2 (the cap is last).
+    let gate = gate_target(45.0);
+    let mut neutral = gate.clone();
+    neutral.set("bossTraits", arr(vec![]));
+    let ch = Desc::new().level(45.0).skill(22, 100.0).sim(None);
+    let mut item = weapon(121.0, 9.0, 1.0);
+    item.set(
+        "enchantments",
+        arr(vec![obj([("type", n(2.0)), ("param", n(7.0))])]),
+    );
+    let book = dfo_core::spells::spells_by_index_map([dot_spell_with_element(4.0, true, 40.0)]);
+    let run = |target: &Value, cap: Option<f64>| {
+        let mut args = obj([("hit", n(1.0)), ("aps", n(1.0))]);
+        if let Some(c) = cap {
+            args.set("cap", n(c));
+        }
+        dfo_core::enchants::enchant_dps(&item, &ch, target, &args, &book)
+    };
+    let live = run(&gate, None);
+    let plain = run(&neutral, None);
+    assert!(near_eps(f(live.get("perSwing")), 0.0, 1e-9));
+    assert!(near_eps(f(plain.get("perSwing")), 0.0, 1e-9));
+    assert!(
+        near_eps(f(live.get("dotDps")), 2.35875, 1e-9),
+        "{}",
+        f(live.get("dotDps"))
+    );
+    assert!(
+        near_eps(f(plain.get("dotDps")), 9.435, 1e-9),
+        "{}",
+        f(plain.get("dotDps"))
+    );
+    let capped = run(&gate, Some(1.0));
+    assert!(f(capped.get("perSwing")) <= 1.0 && f(capped.get("dotDps")) <= 1.0);
+    assert!(near_eps(f(capped.get("dotDps")), 0.2, 1e-9));
+}
+
+fn hammer_character() -> Value {
+    let mut c = theory(&[
+        ("blade", n(126.0)),
+        ("gearLB", n(240.0)),
+        ("gearCS", n(540.0)),
+        ("damagePct", n(40.0)),
+    ]);
+    let mut skills = c.get("skills").items().to_vec();
+    skills[32] = n(200.0);
+    c.set("skills", arr(skills));
+    let mut mods = c.get("_mods").clone();
+    let mut skill_mods = mods.get("skills").clone();
+    skill_mods.set("32", n(240.0));
+    mods.set("skills", skill_mods);
+    c.set("_mods", mods);
+    c.set("masteredSkills", nums([32.0, 34.0]));
+    let mut career = c.get("career").clone();
+    career.set("weaponArmorShieldsBitfield", n((16.0_f64) * 65536.0));
+    c.set("career", career);
+    c
+}
+
+fn allowance_hammer() -> Value {
+    let mut c = theory(&[
+        ("blade", n(126.0)),
+        ("gearLB", n(40.0)),
+        ("damagePct", n(0.0)),
+    ]);
+    let mut skills = c.get("skills").items().to_vec();
+    skills[32] = n(200.0);
+    c.set("skills", arr(skills));
+    c.set("masteredSkills", nums([32.0, 34.0]));
+    let mut mods = c.get("_mods").clone();
+    let mut skill_mods = mods.get("skills").clone();
+    skill_mods.set("32", n(40.0));
+    mods.set("skills", skill_mods);
+    c.set("_mods", mods);
+    let mut career = c.get("career").clone();
+    career.set("weaponArmorShieldsBitfield", n((16.0_f64) * 65536.0));
+    c.set("career", career);
+    c
+}
+
+#[test]
+fn resistance_is_applied_before_the_claim_so_the_offered_rate_is_the_resisted_one() {
+    // ORACLE-DERIVED (bossTraits "allowance"): the gearLB-40 hammer against the Breach is 80.53627624362561/s (under
+    // the 150/s refill, not saturated) where the trait-free card is 160.599857318836/s (saturated); sustained ==
+    // ceiling, the ceiling is perSwing x aps (64.82078888888888 x 1.2424451726694516), and the resisted kill
+    // (154.33484031138207 s) is longer than the neutral one (80.48644897959191 s).
+    let gate = gate_target(45.0);
+    let ch = allowance_hammer();
+    let at = |traits: Value| {
+        analyze(
+            &ch,
+            &obj([
+                ("target", gate.clone()),
+                ("health", gate.get("maxHealth").clone()),
+                ("rri", b(true)),
+                ("gameBuild", s("14512")),
+                ("traits", traits),
+            ]),
+        )
+    };
+    let neutral = at(arr(vec![]));
+    let live = at(arr(vec![s("spellproof"), s("stoneskin")]));
+    let nc = neutral.allowance.as_ref().expect("a neutral allowance");
+    assert!(f(nc.get("ceilingDps")) > 150.0);
+    assert!(nc.get("saturated").truthy());
+    let lc = live.allowance.as_ref().expect("a live allowance");
+    assert!(near_eps(f(lc.get("ceilingDps")), 80.53627624362561, 1e-9));
+    assert!(!lc.get("saturated").truthy());
+    assert!(near_eps(
+        f(lc.get("sustainedDps")),
+        f(lc.get("ceilingDps")),
+        1e-9
+    ));
+    assert!(near_eps(live.per_swing, 64.82078888888888, 1e-9));
+    assert!(near_eps(
+        f(lc.get("ceilingDps")),
+        live.per_swing * f(live.cadence.get("aps")),
+        1e-9
+    ));
+    assert!(near_eps(live.ttk.expect("ttk"), 154.33484031138207, 1e-9));
+    assert!(near_eps(neutral.ttk.expect("ttk"), 80.48644897959191, 1e-9));
+    assert!(live.ttk.expect("ttk") > neutral.ttk.expect("ttk"));
+}
+
+#[test]
+fn the_traits_a_target_carries_are_what_analyze_uses_with_or_without_an_override() {
+    // ORACLE-DERIVED (bossTraits "the traits a target carries"): the inherited gate traits (spellproof, stoneskin) give
+    // 408.9627777777778, the explicit list the same, and turning them off restores 817.5267777777777.
+    let gate = gate_target(45.0);
+    let ch = hammer_character();
+    let at = |extra: Value| {
+        let mut args = obj([
+            ("target", gate.clone()),
+            ("health", n(12000.0)),
+            ("rri", b(true)),
+            ("gameBuild", s("14512")),
+        ]);
+        for (k, v) in extra.entries() {
+            args.set(k, v.clone());
+        }
+        analyze(&ch, &args)
+    };
+    let inherited = at(obj([]));
+    let explicit = at(obj([(
+        "traits",
+        arr(vec![s("spellproof"), s("stoneskin")]),
+    )]));
+    let off = at(obj([("traits", arr(vec![]))]));
+    assert_eq!(
+        inherited
+            .traits
+            .items()
+            .iter()
+            .map(|v| v.as_str().unwrap_or(""))
+            .collect::<Vec<_>>(),
+        ["spellproof", "stoneskin"]
+    );
+    assert!(near_eps(inherited.per_swing, 408.9627777777778, 1e-9));
+    assert!(near_eps(inherited.per_swing, explicit.per_swing, 1e-12));
+    assert!(near_eps(off.per_swing, 817.5267777777777, 1e-9));
+    assert!(off.per_swing > inherited.per_swing * 1.9);
+}
+
+#[test]
+fn imprint_pricing_is_resolved_through_the_traits_in_the_games_order() {
+    // ORACLE-DERIVED (bossTraits "imprint pricing"): the no-change what-if equals the base card; a +30% slayer line on
+    // the item prices as `with({loot:{pct:30,flat:0}})` (capped 638.7410632693651, dps 658.7201338437444); stoneskin
+    // halves the scaled blow, so the capped figure stays under 1.3x the base (508.1138290514897).
+    let gate = gate_target(45.0);
+    let ch = hammer_character();
+    let base_args = obj([
+        ("target", gate.clone()),
+        ("health", gate.get("maxHealth").clone()),
+        ("rri", b(true)),
+        ("gameBuild", s("14512")),
+    ]);
+    let r = analyze(&ch, &base_args);
+    let no_change = dfo_core::analyze::analyze_with(
+        &ch,
+        &base_args,
+        &obj([("loot", obj([("pct", n(0.0)), ("flat", n(0.0))]))]),
+        &book(),
+    )
+    .to_value();
+    assert_eq!(no_change.get("cappedDps"), &Num(r.capped_dps));
+    let mut lined_weapon = ch.get("weapon").clone();
+    let mut affixes = lined_weapon.get("affixes").items().to_vec();
+    affixes.push(obj([
+        ("id", s("slayer")),
+        ("param", s("daedra")),
+        ("value", n(30.0)),
+    ]));
+    lined_weapon.set("affixes", arr(affixes));
+    let mut lined_ch = ch.clone();
+    lined_ch.set("weapon", lined_weapon);
+    let real = analyze(&lined_ch, &base_args).to_value();
+    let priced = dfo_core::analyze::analyze_with(
+        &ch,
+        &base_args,
+        &obj([("loot", obj([("pct", n(30.0)), ("flat", n(0.0))]))]),
+        &book(),
+    )
+    .to_value();
+    assert!(
+        near_eps(f(priced.get("cappedDps")), 638.7410632693651, 1e-9),
+        "{}",
+        f(priced.get("cappedDps"))
+    );
+    assert!(near_eps(f(real.get("cappedDps")), 638.7410632693651, 1e-9));
+    assert_eq!(priced.get("cappedDps"), real.get("cappedDps"));
+    assert_eq!(priced.get("dps"), real.get("dps"));
+    assert!(near_eps(f(real.get("dps")), 658.7201338437444, 1e-9));
+    assert!(near_eps(r.capped_dps, 508.1138290514897, 1e-9));
+    assert!(f(priced.get("cappedDps")) < r.capped_dps * 1.3 - 1e-6);
+    assert!(f(priced.get("dps")) > r.dps);
+}
+
+#[test]
+fn a_spell_a_proc_and_a_dot_are_separate_from_the_affix() {
+    // ORACLE-DERIVED (elemental "a spell, a proc and a DoT"): the weapon's affix never enters the spell's own damage, a
+    // CWS proc is unaffected by it, and a DoT tick is priced separately from it.
+    let ch = Desc::new().level(45.0).skill(22, 100.0).sim(None);
+    let spell = obj([
+        ("name", s("x")),
+        ("element", n(4.0)),
+        ("rangeType", n(0.0)),
+        ("cost", n(10.0)),
+        (
+            "effects",
+            arr(vec![obj([
+                ("type", n(4.0)),
+                ("subType", n(0.0)),
+                ("magnitudeBaseLow", n(50.0)),
+                ("magnitudeBaseHigh", n(50.0)),
+                ("magnitudeLevelBase", n(0.0)),
+                ("magnitudeLevelHigh", n(0.0)),
+                ("magnitudePerLevel", n(1.0)),
+                ("durationBase", n(0.0)),
+                ("durationMod", n(0.0)),
+                ("durationPerLevel", n(1.0)),
+                ("chanceBase", n(0.0)),
+                ("chanceMod", n(0.0)),
+                ("chancePerLevel", n(1.0)),
+            ])]),
+        ),
+    ]);
+    let gate = gate_target(45.0);
+    let instant = |sp: &Value| {
+        dfo_core::spells::spell_damage(sp, &ch, &gate, &obj([]), dfo_core::spells::Mode::Avg)
+            .get("instant")
+            .to_number()
+    };
+    let damage = instant(&spell);
+    assert_eq!(instant(&spell), damage, "a cast is its own damage");
+    let affixes = arr(vec![obj([
+        ("id", s("elemental")),
+        ("param", s("fire")),
+        ("value", n(30.0)),
+    ])]);
+    let mut proc_item = weapon(121.0, 9.0, 1.0);
+    proc_item.set("affixes", affixes);
+    proc_item.set(
+        "enchantments",
+        arr(vec![obj([("type", n(2.0)), ("param", n(7.0))])]),
+    );
+    let mut no_affix = proc_item.clone();
+    no_affix.set("affixes", arr(vec![]));
+    let book = dfo_core::spells::spells_by_index_map([{
+        let mut s = spell.clone();
+        s.set("index", n(7.0));
+        s
+    }]);
+    let run = |item: &Value| {
+        dfo_core::enchants::enchant_dps(
+            item,
+            &ch,
+            &gate,
+            &obj([("hit", n(1.0)), ("aps", n(1.0))]),
+            &book,
+        )
+    };
+    assert!(near_eps(
+        f(run(&proc_item).get("dps")),
+        f(run(&no_affix).get("dps")),
+        1e-9
+    ));
+    // A DoT tick is priced separately: the affix changes neither dotDps.
+    let mut dot = spell.clone();
+    dot.set("index", n(7.0));
+    let mut eff = dot.get("effects").at(0).clone();
+    eff.set("type", n(1.0));
+    eff.set("durationBase", n(5.0));
+    dot.set("effects", arr(vec![eff]));
+    let dot_book = dfo_core::spells::spells_by_index_map([dot]);
+    let run_dot = |item: &Value| {
+        dfo_core::enchants::enchant_dps(
+            item,
+            &ch,
+            &gate,
+            &obj([("hit", n(1.0)), ("aps", n(1.0))]),
+            &dot_book,
+        )
+    };
+    assert!(near_eps(
+        f(run_dot(&proc_item).get("dotDps")),
+        f(run_dot(&no_affix).get("dotDps")),
+        1e-9
+    ));
+}

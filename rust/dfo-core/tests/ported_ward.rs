@@ -185,3 +185,169 @@ fn potent_vs_is_not_gated_by_the_ward() {
     let _ = weapon_of(&item, false);
     let _ = ch;
 }
+
+#[test]
+fn the_boss_warded_trait_is_a_health_pool_the_owner_takes_first() {
+    // ORACLE-DERIVED (wardSuppression "the boss `warded` TRAIT"): the trait never suppresses the slayer/elemental lines
+    // (130 vs 100 only under target.warded); the pool is 15% of max health (rounded, at least 1) - health 1/3 -> 1,
+    // 17 -> 5, 500 -> 150, 1000 -> 300, 12345 -> 3704, 250000 -> 75000 - and the card's per-hit-capped TTK spends
+    // health + ward at the capped DPS (14.39494983277592).
+    let item = lined();
+    let ch = Desc::new().level(30.0).skills(40.0).sim(Some(item.clone()));
+    let target = reference_foe(30.0, "tough");
+    let w = weapon_of(&item, false);
+    assert_eq!(
+        weapon_blow(
+            &ch,
+            &w,
+            100.0,
+            Some(&body(false)),
+            &obj([]),
+            &mut Carry::default()
+        ),
+        130.0,
+        "the trait does not suppress the slayer/elemental lines"
+    );
+    assert_eq!(
+        weapon_blow(
+            &ch,
+            &w,
+            100.0,
+            Some(&body(true)),
+            &obj([]),
+            &mut Carry::default()
+        ),
+        100.0,
+        "only target.warded does"
+    );
+    for (health, want) in [
+        (1.0, 1.0),
+        (3.0, 1.0),
+        (17.0, 5.0),
+        (500.0, 150.0),
+        (1000.0, 300.0),
+        (12345.0, 3704.0),
+        (250000.0, 75000.0),
+    ] {
+        let card = analyze(
+            &ch,
+            &obj([
+                ("target", target.clone()),
+                ("health", n(health)),
+                ("traits", arr(vec![s("warded")])),
+            ]),
+        )
+        .to_value();
+        assert_eq!(
+            f(card.get("ward")),
+            want,
+            "the ward pool at {health} health"
+        );
+        assert!(f(card.get("cappedDps")) > 0.0);
+        assert!(near_eps(
+            f(card.get("ttkCapOnly")) * f(card.get("cappedDps")),
+            health + want,
+            1e-9 * (health + want) + 1e-6
+        ));
+    }
+}
+
+#[test]
+fn a_ward_leaves_no_echo_in_the_blow_distribution() {
+    // ORACLE-DERIVED (wardSuppression "blowDistribution"): a 100% echo raises an unwarded blow to 200; a warded blow is
+    // 100 with or without the echo, so blowDistribution carries no echo there.
+    let item = weapon(121.0, 9.0, 1.0);
+    let w = weapon_of(&item, false);
+    let plain = body(false);
+    let warded = body(true);
+    let mean = |rows: &[(f64, f64)]| rows.iter().map(|(v, p)| v * p).sum::<f64>();
+    let plain_with = mean(&dfo_core::model_blow::blow_distribution(
+        &[100.0],
+        4.0,
+        Some(&plain),
+        &w,
+        &obj([("echoes", nums([100.0]))]),
+    ));
+    let plain_without = mean(&dfo_core::model_blow::blow_distribution(
+        &[100.0],
+        4.0,
+        Some(&plain),
+        &w,
+        &obj([]),
+    ));
+    assert!(
+        plain_with > plain_without,
+        "the control: an unwarded blow is answered with the echo"
+    );
+    let warded_with = mean(&dfo_core::model_blow::blow_distribution(
+        &[100.0],
+        4.0,
+        Some(&warded),
+        &w,
+        &obj([("echoes", nums([100.0]))]),
+    ));
+    let warded_without = mean(&dfo_core::model_blow::blow_distribution(
+        &[100.0],
+        4.0,
+        Some(&warded),
+        &w,
+        &obj([]),
+    ));
+    assert_eq!(warded_with, warded_without, "a ward: no echo carried");
+}
+
+#[test]
+fn the_ordinary_fight_keys_the_ward_on_target_warded_not_the_relay_shield_clock() {
+    // ORACLE-DERIVED (wardSuppression "Q6"): a CWS row casts on a plain body and on a body with a shield clock, but not
+    // on a warded body - the relay's shieldUntil means nothing to the ordinary path.
+    use dfo_core::cws::cws_eligible;
+    let probe = obj([
+        ("name", s("Probe")),
+        ("index", n(1.0)),
+        ("element", n(4.0)),
+        ("rangeType", n(1.0)),
+        (
+            "effects",
+            arr(vec![obj([
+                ("type", n(4.0)),
+                ("subType", n(0.0)),
+                ("magnitudeBaseLow", n(10.0)),
+                ("magnitudeBaseHigh", n(10.0)),
+                ("magnitudeLevelBase", n(0.0)),
+                ("magnitudeLevelHigh", n(0.0)),
+                ("magnitudePerLevel", n(1.0)),
+                ("durationBase", n(0.0)),
+                ("durationMod", n(0.0)),
+                ("durationPerLevel", n(1.0)),
+                ("chanceBase", n(0.0)),
+                ("chanceMod", n(0.0)),
+                ("chancePerLevel", n(1.0)),
+            ])]),
+        ),
+    ]);
+    let book = dfo_core::spells::spells_by_index_map([probe]);
+    let mut item = weapon(121.0, 9.0, 1.0);
+    item.set(
+        "enchantments",
+        arr(vec![obj([("type", n(2.0)), ("param", n(1.0))])]),
+    );
+    let eligible = |target: Value| cws_eligible(&target, true, true, &item, &book);
+    assert!(!eligible(body_value(true)), "a warded body does not cast");
+    let mut clock = body_value(false);
+    clock.set("shieldUntil", n(999.0));
+    assert!(eligible(clock), "a shield clock but no ward still casts");
+    assert!(eligible(body_value(false)), "a plain body casts");
+}
+
+/// The JS `localBody({ warded })` as the `Value` `cws_eligible` reads (group humanoid, no class, level 30).
+fn body_value(warded: bool) -> Value {
+    obj([
+        ("isPlayer", b(false)),
+        ("isClass", b(false)),
+        ("level", n(30.0)),
+        ("group", s("humanoid")),
+        ("affinity", s("Human")),
+        ("warded", b(warded)),
+        ("armorValues", arr(vec![n(0.0); 7])),
+    ])
+}

@@ -224,9 +224,10 @@ fn a_dual_pair_claims_one_dot_round_from_one_merged_entry() {
     assert!(near_eps(f(dots[0].get("perClaim")), one_tick, 1e-9));
 
     // A DoT on the OFF hand alone: the off hand hosts the merged entry, and the round is not scaled by its 0.8 share.
-    // The main hand is the item with its rows stripped, built through `weapon_of` exactly as `analyze` reads it; if the
-    // stripped item still carried the row the card would price the main hand's round instead, so this is red on a
-    // mis-built fixture.
+    // The main hand is the item with its rows stripped, built through `weapon_of` exactly as `analyze` reads it. The host
+    // hand is not numerically observable (either hand prices the same merged round), so the assertion pins that the
+    // stripped main hand leaves the off hand as the sole host: its enchant dot channel is 0 and the card still prices the
+    // one round. This is red if the off hand's row is lost (both hands empty -> no round).
     let mut off_only = dot_pair();
     let stripped_main = {
         let mut w = off_only.1.clone();
