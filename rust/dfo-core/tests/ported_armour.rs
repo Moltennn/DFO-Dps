@@ -1002,8 +1002,16 @@ fn weapon_struct(item: &Value) -> dfo_core::target::Weapon {
 
 #[test]
 fn the_body_part_expectation_keeps_the_table_not_an_average_piece() {
-    // ORACLE-DERIVED (armour 161): the overhaul body-part weights are seven, sum to 1, Chest is 4/20 and Head 1/20; a
-    // chest-only daedric piece gives the chest 34 and the head 95.
+    // ORACLE-DERIVED (golden pcaao 134): the struck-part table is exactly [0,1,1,1,2,2,2,3,3,3,3,4,4,4,5,5,5,5,6,6]; the
+    // overhaul weights are seven, sum to 1, Chest is 4/20 and Head 1/20; a hit chance lands strictly inside (0, 1).
+    // (armour 161): a chest-only daedric piece gives the chest 34 and the head 95.
+    assert_eq!(
+        dfo_core::generated::data::PCAAO_BODY_PARTS,
+        &[
+            0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 4.0, 4.0, 4.0, 5.0, 5.0, 5.0,
+            5.0, 6.0, 6.0
+        ]
+    );
     let weights = dfo_core::target::body_part_weights(dfo_core::target::Core::Overhaul);
     assert_eq!(weights.len(), 7);
     assert!(near_eps(

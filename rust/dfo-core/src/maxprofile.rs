@@ -131,6 +131,11 @@ pub fn max_run(ch: &Value, opts: &Value, book: &Spellbook) -> Analysis {
     analyze(ch, &run_args(ch, opts), book)
 }
 
+/// `maxRun(ch, opts).with(edit)`: the same run scenario with one hypothetical change (`analyze_with` over [`run_args`]).
+pub fn max_run_with(ch: &Value, opts: &Value, edit: &Value, book: &Spellbook) -> Analysis {
+    crate::analyze::analyze_with(ch, &run_args(ch, opts), edit, book)
+}
+
 /// Caller-owned cache; the immutable spellbook is fixed for this cache's lifetime.
 /// The tuple key uses the same template, shield and `gameBuild` coercions as the JS cache: the 14631 gear law can move
 /// the frontier WINNER (a flat add favours weapon-skill points over Critical Strike), so the cache must key on it.

@@ -97,3 +97,82 @@ fn frenzy_reads_the_attackers_health_not_the_foes() {
     );
     let _ = martial_pace(&ch, &obj([]));
 }
+
+#[test]
+fn venom_and_execute_raise_the_blow_below_their_health_thresholds() {
+    // ORACLE-DERIVED (fightDifferential 5, the local half): the venom flat doubles below half (19.2782619047619 at
+    // 0.51 and at 0.5 -> 25.380797619047616 at 0.49) and the execute power fires below a quarter (13.175785714285713 at
+    // 0.26 and 0.25 -> 19.57203571428571 at 0.24), both through the fight tier's per-swing mean.
+    use dfo_core::blow_outcomes::{blow_fight_tier, tier_means};
+    let target = reference_foe(30.0, "tough");
+    let pool = 2000.0;
+    let at = |item: &Value, ch: &Value, share: f64| {
+        tier_means(
+            &blow_fight_tier(
+                ch,
+                &obj([
+                    ("target", target.clone()),
+                    ("health", n(pool)),
+                    ("weapon", dfo_core::model_blow::weapon_of(item, false)),
+                    ("healthShare", n(share)),
+                    ("hand", s("main")),
+                ]),
+            )
+            .expect("a tier"),
+        )
+        .per_swing
+    };
+    let mut venom = weapon(121.0, 9.0, 1.0);
+    venom.set("rarity", s("rare"));
+    venom.set("imprint", s("tsaesci-fang"));
+    let venom_ch = Desc::new()
+        .level(30.0)
+        .stat("strength", 70.0)
+        .stat("agility", 60.0)
+        .stat("speed", 60.0)
+        .stat("luck", 50.0)
+        .skills(0.0)
+        .skill(29, 70.0)
+        .skill(34, 40.0)
+        .skill(19, 50.0)
+        .sim(Some(venom.clone()));
+    assert!(near_eps(
+        at(&venom, &venom_ch, 0.51),
+        19.2782619047619,
+        1e-9
+    ));
+    assert!(near_eps(at(&venom, &venom_ch, 0.5), 19.2782619047619, 1e-9));
+    assert!(near_eps(
+        at(&venom, &venom_ch, 0.49),
+        25.380797619047616,
+        1e-9
+    ));
+    assert!(at(&venom, &venom_ch, 0.49) > at(&venom, &venom_ch, 0.51));
+
+    let mut exec = weapon(121.0, 9.0, 1.0);
+    exec.set("rarity", s("legendary"));
+    exec.set("legendary", s("night-mothers-embrace"));
+    let exec_ch = Desc::new()
+        .level(30.0)
+        .stat("strength", 70.0)
+        .stat("agility", 60.0)
+        .stat("speed", 60.0)
+        .stat("luck", 50.0)
+        .skills(0.0)
+        .skill(29, 70.0)
+        .skill(34, 40.0)
+        .skill(19, 50.0)
+        .sim(Some(exec.clone()));
+    assert!(near_eps(
+        at(&exec, &exec_ch, 0.26),
+        13.175785714285713,
+        1e-9
+    ));
+    assert!(near_eps(
+        at(&exec, &exec_ch, 0.25),
+        13.175785714285713,
+        1e-9
+    ));
+    assert!(near_eps(at(&exec, &exec_ch, 0.24), 19.57203571428571, 1e-9));
+    assert!(at(&exec, &exec_ch, 0.24) > at(&exec, &exec_ch, 0.26));
+}

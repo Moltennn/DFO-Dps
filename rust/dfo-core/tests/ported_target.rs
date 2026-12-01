@@ -5,6 +5,9 @@
 //! LOCAL INVARIANTS on known values. The JS compared these to the vendored body; the values below were printed by the
 //! JavaScript and re-derived from the same `enemyTarget` mobile (`node /tmp/opencode/forge/target.mjs`). The frozen
 //! `tests/target.rs` vectors sample about 17% of the bodies; these pin the named hides and tolerances.
+//!
+//! The tail (this file's last four tests) is ported from `test/targetBody.test.js` §135-203: F6's level refusals and F8's
+//! one construction path — the stand-ins' bodies, compared field for field against `standInTarget`.
 
 mod ported_common;
 
@@ -215,5 +218,202 @@ fn the_material_requirement_is_a_damage_multiplier_not_a_to_hit_term() {
         material_requirement_multiplier(Some(5.0), Some(Some(2.0)), false),
         0.0,
         "hard mode refuses the blow"
+    );
+}
+
+#[test]
+fn a_missing_null_or_invalid_level_never_becomes_level_zero() {
+    // ORACLE-DERIVED (targetBody F6): a monster takes its minted row's level (21 for the Daedra Lord 31) whatever the
+    // caller passes or omits, labelled 'mint'; an explicit valid level is a labelled 'override' (30); any invalid level
+    // (0, -1, 2.5, NaN, infinities) is REFUSED, never coerced to 0; a monster level that disagrees with the player level
+    // is refused; a class foe has no level of its own (its player's must be handed) and the watchman's roll must be
+    // answered.
+    use dfo_core::boot::Boot;
+    use dfo_core::mint::Refused;
+    let boot = Boot::shipped();
+    let opts = |level: Option<f64>| EnemyOpts {
+        level,
+        ..Default::default()
+    };
+    let lord = enemy_target(31.0, &opts(None), &boot, Some(&mut || 0.5)).expect("a monster body");
+    assert_eq!(lord.level, Some(21.0));
+    assert_eq!(lord.level_source.as_deref(), Some("mint"));
+    let over =
+        enemy_target(31.0, &opts(Some(30.0)), &boot, Some(&mut || 0.5)).expect("an override");
+    assert_eq!(over.level, Some(30.0));
+    assert_eq!(over.level_source.as_deref(), Some("override"));
+    for bad in [0.0, -1.0, 2.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            enemy_target(31.0, &opts(Some(bad)), &boot, Some(&mut || 0.5)),
+            Err(Refused),
+            "level {bad}"
+        );
+        // A class foe's player level is refused by the same law.
+        assert_eq!(
+            enemy_target(128.0, &opts(Some(bad)), &boot, Some(&mut || 0.5)),
+            Err(Refused),
+            "class level {bad}"
+        );
+    }
+    // The two levels must agree when both are handed.
+    assert_eq!(
+        enemy_target(
+            31.0,
+            &EnemyOpts {
+                level: Some(20.0),
+                player_level: Some(21.0),
+                ..Default::default()
+            },
+            &boot,
+            Some(&mut || 0.5)
+        ),
+        Err(Refused)
+    );
+    // A class foe has no level of its own: the player's must be handed.
+    assert_eq!(
+        enemy_target(128.0, &opts(None), &boot, Some(&mut || 0.5)),
+        Err(Refused)
+    );
+    // The watchman (146) rolls Range(3, 7) unless `exact_level`, so without `rolls` there is no level to mint.
+    assert_eq!(
+        enemy_target(
+            146.0,
+            &EnemyOpts {
+                level: Some(20.0),
+                ..Default::default()
+            },
+            &boot,
+            None
+        ),
+        Err(Refused)
+    );
+}
+
+#[test]
+fn the_breach_skyketch_and_abyss_bodies_are_one_construction_path() {
+    // ORACLE-DERIVED (targetBody F8): the stand-ins are armour 60 on seven parts, every metal bites (minMetalToHit 0),
+    // skills 100, the Daedra Lord at 21 and the Iron Atronach at 16; each encounter's body is standInTarget's field for
+    // field — combatLevel, all 35 skills, armourValues, minMetalToHit, careerIndex, affinity, mobileType, isClass and the
+    // eight stats, the fields `compareBody` reads (upstreamBodies.mjs:107-122) — the content level stays the boss's own
+    // field, and the traits ride as before.
+    use dfo_core::boot::Boot;
+    use dfo_core::mint::stand_in_target;
+    let boot = Boot::shipped();
+    let ruhn = stand_in_target(31.0, &boot).expect("Ruhn");
+    let iron = stand_in_target(36.0, &boot).expect("Iron");
+    assert_eq!(ruhn.armor_values, vec![60.0; 7]);
+    assert_eq!(iron.armor_values, vec![60.0; 7]);
+    assert_eq!(ruhn.min_metal_to_hit, Some(0.0));
+    assert_eq!(iron.min_metal_to_hit, Some(0.0));
+    assert_eq!(ruhn.level, Some(21.0));
+    assert_eq!(iron.level, Some(16.0));
+    let skills_of = |t: &dfo_core::target::Target| {
+        (0..35)
+            .map(|i| {
+                t.skills
+                    .iter()
+                    .find(|(id, _)| *id == i64::from(i))
+                    .map_or(0.0, |(_, v)| *v)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(skills_of(&ruhn), vec![100.0; 35]);
+    assert_eq!(skills_of(&iron), vec![100.0; 35]);
+    assert_eq!(ruhn.live.stats, [50.0; 8]);
+    assert_eq!(iron.live.stats, [50.0; 8]);
+    // Each encounter's body is standInTarget's, over the fields `compareBody` reads (upstreamBodies.mjs:107-122):
+    // combatLevel, all 35 skills, the armour values, minMetalToHit, careerIndex, affinity, isClass, mobileType, stats.
+    let same_body = |enc: &Value, body: &dfo_core::target::Target, what: &str| {
+        assert_eq!(
+            f(enc.get("combatLevel")),
+            body.combat_level.unwrap(),
+            "{what} combatLevel"
+        );
+        let skills = enc.get("skills");
+        for (id, level) in &body.skills {
+            assert_eq!(f(skills.get(&id.to_string())), *level, "{what} skill {id}");
+        }
+        assert_eq!(
+            enc.get("armorValues")
+                .items()
+                .iter()
+                .map(f)
+                .collect::<Vec<_>>(),
+            body.armor_values,
+            "{what} armour"
+        );
+        assert_eq!(
+            f(enc.get("minMetalToHit")),
+            body.min_metal_to_hit.unwrap(),
+            "{what} metal"
+        );
+        assert_eq!(
+            f(enc.get("careerIndex")),
+            body.career_index.unwrap(),
+            "{what} careerIndex"
+        );
+        assert_eq!(
+            enc.get("affinity").as_str(),
+            body.affinity.as_deref(),
+            "{what} affinity"
+        );
+        assert_eq!(
+            f(enc.get("mobileType")),
+            body.mobile_type.unwrap(),
+            "{what} mobileType"
+        );
+        assert_eq!(
+            enc.get("isClass").truthy(),
+            body.is_class.unwrap(),
+            "{what} isClass"
+        );
+        for (i, stat) in STAT_KEYS.iter().enumerate() {
+            assert_eq!(
+                f(enc.get("stats").get(stat)),
+                body.live.stats[i],
+                "{what} {stat}"
+            );
+        }
+    };
+    same_body(
+        &dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined),
+        &ruhn,
+        "gate",
+    );
+    for level in [1.0, 30.0, 45.0] {
+        for (id, body) in [("breach", &ruhn), ("skyketch", &iron), ("abyss", &iron)] {
+            let enc = dfo_core::encounters::encounter_target(&s(id), &n(level), &Value::Undefined);
+            same_body(&enc, body, &format!("{id} at {level}"));
+        }
+        // The content level stays the boss's own field, not its body's.
+        assert_eq!(
+            f(
+                dfo_core::encounters::encounter_target(
+                    &s("skyketch"),
+                    &n(level),
+                    &Value::Undefined
+                )
+                .get("level")
+            ),
+            level
+        );
+    }
+    assert_eq!(
+        dfo_core::encounters::encounter_target(&s("skyketch"), &n(45.0), &Value::Undefined)
+            .get("bossTraits")
+            .items()
+            .iter()
+            .map(|v| v.as_str().unwrap_or(""))
+            .collect::<Vec<_>>(),
+        ["frostproof", "stoneskin"]
+    );
+    assert_eq!(
+        dfo_core::encounters::encounter_target(&s("abyss"), &n(45.0), &Value::Undefined)
+            .get("bossTraits")
+            .items()
+            .iter()
+            .map(|v| v.as_str().unwrap_or(""))
+            .collect::<Vec<_>>(),
+        ["spellproof", "stoneskin"]
     );
 }

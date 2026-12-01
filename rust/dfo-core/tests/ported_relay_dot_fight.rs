@@ -235,6 +235,57 @@ fn the_cast_lands_before_the_blow_at_the_same_timestamp() {
 }
 
 #[test]
+fn a_late_first_cast_does_not_bill_the_missed_round_anchors_retroactively() {
+    // ORACLE-DERIVED (relayDotDifferential 7, the local half): with the scripted attacks at t=13 and t=14 only (their
+    // upstream outcomes handed in through the event seam, as the JS harness does), no DoT claim exists before 13 — the
+    // round clock advances with the fight instead of bursting the 5 s and 10 s anchors — and the rounds after the cast are
+    // billed (a DoT claim after 13).
+    let item = sword(&[1.0]);
+    let ch = basic().sim(Some(item.clone()));
+    let event = |t: f64| {
+        obj([
+            ("t", n(t)),
+            ("hand", s("main")),
+            (
+                "outcome",
+                obj([
+                    ("blow", n(10.0)),
+                    ("echoDamage", n(0.0)),
+                    ("hit", b(true)),
+                    ("whole", b(true)),
+                    ("echoMask", n(0.0)),
+                    ("formulaPositive", b(true)),
+                    ("strikesPositive", b(true)),
+                ]),
+            ),
+        ])
+    };
+    let args = obj([
+        ("target", gate(45.0, 1e9, false)),
+        ("health", n(1e9)),
+        ("weapon", dfo_core::model_blow::weapon_of(&item, false)),
+        ("seed", n(7.0)),
+        ("trace", b(true)),
+        ("maxSeconds", n(40.0)),
+        ("maxBlows", n(2.0)),
+        ("__relayEventsTest", b(true)),
+        ("events", arr(vec![event(13.0), event(14.0)])),
+    ]);
+    let r = simulate_relay_fight(&ch, &args, &book_for(spell(40.0, 6.0, 30.0)))
+        .expect("a scripted relay fight");
+    let log = r.get("claimLog").items();
+    let dots: Vec<&Value> = log.iter().filter(|c| c.get("kind").is_str("dot")).collect();
+    assert!(
+        dots.iter().all(|c| f(c.get("t")) >= 13.0),
+        "no round is billed before the first cast exists"
+    );
+    assert!(
+        dots.iter().any(|c| f(c.get("t")) > 13.0),
+        "the rounds after the cast are billed"
+    );
+}
+
+#[test]
 fn a_zero_round_dot_stands_for_nothing() {
     // ORACLE-DERIVED: a (1,0) with durationBase 0 bills no dot and no proc.
     let item = sword(&[1.0]);

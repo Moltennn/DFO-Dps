@@ -1620,12 +1620,7 @@ fn paired_builds_with_different_weapons_each_fight_with_their_own_equipment() {
         rb.get("durability"),
         &durability_stats(rb.get("rows").items())
     );
-    assert_eq!(
-        fragile.get("currentCondition"),
-        fragile.get("currentCondition")
-    );
-    assert_eq!(
-        sturdy.get("currentCondition"),
-        sturdy.get("currentCondition")
-    );
+    // The caller's items are unchanged: the batch priced copies, not the values it was handed.
+    assert_eq!(f(fragile.get("currentCondition")), 6.0);
+    assert_eq!(f(sturdy.get("currentCondition")), 100000.0);
 }

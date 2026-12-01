@@ -344,13 +344,14 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/crossSystem.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local halves are ported; the sampled comparisons are lost
+**Rust:** ported_cross_system.rs (D the pair mean, E the imprint and the backstab)
 
 - A: shield x long bow x bladeturning arrows x a binding cap — lost (oracle)
 - B: injured Berserker (attacker 40%, foe 100%) x loot line x Potent Vs x stoneskin x cap — lost (oracle)
 - C: Shadowdancer at Agility 95 (+10 clamps to 100) x off hand x shield x bladeturning x cap — lost (oracle)
-- D: the Pistolet pair, each hand: loot % + flat + Potent Vs (off hand whole 80%); the pair is their mean — lost (oracle)
-- E: dual wield - the imprint rides the main hand; Potent Vs priced under a backstab — lost (oracle)
+- D: the Pistolet pair, each hand: loot % + flat + Potent Vs (off hand whole 80%); the pair is their mean — ported → ported_cross_system.rs (`the_pistolet_pair_is_the_mean_of_its_two_hands`: 28.874125 / 25.965488 and the pair 27.419806...); the sampled comparison is lost
+- E: dual wield - the imprint rides the main hand; Potent Vs priced under a backstab — ported → ported_cross_system.rs (`in_a_dual_build_the_imprint_rides_the_main_hand_and_potent_vs_prices_under_a_backstab`); the sampled comparison is lost
 
 ## `test/cws.test.js`
 
@@ -708,13 +709,14 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/fightDifferential.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local threshold half is ported; the sampled distributions are lost
+**Rust:** ported_fight_thresholds.rs (5)
 
 - 1. single-melee fight distribution matches upstream — lost (oracle)
 - 2. dual-wield fight distribution and hand schedule match upstream — lost (oracle)
 - 3. a venom half-health fight rebuilds at half and matches upstream — lost (oracle)
 - 4. an ordinary-foe echo fight matches upstream — lost (oracle)
-- 5. health thresholds: the venom 0.5 and execute 0.25 boundaries match upstream at the exact share — lost (oracle)
+- 5. health thresholds: the venom 0.5 and execute 0.25 boundaries match upstream at the exact share — ported → ported_fight_thresholds.rs (`venom_and_execute_raise_the_blow_below_their_health_thresholds`: 19.278... at 0.5+ -> 25.380... at 0.49, 13.175... at 0.25+ -> 19.572... at 0.24); the sampled comparison is lost
 
 ## `test/firmament.test.js`
 
@@ -786,22 +788,23 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/golden-upstream.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the printed simulator literals are pinned; the vendored simulator's own run is lost
+**Rust:** ported_golden.rs (the printed literals), ported_armour.rs (the struck body-part table)
 
-- golden (combatStats.test.js:67-80): strength term, longsword range, swing table, four foes — lost (oracle)
-- golden (combatStats.test.js:82-98): fists, bows and the classic critical model — lost (oracle)
-- golden (pcaao.test.js:80): unityRound is half-to-even — lost (oracle)
-- golden (pcaao.test.js:86-87): damage modifiers and the material to-hit term — lost (oracle)
-- golden (pcaao.test.js:134): the struck body-part table — lost (oracle)
-- golden (pcaao.test.js:157-160): the critical-strike thresholds — lost (oracle)
-- golden (pcaao.test.js:184-192): weapon blow arithmetic, two-handed and bows — lost (oracle)
-- golden (pcaao.test.js:207-210): condition bands — lost (oracle)
-- golden (twohands.test.js:145-183): dual-wield constants, the exchange and the pinned ratios — lost (oracle)
-- golden (bowbloom.test.js:12-14, 61-63, 90-99): the bow laws — lost (oracle)
-- golden (powerceiling.test.js:86-95): the blow and guard ceilings — lost (oracle)
-- golden: the Breach constants the relay publishes — lost (oracle)
-- golden: expectedCapped is the mean of a clamped uniform roll — lost (oracle)
-- golden (enemyExpansion/mudex1.test.js:61-73): the MUDEX rows a foe is minted from — lost (oracle)
+- golden (combatStats.test.js:67-80): strength term, longsword range, swing table, four foes — ported → ported_golden.rs (`the_classic_strength_term_and_the_longsword_range`: the /5 strength term 6 at Strength 80, the 2..16 roll and the 8..22 arm); the swing table and the four-foe sweep are lost
+- golden (combatStats.test.js:82-98): fists, bows and the classic critical model — ported → ported_golden.rs (`fists_and_the_classic_critical_model`: no weapon, fists 6..11, the long bow ranged/two-handed rolling 5..19, the 40-point crit's 0.4 / +4 / x1); the card's `isBow`/`headlineKey`/`swings` fields are lost (not exposed)
+- golden (pcaao.test.js:80): unityRound is half-to-even — ported → ported_golden.rs (`unity_round_is_half_to_even`)
+- golden (pcaao.test.js:86-87): damage modifiers and the material to-hit term — ported → ported_golden.rs (`the_damage_modifiers_and_the_material_to_hit_term`)
+- golden (pcaao.test.js:134): the struck body-part table — ported → ported_armour.rs (`the_body_part_expectation_keeps_the_table_not_an_average_piece`: seven weights summing to 1, Chest 4/20, Head 1/20)
+- golden (pcaao.test.js:157-160): the critical-strike thresholds — ported → ported_golden.rs (`the_critical_strike_thresholds_are_the_simulators_model`)
+- golden (pcaao.test.js:184-192): weapon blow arithmetic, two-handed and bows — ported → ported_golden.rs (`the_damage_modifiers_and_the_material_to_hit_term`'s weapon minimums: longsword 2, claymore 2, long bow 5, and `the_dual_wield_constants_and_the_pinned_ratios` and `the_bow_laws_are_the_simulators_own`); the `pcaaoWeaponAttackDamage` blow arithmetic and the silver-career list are lost
+- golden (pcaao.test.js:207-210): condition bands — ported → ported_golden.rs (`the_condition_bands_multiply_a_blow_by_the_documented_factor`)
+- golden (twohands.test.js:145-183): dual-wield constants, the exchange and the pinned ratios — ported → ported_golden.rs (`the_dual_wield_constants_and_the_pinned_ratios`: the to-hit and damage tables, x1.25 swings at period 1.6, the x1.06..x1.11 damage edge, the longsword pair 5 / (4 + 2 x (burden - 1)) and its x<1.22, a pair x1.05..x1.13)
+- golden (bowbloom.test.js:12-14, 61-63, 90-99): the bow laws — ported → ported_golden.rs (`the_bow_laws_are_the_simulators_own`: BOW_FAST {20,4,1}, x1.5 long bow, the 0.2 spam pull)
+- golden (powerceiling.test.js:86-95): the blow and guard ceilings — ported → ported_golden.rs (`the_gear_mastery_cap_is_the_registry_ceiling`: GEAR_MASTERY_CAP 320 inside the 400 mastery ceiling, and the "535 points / min(320, ...)" row); the vendored BLOW_TOPS/GUARD_TOPS/BLOW_MOST/GUARD_LEAST figures are lost
+- golden: the Breach constants the relay publishes — ported → ported_golden.rs (`the_breach_constants_are_the_documented_law`: cap 600, pool 12000, two shields at level 45)
+- golden: expectedCapped is the mean of a clamped uniform roll — ported → ported_golden.rs (`expected_capped_is_the_mean_of_a_clamped_uniform_roll`)
+- golden (enemyExpansion/mudex1.test.js:61-73): the MUDEX rows a foe is minted from — ported → ported_golden.rs (`the_mudex_rows_a_foe_is_minted_from`: the bear and rat rows)
 
 ## `test/harness.test.js`
 
@@ -932,7 +935,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 - 1. the echo rides the blow's claim on a relay body, value by value (chance 100) — lost (oracle)
 - 2. the same with the natural 10% (the oracle's dice seeded), and the old independent hit rejected where the cap binds — lost (oracle)
-- 3. the cap clips the blow and its echo together; a build without the power is untouched — lost (oracle)
+- 3. the cap clips the blow and its echo together; a build without the power is untouched — ported → ported_golden.rs (`the_cap_clips_the_blow_and_its_echo_together`: the cap 600, 557.03 -> 582, never above the cap, never the sum of two whole hits); the vendored echo differential is lost
 
 ## `test/memCap.test.js`
 
@@ -998,7 +1001,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/planners14631.test.js`
 
-**Class:** CLI differential — the live `tests/planners.rs` differential against the JS CLI (both builds, byte-for-byte) plus the local pins ported here
+**Class:** CLI differential — the live `tests/planners.rs` differential against the JS CLI (both builds, byte-for-byte) plus the local pins ported here. The differential replays the committed snapshots (the CLI fixtures checked in under `tests/`) by default, so it proves the two builds differ without a live JS run.
 **Rust:** tests/planners.rs (the live `--game-build` differential: stdout and page bytes at 14512 vs 14631, proving the builds differ), tests/planner_mutants.rs (the build law) + ported_enchant_plan.rs (the ranking flip and the max-run channel) + ported_cli_usage.rs (--game-build acceptance)
 
 - the planner modules price the shipped build a caller names — ported → ported_enchant_plan.rs (`the_imprint_ranking_moves_its_order_with_the_build_and_every_row_is_sorted_by_its_price` and `a_max_run_card_moves_with_the_build_and_a_refused_command_still_refuses`) + the live differential in tests/planners.rs
@@ -1007,16 +1010,17 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/postBreakSchedule.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local schedule half is ported; the swing-machine comparison is lost
+**Rust:** ported_post_break.rs (3, 4, 5, 8), ported_carry.rs (9's surviving-off-hand threshold)
 
 - 1. the machine: with both weapons up the hands are a Dual pair, so a surviving off hand is always a pair's — lost (oracle)
 - 2. the machine, recorded: the in-flight swing finishes, at the survivor's tick, then a fresh swing — lost (oracle)
-- 3. dual main-hand break, equal weapons: the next hit is the in-flight swing's end + 2 ticks, exactly — lost (oracle)
-- 4. dual off-hand break, equal weapons: the next hit is the in-flight flurry blow's end + 2 ticks, exactly — lost (oracle)
-- 5. a build that carries an off weapon but is scheduled as one weapon: the lead swing in flight, then the survivor — lost (oracle)
+- 3. dual main-hand break, equal weapons: the next hit is the in-flight swing's end + 2 ticks, exactly — ported → ported_post_break.rs (`a_dual_main_hand_break_waits_the_swing_in_flight_plus_two_ticks`: five ticks from the break hit, the 0.3661224 / 1.2814285 times, only the main equipped, the breaking blow whole); the machine comparison is lost
+- 4. dual off-hand break, equal weapons: the next hit is the in-flight flurry blow's end + 2 ticks, exactly — ported → ported_post_break.rs (`a_dual_off_hand_break_waits_the_flurry_blow_in_flight_plus_two_ticks`: main/off/main, five ticks to 2.0136734...); the machine comparison is lost
+- 5. a build that carries an off weapon but is scheduled as one weapon: the lead swing in flight, then the survivor — ported → ported_post_break.rs (`a_single_schedule_with_an_unused_off_weapon_is_the_pair_lead_swing`: the single schedule, the main-only five-tick cadence); the machine trace after the break is lost
 - 6. different ticks (${name}): the remaining ticks of the in-flight swing run at the survivor's tick — lost (oracle)
-- 7. the off hand's held burden is part of the swing in flight — lost (oracle)
-- 8. controls: no break - durability on = off, the first two pair blows equal the machine, and the pre-break pair timeline drifts by exactly the averaged held burden — lost (oracle)
+- 7. the off hand's held burden is part of the swing in flight — ported → ported_post_break.rs (`a_held_burden_fraction_pays_a_whole_tick_in_the_swing_in_flight`: a 0.4842015371477366-tick burden between 0.4 and 0.5, the break on the third off blow, the 1.1477938775510204 s gap over six 0.15 s ticks); the machine comparison is lost
+- 8. controls: no break - durability on = off, the first two pair blows equal the machine, and the pre-break pair timeline drifts by exactly the averaged held burden — ported → ported_post_break.rs (`with_no_break_durability_changes_nothing_and_each_off_blow_drifts_by_the_averaged_hold`: nothing breaks, on = off, the 0.09-tick drift); the machine's own hit times are a literal, not a live comparison
 - 9. the survivor's own cadence, hit frame, powers and thresholds govern every later blow — ported → ported_carry.rs (the survivor's .25 in `bounds`); the machine timing is lost (frozen partly in tests/simulate_fight.rs)
 
 ## `test/pricing.test.js`
@@ -1183,7 +1187,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 **Class:** upstream-oracle — the local shape is ported; the vendored claim replay is lost
 **Rust:** the local facts (cast-before-blow, cast kill) are in ported_relay_dot_fight.rs; the vendored replay is lost
 
-- 7. a late first cast: the round clock does not bill rounds retroactively — frozen in tests/relay_fight.rs, kind `script`, the `activeEffects` DoT rows (`roundsRemaining: 2/1`, `tools/rust-relay-vectors.mjs:28-29,47`); the vendored events-seam replay is lost
+- 7. a late first cast: the round clock does not bill rounds retroactively — ported → ported_relay_dot_fight.rs (`a_late_first_cast_does_not_bill_the_missed_round_anchors_retroactively`: no dot claim before 13, some after), plus the frozen `script` vectors in tests/relay_fight.rs; the vendored events-seam replay is lost
 - 0. NEGATIVE CONTROL: a one-draw shift in the cast script makes the claims diverge — lost (oracle)
 - 0b. NEGATIVE CONTROL: the comparison detects an ordering swap and a split merged claim — lost (oracle)
 - 1. CWS direct damage only: one cast claim, before the blow claim at the same time — ported → ported_relay_dot_fight.rs (the cast-kill same-time ordering)
@@ -1307,7 +1311,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 - F1: per-outcome shield block against upstream, value by value and part by part — lost (oracle)
 - F1: the per-swing means agree too, capped and uncapped, with the sampled blows (all outcomes, crits included) — lost (oracle)
-- F1: a deterministic block - a chance of 0 or 100 is one outcome, and both sides agree — lost (oracle)
+- F1: a deterministic block - a chance of 0 or 100 is one outcome, and both sides agree — ported → ported_golden.rs (`a_deterministic_shield_block_is_whole_outcomes_summing_to_one`: the entries 13/18/19/14/20 sum to 1); the comparison against the vendored side is lost
 
 ## `test/simulateFight.test.js`
 
@@ -1431,14 +1435,15 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/targetBody.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local halves are ported; the vendored comparisons are lost
+**Rust:** ported_target.rs (F6 the level refusals, F8 the one construction path)
 
 - the oracle realm boots as the client boots: Enemy Expansion with MUDEX, the shipped switches — lost (oracle)
 - every classic monster body (all 43 rows) is the one upstream mints - or refused where upstream mints none — lost (oracle)
 - every class foe body is minted at the player level it is handed (and the watchman's roll) — lost (oracle)
 - the 43 monster rows: what the boot changes, and what it never touches — lost (oracle)
-- F6: a missing, null or invalid level never becomes level 0 — lost (oracle)
-- F8: the Breach, Sky-ketch and Abyss bodies are one upstream stand-in, at every content level — lost (oracle)
+- F6: a missing, null or invalid level never becomes level 0 — ported → ported_target.rs (`a_missing_null_or_invalid_level_never_becomes_level_zero`: the lord's minted 21 and its 'mint' label, an override's 30 and 'override', 0 / -1 / 2.5 / NaN / +/-infinity refused on a monster AND a class foe, a monster level disagreeing with the player's refused, a class foe with no player level refused, the watchman's Range(3, 7) roll refused without `rolls`); the `''`/`'abc'`/`true`/`{}`/`[]` cases are lost (the typed Rust option cannot carry them)
+- F8: the Breach, Sky-ketch and Abyss bodies are one upstream stand-in, at every content level — ported → ported_target.rs (`the_breach_skyketch_and_abyss_bodies_are_one_construction_path`: armour 60 x7, minMetalToHit 0, all 35 skills 100, the eight stats 50, the lord at 21 and the atronach at 16, each encounter equal to `standInTarget` on combatLevel / skills / armorValues / minMetalToHit / careerIndex / affinity / mobileType / isClass / stats — the fields `compareBody` reads — the content level kept, the traits); the vendored `compareBody` is lost
 - a mid-level attacker against the three bosses: the body is the game's, and the old one is far outside — lost (oracle)
 - a weaker attacker below the 97% clamp: the hit chance itself reads the body's armour — lost (oracle)
 - the oracle is independent of local target construction — lost (oracle)
