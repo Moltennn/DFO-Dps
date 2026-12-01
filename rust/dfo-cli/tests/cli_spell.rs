@@ -217,6 +217,74 @@ fn theory_list_with_explicit_data_matches_the_js() {
     let root = temp_root("theory-data");
     let arena = write_arena(&root);
     let data = arena.to_str().unwrap();
+    // LOCAL INVARIANT: a control byte in a spell record's name must not reach the terminal table (a `--list`, like every
+    // non-JSON card, goes through the control strip `main.rs::for_terminal`, so the byte prints as U+FFFD); and under
+    // `--all-spells --json` the appended document must keep the JSON `\u001b` escape, byte for byte. This pins both
+    // halves of `spell --list --json`'s rule, red first under a strip-everything or strip-nothing change.
+    {
+        let control_root = temp_root("spell-control");
+        let control_arena = control_root.join("ARENA2");
+        fs::create_dir_all(&control_arena).expect("arena dir");
+        fs::write(
+            control_arena.join("SPELLS.STD"),
+            spell_record(
+                1,
+                "Bo\u{1b}[31mX",
+                4,
+                0,
+                &[(4, 0, 0, 0, 1, 10, 20, 0, 0, 1)],
+            ),
+        )
+        .expect("control-byte book");
+        pin_mtime(&control_arena.join("SPELLS.STD"));
+        write_save(&control_root);
+        let data = control_arena.to_str().unwrap();
+        let got = rust(
+            &["spell", "--list", "--standard", "--data", data],
+            &control_root,
+        );
+        assert_eq!(got.status.code(), Some(0));
+        let out = String::from_utf8_lossy(&got.stdout);
+        assert!(
+            !out.contains('\u{1b}'),
+            "no escape byte in the table: {out:?}"
+        );
+        assert!(
+            out.contains('\u{fffd}'),
+            "the byte is shown, not dropped: {out:?}"
+        );
+        let got = rust(
+            &["spell", "--all-spells", "--standard", "--data", data],
+            &control_root,
+        );
+        let out = String::from_utf8_lossy(&got.stdout);
+        assert!(
+            !out.contains('\u{1b}'),
+            "no escape byte in the priced table: {out:?}"
+        );
+        assert!(
+            out.contains('\u{fffd}'),
+            "the priced table strips too: {out:?}"
+        );
+        let got = rust(
+            &[
+                "spell",
+                "--all-spells",
+                "--standard",
+                "--data",
+                data,
+                "--json",
+            ],
+            &control_root,
+        );
+        let out = String::from_utf8_lossy(&got.stdout);
+        assert!(
+            out.contains("\\u001b"),
+            "the JSON keeps its escape: {out:?}"
+        );
+        assert!(!out.contains('\u{1b}'), "and no raw byte: {out:?}");
+        fs::remove_dir_all(&control_root).expect("cleanup");
+    }
     for args in [
         &["spell", "--list", "--theory", "--data", data][..],
         &["spell", "--list", "--theory", "--data", data, "--standard"][..],

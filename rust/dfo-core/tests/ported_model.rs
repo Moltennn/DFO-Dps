@@ -28,6 +28,112 @@ fn strength_terms_are_classic_over_five_and_overhaul_over_ten() {
 }
 
 #[test]
+fn a_low_strength_fist_can_be_negative_and_a_weapon_clamps_below_one() {
+    // ORACLE-DERIVED (classicStrength "a low-Strength fist can be negative"): the stock /5 fist reaches -10 and its min
+    // goes negative; the live /10 reaches only -5 and clamps at 1; the stock weapon arm clamps at 0 with max 6.
+    let fists = Desc::new()
+        .level(30.0)
+        .stat("strength", 0.0)
+        .skills(50.0)
+        .skill(4, 50.0)
+        .skill(34, 0.0)
+        .sim(None);
+    let stock = analyze(
+        &fists,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("core", s("classic")),
+            ("critDamage", b(false)),
+            ("fixedStrengthDamageModifier", b(false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    );
+    assert_eq!(f(stock.damage.get("parts").get("strMod")), -10.0);
+    assert!(
+        f(stock.damage.get("min")) < 0.0,
+        "the stock fist arm does not clamp"
+    );
+    let live = analyze(
+        &fists,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("core", s("classic")),
+            ("critDamage", b(false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    );
+    assert_eq!(f(live.damage.get("parts").get("strMod")), -5.0);
+    assert!(f(live.damage.get("min")) >= 1.0);
+    let blade = Desc::new()
+        .level(30.0)
+        .stat("strength", 0.0)
+        .skills(50.0)
+        .sim(Some(weapon(120.0, 1.0, 1.0)));
+    let b = analyze(
+        &blade,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("core", s("classic")),
+            ("critDamage", b(false)),
+            ("fixedStrengthDamageModifier", b(false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    );
+    assert_eq!(
+        f(b.damage.get("min")),
+        0.0,
+        "the stock weapon arm clamps below 1"
+    );
+    assert_eq!(f(b.damage.get("max")), 6.0);
+}
+
+#[test]
+fn the_classic_level_racial_adds_to_the_same_blow() {
+    // ORACLE-DERIVED (classicStrength "the level-based racial adds"): a Dark Elf adds level/4 = 7; a Wood Elf archer
+    // level/3 = 10; a Redguard archer gets 0 (the stock ladder).
+    let dark = Desc::new()
+        .level(30.0)
+        .race(4.0) // Dark Elf
+        .stat("strength", 80.0)
+        .skills(50.0)
+        .skill(29, 80.0)
+        .skill(34, 40.0)
+        .sim(Some(weapon(120.0, 1.0, 1.0)));
+    let dark_r = analyze(
+        &dark,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("core", s("classic")),
+            ("critDamage", b(false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    );
+    assert_eq!(
+        f(dark_r.damage.get("parts").get("racial")),
+        7.0,
+        "level / 4"
+    );
+    assert_eq!(f(dark_r.damage.get("parts").get("strMod")), 3.0);
+    assert_eq!(f(dark_r.damage.get("min")), 2.0 + 7.0 + 3.0);
+    let breton = Desc::new()
+        .level(30.0)
+        .race(1.0)
+        .stat("strength", 80.0)
+        .skills(50.0)
+        .sim(Some(weapon(120.0, 1.0, 1.0)));
+    let breton_r = analyze(
+        &breton,
+        &obj([
+            ("target", reference_foe(30.0, "tough")),
+            ("core", s("classic")),
+            ("critDamage", b(false)),
+            ("swing", s("StrikeLeft")),
+        ]),
+    );
+    assert_eq!(f(breton_r.damage.get("parts").get("racial")), 0.0);
+}
+
+#[test]
 fn classic_longsword_str_80_is_over_ten_live_and_over_five_uninstalled() {
     let ch = save_character();
     let live = analyze(

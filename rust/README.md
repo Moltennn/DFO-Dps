@@ -80,6 +80,11 @@ bullets below and in the per-command notes.
   the ten literal characters) are untouched. **Residual difference:** a name carrying a lone surrogate loads on both
   sides and moves no number, but the JS prints the raw unit where this CLI prints U+FFFD. `tests/save_text_edges.rs`
   pins both sides loading and every other byte matching.
+- **A number past the f64 range is refused, not read as Infinity.** `JSON.parse` turns `1e400` into `Infinity`;
+  `serde_json`'s number reader refuses it ("number out of range"), so `dfo-cli::js_json` refuses the whole document and
+  reports a read error. Deliberate (fail closed on a number the port cannot represent, rather than invent an infinity):
+  a save or capture carrying such a number loads on the JS side (as `Infinity`) and is refused here, and no real save has
+  one. Pinned by the overflow case in `js_json::tests::the_streaming_visitor_answers_what_the_old_converter_did`.
 - **A malformed record the JS throws on stays lenient.** The JS throws on some hand-edited records this port reads (for
   example `enchantments: [{ "effects": [null] }]`, whose `e.type` read throws, and a non-array `enchantments`, whose
   `.map` throws). The port skips the null entry and reads a non-array enchant list as absent, so it prints its card with

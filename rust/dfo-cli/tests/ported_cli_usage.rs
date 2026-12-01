@@ -593,3 +593,268 @@ fn objective_usage_errors_exit_2_and_list_the_objective_names() {
         assert!(stderr.contains(name), "the list names {name}: {stderr}");
     }
 }
+
+#[test]
+fn the_objective_cli_refuses_a_boss_gate_or_trait_target_for_sampled_non_relay_objectives() {
+    // ORACLE-DERIVED (objectiveCli "refuses a boss, gate or trait target..."): exit 2, names the plain ordinary foe and
+    // the supported targets.
+    let root = empty_root("objective-foe");
+    for args in [
+        &[
+            "objective",
+            "--theory",
+            "--target",
+            "boss",
+            "--health",
+            "12000",
+            "--objective",
+            "stochastic-ttk",
+        ][..],
+        &[
+            "objective",
+            "--theory",
+            "--target",
+            "gate",
+            "--objective",
+            "kill-probability",
+        ][..],
+        &[
+            "objective",
+            "--theory",
+            "--target",
+            "soft",
+            "--traits",
+            "curbing",
+            "--objective",
+            "stochastic-ttk",
+        ][..],
+    ] {
+        let out = run(root.as_path(), args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains("plain ordinary foe"), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("supported targets: soft, tough, armoured, human"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn the_existing_build_text_is_unchanged_under_the_cut() {
+    // ORACLE-DERIVED (objectiveCli "existing build text is unchanged"): the SHA-256 of `build --theory --target soft
+    // --game-build 14512` stdout is 271f99f448303a74ee9230743ca1684caa4a657598aa27f896e453359da8489c. The digest is the
+    // vendored cut's text, so the scenario names the cut.
+    let root = empty_root("build-digest");
+    let out = run(
+        root.as_path(),
+        &[
+            "build",
+            "--theory",
+            "--target",
+            "soft",
+            "--game-build",
+            "14512",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let digest = sha256_hex(&out.stdout);
+    assert_eq!(
+        digest, "271f99f448303a74ee9230743ca1684caa4a657598aa27f896e453359da8489c",
+        "the build text digest"
+    );
+}
+
+#[test]
+fn both_public_json_emitters_carry_procs_before_break_and_its_basis() {
+    // ORACLE-DERIVED (durabilityAccounting G6-1): `build --json` and `enchant --json` both carry
+    // procsBeforeBreakBasis = "cws-bill-only", and the two procsBeforeBreak figures agree (same weapon, same capacity).
+    let root = empty_root("procs-basis");
+    let json_of = |args: &[&str]| -> serde_json::Value {
+        let out = run(root.as_path(), args);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // `enchant --json` prints its table first, then the document.
+        let text = String::from_utf8(out.stdout).expect("utf-8 stdout");
+        let at = text.find("\n{").map_or(0, |i| i + 1);
+        serde_json::from_str(&text[at..]).unwrap_or_else(|e| panic!("{args:?}: {e}: {text}"))
+    };
+    let build = json_of(&["build", "--theory", "--json"]);
+    let enchant = json_of(&["enchant", "--theory", "--json"]);
+    let basis = |doc: &serde_json::Value| {
+        doc["result"]["procsBeforeBreakBasis"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        basis(&build).as_deref(),
+        Some("cws-bill-only"),
+        "`build --json`"
+    );
+    assert_eq!(
+        basis(&enchant).as_deref(),
+        Some("cws-bill-only"),
+        "`enchant --json`"
+    );
+    let n = |doc: &serde_json::Value| doc["result"]["procsBeforeBreak"].as_f64();
+    assert!(
+        n(&build).is_some_and(|v| v >= 0.0 && v.fract() == 0.0),
+        "the build's procsBeforeBreak is a nonnegative integer"
+    );
+    assert_eq!(
+        n(&build),
+        n(&enchant),
+        "the same weapon reads the same bill capacity"
+    );
+}
+
+/// A plain SHA-256 over the bytes (the test crate has no hashing dependency).
+fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64);
+    for b in sha256(bytes) {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// FIPS 180-4 SHA-256.
+fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[4 * i],
+                chunk[4 * i + 1],
+                chunk[4 * i + 2],
+                chunk[4 * i + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v[7] = v[6];
+            v[6] = v[5];
+            v[5] = v[4];
+            v[4] = v[3].wrapping_add(t1);
+            v[3] = v[2];
+            v[2] = v[1];
+            v[1] = v[0];
+            v[0] = t1.wrapping_add(t2);
+        }
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(v[i]);
+        }
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 {
+        out[4 * i..4 * i + 4].copy_from_slice(&h[i].to_be_bytes());
+    }
+    out
+}
+
+#[test]
+fn the_planners_take_game_build_and_a_non_planner_is_unchanged() {
+    // ORACLE-DERIVED (planners14631 2-3): every planner command accepts `--game-build 14631` (exit 0), loadout
+    // included; a command that is not a planner refuses it by name; and a non-planner's output does not move with the
+    // flag at all (it is refused, not silently accepted).
+    let root = empty_root("planners-build");
+    for cmd in [
+        "build",
+        "rank",
+        "imprints",
+        "weapons",
+        "skills",
+        "enchant-plan",
+        "gear-plan",
+    ] {
+        let p = page(&root, cmd);
+        let mut argv = vec![cmd, "--theory", "--game-build", "14631"];
+        if matches!(
+            cmd,
+            "imprints" | "weapons" | "skills" | "enchant-plan" | "gear-plan"
+        ) {
+            argv.extend(["--out", p.as_str()]);
+        }
+        let out = run(&root, &argv);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{cmd}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // `loadout --json` accepts the flag too; it is the slow one, so only the acceptance is pinned here (the row values
+    // are the frozen `real_build` vectors). A non-planner is unchanged because it refuses the flag.
+    let out = run(
+        &root,
+        &[
+            "loadout",
+            "--json",
+            "--uncapped",
+            "--game-build",
+            "14631",
+            "--out",
+            &page(&root, "loadout"),
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "loadout: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // A command that is not a planner refuses the flag, so its output cannot move with it.
+    let out = run(&root, &["saves", "--theory", "--game-build", "14631"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--game-build is not read by saves"));
+}

@@ -188,6 +188,57 @@ fn the_per_skill_and_point_budgets_are_level_independent_and_the_slots_are_the_w
 }
 
 #[test]
+fn the_legal_two_hand_blade_sheet_is_250_370_25_and_the_fists_are_530_720() {
+    // ORACLE-DERIVED: at gameBuild 14512 the two-hand long blade's legal best is 250 / 370 / 25%, a fists profile has
+    // 18 legal slots, a shield scenario 19, and the single-skill / point totals are 530 / 720.
+    use dfo_core::maxprofile::Profiles;
+    let book = dfo_core::spells::Spellbook::default();
+    let mut profiles = Profiles::new(&book);
+    let g = profiles
+        .legal_gear(&n(123.0), &obj([("gameBuild", s("14512"))]))
+        .expect("the legal frontier");
+    assert_eq!(
+        [f(g.get("lb")), f(g.get("cs")), f(g.get("dmg"))],
+        [250.0, 370.0, 25.0]
+    );
+    assert_eq!(g.get("violations").items().len(), 0);
+    assert_eq!(
+        g.get("plan").items().len(),
+        18,
+        "a two-hand profile has 18 slots"
+    );
+    // The fists profile: 18 slots, 530 single-skill, 720 point total.
+    let fists = profiles
+        .legal_gear(&n(563.0), &obj([("gameBuild", s("14512"))]))
+        .expect("the fists frontier");
+    assert_eq!(fists.get("plan").items().len(), 18);
+    assert_eq!(fists.get("violations").items().len(), 0);
+    assert_eq!(
+        max_single_skill(&obj([("weaponTemplate", n(563.0))])),
+        530.0
+    );
+    assert_eq!(max_point_total(&obj([("weaponTemplate", n(563.0))])), 720.0);
+    // A shield scenario adds one armour slot: 19.
+    let shield = profiles
+        .legal_gear(
+            &n(117.0),
+            &obj([("shield", n(111.0)), ("gameBuild", s("14512"))]),
+        )
+        .expect("the shield frontier");
+    assert_eq!(shield.get("plan").items().len(), 19);
+    assert_eq!(shield.get("violations").items().len(), 0);
+}
+
+#[test]
+fn the_gate_carries_the_relay_allowance_at_level_45() {
+    // ORACLE-DERIVED (gearProfile "the gate still sits on the relay allowance"): the level-45 gate carries an allowance
+    // whose level is 45 and which has two phase shields.
+    let g = dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined);
+    assert_eq!(f(g.get("allowance").get("level")), 45.0);
+    assert_eq!(g.get("allowance").get("phases").items().len(), 2);
+}
+
+#[test]
 fn validate_plan_rejects_illegal_allocations_clearly() {
     let bad = |plan: Value| validate_plan(&plan).to_js_string();
     // A Rare may not exceed its band.

@@ -457,6 +457,24 @@ mod tests {
         // Trailing garbage: both refuse (the old path via `serde_json`, the new via `de.end()`).
         assert!(serde_json::from_str::<JsonValue>("1 x").is_err());
         assert!(parse_bytes(b"1 x").is_err());
+        // `1e400` overflows to Infinity under the JS `JSON.parse`, but `serde_json`'s number reader refuses an f64
+        // overflow ("number out of range"), so the streaming visitor refuses the document. This is a KNOWN DIVERGENCE
+        // from the JS, pinned here: the port fails closed on a number it cannot represent rather than inventing an
+        // infinity, and the differential above skips the case (`serde_json::Value` refuses it too). A finite value
+        // beside an overflow never reaches the visitor, because the document is refused whole.
+        for text in [
+            r#"{"inf":1e400}"#,
+            r#"{"inf":-1e400}"#,
+            r#"{"inf":1e999}"#,
+            r#"{"a":1,"inf":1e400,"b":2}"#,
+            r#"[2,-3e400]"#,
+        ] {
+            let err = parse_bytes(text.as_bytes()).expect_err("the overflow is refused");
+            assert!(err.contains("number out of range"), "{text}: {err}");
+        }
+        // `9e307` is finite and parses, so the boundary is the f64 range, not the exponent's spelling.
+        let v = parse_bytes(br#"{"inf":9e307}"#).expect("a finite number parses");
+        assert!(v.get("inf").to_number().is_finite());
         // Invalid UTF-8: both decode lossily to U+FFFD.
         let mut bytes = br#"{"name":"Bob"#.to_vec();
         bytes.push(0xff);

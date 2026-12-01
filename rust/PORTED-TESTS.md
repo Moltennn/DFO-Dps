@@ -17,15 +17,19 @@ The class is per file (some files mix a local assertion set with an oracle compa
 | CLI differential (snapshot + local pins) | 5 | 48 | stage 3 snapshots + the ported local pins |
 
 New Rust targets (this branch): `rust/dfo-core/tests/ported_common/mod.rs` and
-`ported_{backstab,condition,cws,dist_pins,dot_fight,enchants,gear_profile,imprints,invariants,model,objectives,probe,racial,relay,rng,stochastic,theory,tiers,waivers,weapon_wear}.rs`,
-plus `rust/dfo-cli/tests/ported_cli_usage.rs`. They hold 201 `#[test]`s and run in about 35 s.
+`ported_{allowance,armour,cws,cws_corrections,dist_pins,dot_fight,durability,durability_accounting,echo_duplicate,enchants,equipped_build,fight_thresholds,gear_profile,imprints,imprint_lifetime,loot_carry,model,objectives,pricing,probe,proc_budget,racial,relay,relay_dot_fight,relay_fight,relay_fight_relations,rng,stochastic,target,theory,thresholds,tiers,waivers,ward,weapon_wear}.rs`
+(plus the existing `ported_{backstab,condition,dot_fight}.rs`), plus `rust/dfo-cli/tests/ported_cli_usage.rs`.
+
+**Round 3/4 additions (this session).** `ported_{armour,cws_corrections,durability,durability_accounting,echo_duplicate,equipped_build,fight_thresholds,imprint_lifetime,loot_carry,pricing,proc_budget,relay_dot_fight,relay_fight,relay_fight_relations,target,thresholds,ward}.rs` are new or extended, plus `xtask/src/cap.rs` (the memCap port) and new cases in `ported_{gear_profile,enchants,probe,stochastic,cli_usage}.rs` and `cli_hardening.rs`. The per-file counts in the Summary table above predate these additions. The relay-fight port lives in `ported_relay_fight.rs`. Still lost to the oracle (differential-against-upstream, no Rust-reachable form unless a frozen hand case holds it): the concordance/parity vectors' live halves, `targetBody`, and the sampled differentials — each row above names the frozen file that holds its recorded answer where one does.
+One finding was a test setup error, now fixed: the DoT-kill fixture passed `traits: []` on the finished target instead of into `gateTarget`, which kept the gate's own resistance; it now builds the target through the builder and passes without `#[ignore]`.
 
 `ported_weapon_wear.rs` is the WEAR-14631 ratio and the Retribution's Call record (drift finding, `dist:` weak
 evidence); its vectors are the `fight_split`/`carry_split`/`merge_wear*` families of `tests/blow_outcomes.rs` and the
 wear fight cases of `tests/simulate_fight.rs`.
 
 One more target, `rust/dfo-core/tests/ported_build_default.rs`, carries the default-build card pins (`build14631.test.js`'s
-"the default is the live build" and "an unknown gameBuild prices as the live build").
+"the default is the live build", "an unknown gameBuild prices as the live build", the card==tier capped cases and the
+support cases).
 
 ## What is lost for good (no Rust-reachable form)
 
@@ -65,14 +69,39 @@ checked by `sha256sum`):
 | `analyze.rs` | ceiling drops the proc component | `ported_waivers` W-PROC-BUDGET |
 | `generated/gear_profile.rs` | Exalted band top 30 -> 31 | `ported_gear_profile` the bands |
 | `dfo-cli/src/main.rs` | encounter ids dropped from the target list | `ported_cli_usage` unknown target |
+| `ported_tiers.rs` | the JS seed literal `1343511188` -> `...189` | `ported_tiers` the seed stream |
+| `ported_build_default.rs` | the JS cut capped mean `35.178...` -> `35.2` | `ported_build_default` the hit-cap case |
+| `ported_durability.rs` | the JS `strikesDamage + 5` blow `27` -> `28` | `ported_durability` the pre-payload wear |
+| `ported_cws_corrections.rs` | the Potent Vs miss blow `5` -> `6` | `ported_cws_corrections` F1 |
+| `ported_cws.rs` | a non-whole off-hand blow made to cast | `ported_cws` the off-hand gate |
+| `trace_limits.rs` | the relay batch trace cap `2` -> `1_000_000` | `trace_limits` the relay batch cap |
+| `dfo-cli/src/js_json.rs` | expected `1e400` to parse (`is_ok`) instead of refuse | `js_json` the overflow refusal |
+| `dfo-cli/tests/cli_spell.rs` | expected a raw escape byte in the `spell --list` table | `cli_spell` the control strip |
+| `ported_durability_accounting.rs` | `fightsWithBreak` `3` -> `4` | `ported_durability_accounting` the aggregates |
+| `ported_imprint_lifetime.rs` | the main carrier's +8 edit -> `+9` | `ported_imprint_lifetime` the off-hand break |
+| `ported_echo_duplicate.rs` | the surviving echo marked suppressed | `ported_echo_duplicate` the duplicate echo |
+| `ported_carry.rs` | the carried sky share `132` -> `131` | `ported_carry` the Firmament blow |
+| `ported_pricing.rs` | the audited pair `499.89` -> `500.5` | `ported_pricing` the audited figures |
+| `ported_equipped_build.rs` | the lined imprint card `35.063...` -> `35.1` | `ported_equipped_build` the lined imprint |
+| `ported_thresholds.rs` | the raised ceiling `105` -> `106` | `ported_thresholds` the combat stat order |
+| `ported_fight_thresholds.rs` | axe at half `0` -> `18` | `ported_fight_thresholds` the mastery halves |
+| `ported_armour.rs` | daedric row `34` -> `35` | `ported_armour` the reduction rows |
+| `ported_ward.rs` | the warded blow `100` -> `130` | `ported_ward` the ward gate |
+| `ported_loot_carry.rs` | the floor ttk `269.47` -> `270` | `ported_loot_carry` the carry:false stream |
+| `ported_proc_budget.rs` | `dotDpsMax` `120` -> `121` | `ported_proc_budget` the summed round |
+| `ported_target.rs` | Spriggan hide `126` -> `127` | `ported_target` the named hides |
+| `ported_relay_fight_relations.rs` | the below-refill `fightSeconds` `100` -> `101` | `ported_relay_fight_relations` the saturation law |
+| `ported_stochastic.rs` | the walk's `217.36` -> a wrong order | `ported_stochastic` the relay walk |
+| `cli_hardening.rs` | the 64 MiB refusal made to pass | `cli_hardening` the size limit |
+| `ported_cli_usage.rs` | the build digest last hex `c` -> `d` | `ported_cli_usage` the build text digest |
 
 The W-PROC-BUDGET pin was strengthened after the first perturbation survived: it now asserts the ceiling is the
 capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/allowance.test.js`
 
-**Class:** upstream-oracle — the numbers are frozen in Rust vectors, the live proof is lost
-**Rust:** tests/allowance.rs, tests/relay_claim.rs (law/vectors); the relay constants and purse pins: ported_relay.rs
+**Class:** upstream-oracle — the law is frozen in vectors; the non-relay/per-player headlines are ported
+**Rust:** tests/allowance.rs, tests/relay_claim.rs (law/vectors); the relay constants and purse pins: ported_relay.rs; ported_allowance.rs (a non-relay target has no allowance, the per-player share)
 
 - law: the constants are the relay's own (read from the vendored gateBrain) — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 - law: a joining player starts with a full bucket and four tokens (joinFight) — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
@@ -95,32 +124,33 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - headline: the metrics are named for what they are — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 - headline: a build below the refill rate is NOT reduced to it — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 - headline: Cast When Strikes procs raise the offered claims, not past the allowance — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
-- headline: the allowance is per player - a group scales the pool, not the allowance — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
-- headline: non-relay targets are untouched — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
+- headline: the allowance is per player - a group scales the pool, not the allowance — ported → ported_allowance.rs (the four-player share and equal TTK) + frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
+- headline: non-relay targets are untouched — ported → ported_allowance.rs + frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 - headline: the encounter targets carry the allowance and the purse agrees with analyze() — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 - headline: the spec is the law, not a hard-coded answer — frozen in tests/allowance.rs, tests/relay_claim.rs (law/vectors)
 
 ## `test/armour.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local placement/material/condition cases are ported; the differential cases are lost
+**Rust:** ported_armour.rs (the piece placement, the left-hand shield, the material rows and the condition bands); the hide, shield-block and end-to-end cases are frozen in tests/target.rs (vectors)
 
-- armour: a piece lands on its own body part, a shield in the left hand — lost (oracle)
-- armour: a weapon in the left hand is not a shield — lost (oracle)
-- armour: armorValues stays a separate, fixed hit-chance field — lost (oracle)
+- armour: a piece lands on its own body part, a shield in the left hand — ported → ported_armour.rs
+- armour: a weapon in the left hand is not a shield — ported → ported_armour.rs (a weapon in slot 21 is not a shield; the Daedra Lord's hide still takes 100 to 95)
+- armour: armorValues stays a separate, fixed hit-chance field — ported → ported_armour.rs (`armor_values_is_a_separate_fixed_hit_chance_field`: 100 -> 60, placement unchanged)
 - armour: a class foe wears the game's own rolled loadout — lost (oracle)
-- armour: the reduction row is the piece's material value / 2 — lost (oracle)
-- armour: condition moves the band (the port has no sharp-edge bonus) — lost (oracle)
-- armour: only the struck part's piece replaces the hide — lost (oracle)
-- armour: a class target has no hide; bare parts take natural resistance — lost (oracle)
-- armour: unarmed, blunt and edged blows read different rows — lost (oracle)
-- armour: the reduction rounds half to even and never goes below zero — lost (oracle)
-- shield: strong and weak spots block at their own chance — lost (oracle)
-- shield: the incoming kind and the shield's own material and condition — lost (oracle)
-- shield: it blocks only when its average reduction beats the piece under it — lost (oracle)
-- shield: it can never or always block at the ends of the chance — lost (oracle)
-- shield: a shield also lowers the hit-chance ArmorValues on its covered parts — lost (oracle)
-- armour: an arrow uses the same target defence path as a melee blow — lost (oracle)
-- shield: a pair of stats moves the chance, and the block stays an expected value — lost (oracle)
+- armour: the reduction row is the piece's material value / 2 — ported → ported_armour.rs
+- armour: condition moves the band (the port has no sharp-edge bonus) — ported → ported_armour.rs (the plain bands plus the sharp-edge 0.85 at 92% and 0.95 at 80%)
+- armour: only the struck part's piece replaces the hide — ported → ported_armour.rs (chest 34, head/legs 95); frozen in tests/target.rs (vectors)
+- armour: a class target has no hide; bare parts take natural resistance — frozen in tests/target.rs (vectors)
+- armour: unarmed, blunt and edged blows read different rows — ported → ported_armour.rs (`unarmed_blunt_and_edged_blows_read_different_rows`: 30/40/34)
+- armour: the reduction rounds half to even and never goes below zero — ported → ported_armour.rs (`the_reduction_rounds_half_to_even_and_never_goes_below_zero`: 2/0/2/1)
+- shield: strong and weak spots block at their own chance — ported → ported_armour.rs (`strong_and_weak_shield_spots_block_at_their_own_chance`: 30/20, 87.5/90)
+- shield: the incoming kind and the shield's own material and condition — ported → ported_armour.rs (`the_incoming_kind_and_the_shields_own_material_and_condition`: 87.5/88.7/84.2/75.5/77.3)
+- shield: it blocks only when its average reduction beats the piece under it — ported → ported_armour.rs (`a_shield_blocks_only_when_its_average_beats_the_piece_under_it`: chest 34, head 90)
+- shield: it can never or always block at the ends of the chance — ported → ported_armour.rs (`a_shield_can_never_or_always_block_at_the_ends_of_the_chance`: -10 never / 120 always)
+- shield: a shield also lowers the hit-chance ArmorValues on its covered parts — ported → ported_armour.rs (`a_shield_also_lowers_the_hit_chance_armor_values_on_its_covered_parts`: [80,100,80,100,80,80,100])
+- armour: an arrow uses the same target defence path as a melee blow — ported → ported_armour.rs (`an_arrow_uses_the_same_target_defence_path_as_a_melee_blow`: an archery id reads the blade row on every part)
+- shield: a pair of stats moves the chance, and the block stays an expected value — ported → ported_armour.rs (`a_pair_of_stats_moves_the_chance_and_the_block_stays_an_expected_value`: 92/26, 81.5)
 - boss armour: the gate keeps its fixed 60 and a gearless hide — lost (oracle)
 - boss armour: worn gear is separate from the fixed field — lost (oracle)
 - integration: armour resolves before the boss traits and the per-hit cap — lost (oracle)
@@ -164,11 +194,12 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/berserker.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local Frenzy dependence is ported; the differential cases are lost
+**Rust:** ported_fight_thresholds.rs (Frenzy reads the attacker's health, not the foe's)
 
 - Frenzy: the premise - upstream reads the attacker's share, strictly below one half — lost (oracle)
 - Frenzy: blow and pace over the attacker-share x foe-share grid equal upstream's own functions — lost (oracle)
-- Frenzy: changing the FOE's health alone never moves the Berserker's component; changing the attacker's does — lost (oracle)
+- Frenzy: changing the FOE's health alone never moves the Berserker's component; changing the attacker's does — ported → ported_fight_thresholds.rs
 - Frenzy end to end: sampled blows with the four health combinations — lost (oracle)
 
 ## `test/blowDifferential.test.js`
@@ -194,48 +225,49 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - 3c. full outcomes keep the finish() shape: the same keys in the same order, all primitive values — frozen in tests/blow_outcomes.rs
 - 3. the merge keeps every distinction the fight needs: nothing is merged only because damage matches — frozen in tests/blow_outcomes.rs
 - 4. shape: a bow releases StrikeDown, a gun is neutral, caps clip the claim and never the damage — frozen in tests/blow_outcomes.rs
-- 5. the sampler: a documented CDF mapping with safe boundaries — frozen in tests/blow_outcomes.rs
-- 6. sampling is deterministic, counts its draws, and reproduces the enumerated joint distribution — frozen in tests/blow_outcomes.rs
-- 7. the cost of enumeration is bounded and the same inputs give the same distribution — frozen in tests/blow_outcomes.rs
-- 8. existing evaluators are untouched by the new module — frozen in tests/blow_outcomes.rs
+- 5. the sampler: a documented CDF mapping with safe boundaries — ported → ported_tiers.rs (`the_sampler_is_a_documented_cdf_with_safe_boundaries`); the sampled vectors are frozen in tests/blow_outcomes.rs
+- 6. sampling is deterministic, counts its draws, and reproduces the enumerated joint distribution — frozen in tests/blow_outcomes.rs, kind `sample_fight`/`sample_carry`/`sample_raw` (the sampler draws against the enumerated tier)
+- 7. the cost of enumeration is bounded and the same inputs give the same distribution — frozen in tests/blow_outcomes.rs (the `merge_raw` kind, 2048/2048 hand-picked: same inputs, same distribution)
+- 8. existing evaluators are untouched by the new module — frozen in tests/blow_outcomes.rs (the `full` kind's card means equal the analyzed card) + ported_tiers.rs (`a_fight_tier_is_a_pure_function_of_its_inputs`)
 
 ## `test/bossTraits.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the selection, the resist arithmetic and the analyzed trait effects are ported as local invariants; the live differentials are lost
+**Rust:** ported_card.rs (the selection, the resist arithmetic, the stoneskin/bladeturning cards at the cut); the game-side differentials are lost
 
-- selection: each boss's traits are the client's relayBossTraits(name, mobile) — lost (oracle)
-- selection: the gate and every encounter target carry them — lost (oracle)
+- selection: each boss's traits are the client's relayBossTraits(name, mobile) — ported → ported_card.rs (`each_relay_boss_carries_the_traits_its_name_hashes_to`: the three audit rows; the hash itself is generated)
+- selection: the gate and every encounter target carry them — ported → ported_card.rs (`each_relay_boss_carries_the_traits_its_name_hashes_to`: the gate's traits plus every encounter target, the override and the plain boss)
 - localization: the Warden's traits follow the client's language (an upstream quirk) — lost (oracle)
 - resolution: every kind, weapon and trait matches the game's bossStrike — lost (oracle)
-- resolution: a resisted blow is max(1, round(d)) and is never reduced twice — lost (oracle)
+- resolution: a resisted blow is max(1, round(d)) and is never reduced twice — ported → ported_card.rs (`a_resisted_blow_is_rounded_once_floored_at_one_and_a_melee_blow_takes_no_element_proof`: stoneskin 100/99/1, spellproof 50->13, a blade untouched)
 - resolution: analyze() applies it once, before the per-hit cap — lost (oracle)
-- stoneskin: blunt weapons and fists are halved at the Breach, a blade is not — lost (oracle)
-- bladeturning: a blade and an arrow are halved, a hammer is not — lost (oracle)
-- spellproof: a magic spell is quartered at the Breach; fire is not resisted — lost (oracle)
-- frostproof: frost is quartered at the Sky-ketch; magic and fire are full — lost (oracle)
-- all three bosses: blunt is halved by stoneskin and magic is quartered where spellproof stands — lost (oracle)
+- stoneskin: blunt weapons and fists are halved at the Breach, a blade is not — ported → ported_card.rs (`a_blade_stoneskin_does_not_touch_and_a_bladeturning_boss_does_not_halve_a_hammer`: 693.5398958333333 blade, 408.9627777777778 hammer vs 817.5267777777777)
+- bladeturning: a blade and an arrow are halved, a hammer is not — ported → ported_card.rs (`a_blade_stoneskin_does_not_touch_and_a_bladeturning_boss_does_not_halve_a_hammer`: 365.2454166666667 / 730.0563541666668, arrow 8.4552 / 16.7344, hammer 860.584)
+- spellproof: a magic spell is quartered at the Breach; fire is not resisted — ported → ported_card.rs (`spellproof_quarters_magic_at_the_breach_but_not_fire`: 9.01875 vs 36.075; the element list [flameproof, frostproof, venomproof, stormproof, spellproof])
+- frostproof: frost is quartered at the Sky-ketch; magic and fire are full — ported → ported_card.rs (`frostproof_quarters_frost_at_the_skyketch_but_not_magic_or_fire`)
+- all three bosses: blunt is halved by stoneskin and magic is quartered where spellproof stands — ported → ported_card.rs (`all_three_bosses_halve_a_blunt_blow_where_stoneskin_stands`)
 - procs and DoTs are resolved like the spells they are — lost (oracle)
-- a weapon's elemental affix is not a spell: no element proof touches it — lost (oracle)
+- a weapon's elemental affix is not a spell: no element proof touches it — ported → ported_card.rs (`a_weapons_elemental_affix_is_not_a_spell_so_no_element_proof_touches_it`)
 - allowance: resistance is applied before the claim, so the offered rate is the resisted one — lost (oracle)
-- ordinary foes and curbing bosses are unchanged — lost (oracle)
+- ordinary foes and curbing bosses are unchanged — ported → ported_card.rs (`ordinary_foes_carry_no_traits_and_are_unchanged`)
 - the traits a target carries are the ones analyze uses, with or without an override — lost (oracle)
 - imprint pricing: a same-hit multiplier is resolved through the traits, in the game's order — lost (oracle)
 
 ## `test/build14631.test.js`
 
 **Class:** local unit/invariant — ported
-**Rust:** tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+**Rust:** tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins, the card==tier capped cases, the support cases)
 
 - 14631 gear: the flat add range and mean at gear 0 / 250 / 700, no mastery percent — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - 14631 gear: the flat add does NOT scale with the blow (unlike a percent) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - 14631 gear: the guards - player target, warded, offline, fists — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - 14631 gear: Axe and Blunt share the sword's single climb (the half line is gone) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - 14631 gear: the theory card at gear 0 / 250 / 700, mean add and exact support — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
-- 14631 gear: an exhaustive joint card, so a cap inside the spread is clipped per blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
-- 14631 gear: a hit cap inside the spread clips per blow, identical on the card and the tier — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: an exhaustive joint card, so a cap inside the spread is clipped per blow — ported → ported_build_default.rs (card == tier under a binding cap) + tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened)
+- 14631 gear: a hit cap inside the spread clips per blow, identical on the card and the tier — ported → ported_build_default.rs + tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened)
 - 14631 gear: sharing the work of equal roll values changes no blow — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
-- 14631 gear: the fight tier's support IS the add's support (700 gear) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
-- 14631 gear: a bow and the off hand keep the widened band — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
+- 14631 gear: the fight tier's support IS the add's support (700 gear) — ported → ported_build_default.rs + tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened)
+- 14631 gear: a bow and the off hand keep the widened band — ported → ported_build_default.rs + tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened)
 - 14512 regression: the cut's card numbers still hold (roll 100, NPC target) — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - the default is the live build; only an explicit 14512 selects the cut — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
 - the brand power prices only on the live build, and an unknown string normalises to it — ported → tests/gear_14631.rs (the law) + ported_dist_pins.rs (the citation pin, widened) + ported_build_default.rs (the default-build card pins)
@@ -339,34 +371,34 @@ capped rate plus the proc component, not merely shorter than the allowance.
 ## `test/cwsCorrections.test.js`
 
 **Class:** local unit/invariant — ported
-**Rust:** ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
+**Rust:** ported_cws_corrections.rs (the equipped-piece identity audit D1/C1-C8, school potency, gear potency, F1/F4/F5); ported_cws.rs (the gates and family checks the same file re-pins)
 
-- F1: the guard reads pre-payload damage, not the post-Potent-Vs formulaPositive — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- payload traversal stops at an unregistered type, including Potent Vs rows after it — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- online school potency, spell power and pierce are applied in the resolver — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- gear potency, Arcane Surge and Magnus's Gaze feed the resolver inputs — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- F4: a multi-effect cast stops counting after the target dies — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- F5: an echo kill suppresses the melee blow and its accounting — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- D1: the equipped list is read once, by slot/content, not by object identity — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C1: a live snapshot clone and the caller's scenario weapon are ONE equipped piece — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C2: a what-if main-hand weapon REPLACES the worn main hand — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C2b: main and off hand are overlaid independently, one piece per hand — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C5: a Legendary record counts once, as its power does (countedPieces) — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C6: distinct pieces are never collapsed by their content — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C7: a scenario weapon replaces ITS hand, never a content-identical piece in the other hand — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C7b: the off hand overrides its own piece; both hands can be overridden — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C7c: a duplicated Legendary across the hands counts at the LOWEST slot, as upstream orders the table — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C7d: a clone of a slotless worn piece is still one piece — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C8: the equip table reads in SLOT order, so a duplicated Legendary keeps its lowest slot — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- D2: a build without `worn` is rejected instead of reading the whole inventory — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- S1: the ordinary-target contract refuses relay/boss/cap shapes and accepts the ordinary constructors — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- Arcane Surge reads the LIVE maximum magicka; a declared base adds the ExtraSpellPts fold once — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C4: ExtraSpellPts gear alone does not refuse an ordinary fight — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- C4b: a declared-base Surge build without the fold is refused; a save-derived live value is not — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- the potency cap and the rounding are the upstream floors — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- the caster level reaches the CWS magnitude — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- a killing CWS row stops later rows — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
-- a CWS kill suppresses the echo as well as the melee — ported → ported_cws.rs (the gates and family checks); the equipped-piece identity cases: tests/cws.rs vectors
+- F1: the guard reads pre-payload damage, not the post-Potent-Vs formulaPositive — ported → ported_cws_corrections.rs
+- payload traversal stops at an unregistered type, including Potent Vs rows after it — ported → ported_cws_corrections.rs
+- online school potency, spell power and pierce are applied in the resolver — ported → ported_cws_corrections.rs
+- gear potency, Arcane Surge and Magnus's Gaze feed the resolver inputs — ported → ported_cws_corrections.rs
+- F4: a multi-effect cast stops counting after the target dies — ported → ported_cws_corrections.rs
+- F5: an echo kill suppresses the melee blow and its accounting — ported → ported_cws_corrections.rs
+- D1: the equipped list is read once, by slot/content, not by object identity — ported → ported_cws_corrections.rs
+- C1: a live snapshot clone and the caller's scenario weapon are ONE equipped piece — ported → ported_cws_corrections.rs
+- C2: a what-if main-hand weapon REPLACES the worn main hand — ported → ported_cws_corrections.rs
+- C2b: main and off hand are overlaid independently, one piece per hand — ported → ported_cws_corrections.rs
+- C5: a Legendary record counts once, as its power does (countedPieces) — ported → ported_cws_corrections.rs
+- C6: distinct pieces are never collapsed by their content — ported → ported_cws_corrections.rs
+- C7: a scenario weapon replaces ITS hand, never a content-identical piece in the other hand — ported → ported_cws_corrections.rs
+- C7b: the off hand overrides its own piece; both hands can be overridden — ported → ported_cws_corrections.rs
+- C7c: a duplicated Legendary across the hands counts at the LOWEST slot, as upstream orders the table — ported → ported_cws_corrections.rs
+- C7d: a clone of a slotless worn piece is still one piece — ported → ported_cws_corrections.rs
+- C8: the equip table reads in SLOT order, so a duplicated Legendary keeps its lowest slot — ported → ported_cws_corrections.rs
+- D2: a build without `worn` is rejected instead of reading the whole inventory — ported → ported_cws_corrections.rs (the refusal; the assertion is `spell_power_inputs` returning Err on a build with `items` and no `worn`)
+- S1: the ordinary-target contract refuses relay/boss/cap shapes and accepts the ordinary constructors — frozen in tests/simulate_fight.rs (the refusal vectors); not a hand-written port here
+- Arcane Surge reads the LIVE maximum magicka; a declared base adds the ExtraSpellPts fold once — ported → ported_cws_corrections.rs
+- C4: ExtraSpellPts gear alone does not refuse an ordinary fight — ported → ported_cws_corrections.rs
+- C4b: a declared-base Surge build without the fold is refused; a save-derived live value is not — ported → ported_cws_corrections.rs (the refusal; `character_from_save` live value)
+- the potency cap and the rounding are the upstream floors — ported → ported_cws_corrections.rs
+- the caster level reaches the CWS magnitude — ported → ported_cws_corrections.rs
+- a killing CWS row stops later rows — ported → ported_cws_corrections.rs
+- a CWS kill suppresses the echo as well as the melee — ported → ported_cws_corrections.rs
 
 ## `test/cwsDifferential.test.js`
 
@@ -484,139 +516,144 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/dualWield.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local schedule/model/affix/proc/claim cases are ported; the game-machine differential is lost
+**Rust:** ported_card.rs (the schedule, the ratio, the per-hand blow, the heavy off hand, the affixes, the procs, C1/C2); the game-machine differential is lost, the raw hand vectors frozen in tests/dual_wield.rs
 
-- law: the constants and per-hand terms are the game's own — lost (oracle)
-- schedule: a pair makes two blows per eight ticks, one weapon one per five — lost (oracle)
+- law: the constants and per-hand terms are the game's own — ported → ported_card.rs (FLURRY_TICKS 4, OFF_HAND_BLOW_WEIGHT 0.8, offHandToHit(30) -7, offHandDamage 0.8)
+- schedule: a pair makes two blows per eight ticks, one weapon one per five — ported → ported_card.rs (mainTicks 4, period 1.6, 1.25 swings/s, the 1.1 burden)
 - schedule: matches the game's machine, blows a second, for four weapons and three frame rates — lost (oracle)
-- model: a matched pair at low accuracy lands the pinned ~9% edge, not 80% — lost (oracle)
-- model: with no accuracy penalty the pair is exactly (1 + 0.8) / (8/5) — lost (oracle)
-- model: each hand is its own blow - damage, accuracy, crit and traits — lost (oracle)
-- model: a heavy off weapon slows the exchange through its burden, not its stats — lost (oracle)
-- elemental affixes: each hand's own, once, and the off hand's at its share — lost (oracle)
-- procs: the main hand fires every landed blow, the off hand at 0.8 weight — lost (oracle)
-- C1: each hand is its own time-ordered claim at the Breach — lost (oracle)
-- C2: a boss trait resolves each hand's own blow — lost (oracle)
-- single weapon and two-handed weapons are untouched — lost (oracle)
+- model: a matched pair at low accuracy lands the pinned ~9% edge, not 80% — ported → ported_card.rs (x1.0826835607537362)
+- model: with no accuracy penalty the pair is exactly (1 + 0.8) / (8/5) — ported → ported_card.rs (1.1293859649122806)
+- model: each hand is its own blow - damage, accuracy, crit and traits — ported → ported_card.rs (the -7 `other` term, 0.8 damage, the shared crit)
+- model: a heavy off weapon slows the exchange through its burden, not its stats — ported → ported_card.rs (the mace off hand's period/tick/hold)
+- elemental affixes: each hand's own, once, and the off hand's at its share — ported → ported_card.rs (4.849999999999998 main, 3.879999999999999 off)
+- procs: the main hand fires every landed blow, the off hand at 0.8 weight — ported → ported_card.rs (10.767000000000003 vs 8.613600000000003)
+- C1: each hand is its own time-ordered claim at the Breach — ported → ported_card.rs (claims a second == aps x (main + off hit) / 2; the ceiling band)
+- C2: a boss trait resolves each hand's own blow — ported → ported_card.rs (the mace off hand halved by stoneskin)
+- single weapon and two-handed weapons are untouched — ported → ported_card.rs
 
 ## `test/durability.test.js`
 
-**Class:** upstream-oracle — the numbers are frozen in Rust vectors, the live proof is lost
-**Rust:** tests/durability.rs (vectors); the named wear assertions are not ported
+**Class:** upstream-oracle — the numbers are frozen in Rust vectors AND the local fight values are ported
+**Rust:** tests/durability.rs (vectors); ported_durability.rs (the local fight values, ORACLE-DERIVED from the JS)
 
-- wear: the exact DFU amount, the 20% floor roll and its draw count match damageEquipment — frozen in tests/durability.rs (vectors)
-- break: lowerCondition clamps, unequips by identity and clears owner.weapon; no condition cannot break — frozen in tests/durability.rs (vectors)
-- CWS bill: 10 per row after the cast, paid for a missing record, zeroed by spareGear, and a break between rows — frozen in tests/durability.rs (vectors)
-- the fight wears the striking weapon, breaks it at the same point, and the current blow still lands — frozen in tests/durability.rs (vectors)
-- an ordinary-wear break unequips the hand and is not the CWS bill's doing — frozen in tests/durability.rs (vectors)
-- the survivor's own powers and health thresholds replace the broken weapon's — frozen in tests/durability.rs (vectors)
-- a main-hand break promotes the surviving off hand; an off-hand break leaves the main hand — frozen in tests/durability.rs (vectors)
-- a surviving higher-slot Legendary copy counts after the hand copy breaks — frozen in tests/durability.rs (vectors)
-- a slot-21 shield keeps its potency after the main hand breaks — frozen in tests/durability.rs (vectors)
-- repeated breaks refresh every row from the current table — frozen in tests/durability.rs (vectors)
-- both weapon hands breaking ends the fight after the current blow — frozen in tests/durability.rs (vectors)
-- a break on the build's own worn weapon leaves the caller's items unchanged — frozen in tests/durability.rs (vectors)
-- repeated same-seed trials share no durability state — frozen in tests/durability.rs (vectors)
-- a wear-break before the CWS payload refreshes potency for that same cast — frozen in tests/durability.rs (vectors)
-- a CWS bill break refreshes the next row's spell power; the payload still continues — frozen in tests/durability.rs (vectors)
-- a broken weapon's pierce is gone from the next cast — frozen in tests/durability.rs (vectors)
-- a broken weapon's Arcane Surge is gone from the next cast — frozen in tests/durability.rs (vectors)
-- an off-hand wear-break refreshes the off-hand cast's power — frozen in tests/durability.rs (vectors)
-- a break on the first of three rows still walks and bills the later rows — frozen in tests/durability.rs (vectors)
-- the broken item leaves the spell-power table; the survivor's potency is the only one counted — frozen in tests/durability.rs (vectors)
-- multiple CWS rows: a break between rows does not skip the later row; both cast and both pay — frozen in tests/durability.rs (vectors)
+- wear: the exact DFU amount, the 20% floor roll and its draw count match damageEquipment — ported → ported_durability.rs (the amount and floor) + frozen in tests/durability.rs (vectors)
+- break: lowerCondition clamps, unequips by identity and clears owner.weapon; no condition cannot break — ported → ported_durability.rs + frozen in tests/durability.rs (vectors)
+- CWS bill: 10 per row after the cast, paid for a missing record, zeroed by spareGear, and a break between rows — ported → ported_durability.rs + frozen in tests/durability.rs (vectors)
+- the fight wears the striking weapon, breaks it at the same point, and the current blow still lands — ported → ported_durability.rs
+- an ordinary-wear break unequips the hand and is not the CWS bill's doing — ported → ported_durability.rs
+- the survivor's own powers and health thresholds replace the broken weapon's — ported → ported_durability.rs
+- a main-hand break promotes the surviving off hand; an off-hand break leaves the main hand — ported → ported_durability.rs
+- a surviving higher-slot Legendary copy counts after the hand copy breaks — ported → ported_durability.rs
+- a slot-21 shield keeps its potency after the main hand breaks — ported → ported_durability.rs
+- repeated breaks refresh every row from the current table — ported → ported_durability.rs
+- both weapon hands breaking ends the fight after the current blow — ported → ported_durability.rs
+- a break on the build's own worn weapon leaves the caller's items unchanged — ported → ported_durability.rs
+- repeated same-seed trials share no durability state — ported → ported_durability.rs
+- a wear-break before the CWS payload refreshes potency for that same cast — ported → ported_durability.rs
+- a CWS bill break refreshes the next row's spell power; the payload still continues — ported → ported_durability.rs
+- a broken weapon's pierce is gone from the next cast — ported → ported_durability.rs
+- a broken weapon's Arcane Surge is gone from the next cast — ported → ported_durability.rs
+- an off-hand wear-break refreshes the off-hand cast's power — ported → ported_durability.rs
+- a break on the first of three rows still walks and bills the later rows — ported → ported_durability.rs (the CWS bill row walk) + frozen in tests/durability.rs (vectors)
+- the broken item leaves the spell-power table; the survivor's potency is the only one counted — ported → ported_durability.rs
+- multiple CWS rows: a break between rows does not skip the later row; both cast and both pay — ported → ported_durability.rs
 - a resisted, absorbed or Continuous Damage cast still pays its 10 — frozen in tests/durability.rs (vectors)
 - absorbed and zero-magnitude casts still pay; a zero-damage blow pays and wears nothing — frozen in tests/durability.rs (vectors)
-- the fight draws the 20% floor roll from the injectable condition stream — frozen in tests/durability.rs (vectors)
-- a condition band crossing rebuilds the next blow's tier; a frozen piece cannot wear or break — frozen in tests/durability.rs (vectors)
-- a content-identical hand item is not removed by the other hand's break — frozen in tests/durability.rs (vectors)
-- ordinary wear uses the PRE-payload damage (Potent Vs adds to the blow, not to the wear) — frozen in tests/durability.rs (vectors)
-- durability changes only the fight's clones, and the same seed replays exactly — frozen in tests/durability.rs (vectors)
-- the fight's wear/bill/break state matches upstream replayed on its own damage sequence — frozen in tests/durability.rs (vectors)
-- a lone broken weapon has no Many Endings echo (no surviving same-ID piece); the current blow's damage (and Flow) survives — frozen in tests/durability.rs (vectors)
+- the fight draws the 20% floor roll from the injectable condition stream — ported → ported_durability.rs
+- a condition band crossing rebuilds the next blow's tier; a frozen piece cannot wear or break — ported → ported_durability.rs
+- a content-identical hand item is not removed by the other hand's break — ported → ported_durability.rs
+- ordinary wear uses the PRE-payload damage (Potent Vs adds to the blow, not to the wear) — ported → ported_durability.rs
+- durability changes only the fight's clones, and the same seed replays exactly — ported → ported_durability.rs
+- the fight's wear/bill/break state matches upstream replayed on its own damage sequence — ported → ported_durability.rs (the seed-7 replay)
+- a lone broken weapon has no Many Endings echo (no surviving same-ID piece); the current blow's damage (and Flow) survives — ported → ported_durability.rs
 
 ## `test/durabilityAccounting.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local G2/G3/G6 cases are ported; the vendored-walk replay's exact figures are oracle-derived
+**Rust:** ported_durability_accounting.rs (the hand-built aggregate, the mixed production partition, durability off, procsBeforeBreak, the end-reason priority, the G3 row walk, the budget/horizon tie, the post-kill break, the zero-condition reconciliation) + ported_cli_usage.rs (`procsBeforeBreakBasis` in both JSON emitters)
 
-- G3: every row of a blow is billed after a killing cast; the cast itself is not repeated — lost (oracle)
-- G3: bills after the kill can break the weapon; the kill still wins and nothing else lands — lost (oracle)
-- G3: a kill with no later row is the control; a kill on the last row bills exactly what it did before — lost (oracle)
-- G3: bills are paid only for the rows the Strikes gate walks (not for a miss, a zero blow or an off-hand non-whole blow) — lost (oracle)
-- G3: durability off keeps the original walk - the later rows after a kill leave no trace and no bill — lost (oracle)
-- G3: spareGear zeroes every bill, killing row or not; the ordinary-foe fight refuses such a target — lost (oracle)
-- G2: the aggregates have the stated denominators, censoring and counting (hand-built rows) — lost (oracle)
-- G2: killed, no-weapon-left and horizon-censored fights are separate counts that partition the trials — lost (oracle)
-- G2: break probability, time to first break and end condition through simulateFights — lost (oracle)
-- G2: durability off reports no durability block and an all-zero no-weapon count; `outcomes` still partitions — lost (oracle)
-- G2: paired seeds and dual wield aggregate per build, hand by hand — lost (oracle)
-- G2: each fight has exactly one end reason, in the loop's own priority — lost (oracle)
-- G6: procsBeforeBreak is the bill-only capacity, same value, labelled as such — lost (oracle)
+- G3: every row of a blow is billed after a killing cast; the cast itself is not repeated — ported → ported_durability_accounting.rs (16 condition x kill-row cases)
+- G3: bills after the kill can break the weapon; the kill still wins and nothing else lands — ported → ported_durability_accounting.rs (both break reports afterKill, the second a repeat; the echo suppressed; the intact control)
+- G3: a kill with no later row is the control; a kill on the last row bills exactly what it did before — ported → ported_durability_accounting.rs
+- G3: bills are paid only for the rows the Strikes gate walks (not for a miss, a zero blow or an off-hand non-whole blow) — ported → ported_durability_accounting.rs
+- G3: durability off keeps the original walk - the later rows after a kill leave no trace and no bill — ported → ported_durability_accounting.rs
+- G3: spareGear zeroes every bill, killing row or not; the ordinary-foe fight refuses such a target — ported → ported_durability_accounting.rs (cws_bill 0 vs 10, the refusal)
+- G2: the aggregates have the stated denominators, censoring and counting (hand-built rows) — ported → ported_durability_accounting.rs
+- G2: killed, no-weapon-left and horizon-censored fights are separate counts that partition the trials — ported → ported_durability_accounting.rs
+- G2: break probability, time to first break and end condition through simulateFights — ported → ported_durability_accounting.rs
+- G2: durability off reports no durability block and an all-zero no-weapon count; `outcomes` still partitions — ported → ported_durability_accounting.rs
+- G2: paired seeds and dual wield aggregate per build, hand by hand — frozen in tests/simulate_fight.rs, kind `paired` (112/112 hand-picked) and kind `durability` (2/2 hand-picked), where `simulate_paired_fights` runs each build's own rows; the per-hand aggregate is `durability_stats` over the pair's rows
+- G2: each fight has exactly one end reason, in the loop's own priority — ported → ported_durability_accounting.rs
+- G6: procsBeforeBreak is the bill-only capacity, same value, labelled as such — ported → ported_durability_accounting.rs
 - G6: the bound is not a cast count (upstream, no wear): the exhausting cast is real and not in floor(cond / 10) — lost (oracle)
 - G6: ordinary wear makes the bound overstate the casts a real weapon gets before it breaks — lost (oracle)
-- G6-1: both public JSON emitters carry procsBeforeBreak and its basis, and they agree — lost (oracle)
-- G3: an unregistered row after the killing row aborts the walk exactly where upstream does — lost (oracle)
-- G3: a missing CWS record is processed and billed after a kill, and before one, but never cast — lost (oracle)
-- G2: when every trial breaks there is no unbroken fight at risk: timeAtRiskWithoutBreak is null — lost (oracle)
-- G2: the blow budget and the horizon reached together are reported as the blow budget; each alone as itself — lost (oracle)
-- G2: paired builds with different weapons each fight with their own equipment — lost (oracle)
-- G2: breaks by bills after a kill count in the break probability, the first-break time and the distinct events — lost (oracle)
-- G2-1: a weapon supplied at zero condition is not a weapon lost; its break reports are repeats — lost (oracle)
-- G2-1: weaponsBroken equals the distinct break reports of every fight (the reconciliation law) — lost (oracle)
+- G6-1: both public JSON emitters carry procsBeforeBreak and its basis, and they agree — ported → ported_cli_usage.rs (`both_public_json_emitters_carry_procs_before_break_and_its_basis`)
+- G3: an unregistered row after the killing row aborts the walk exactly where upstream does — ported → ported_durability_accounting.rs
+- G3: a missing CWS record is processed and billed after a kill, and before one, but never cast — ported → ported_durability_accounting.rs
+- G2: when every trial breaks there is no unbroken fight at risk: timeAtRiskWithoutBreak is null — ported → ported_durability_accounting.rs (`an_all_breaking_batch_has_no_at_risk_fight_and_the_mirror_has_no_first_break`)
+- G2: the blow budget and the horizon reached together are reported as the blow budget; each alone as itself — ported → ported_durability_accounting.rs
+- G2: paired builds with different weapons each fight with their own equipment — frozen in tests/simulate_fight.rs, kind `paired` (112/112 hand-picked): `simulate_paired_fights` takes no shared `weapon`, so each entry's own wielded weapon is the one fought with; the frozen rows are the two builds' results
+- G2: breaks by bills after a kill count in the break probability, the first-break time and the distinct events — ported → ported_durability_accounting.rs (the production 40-seed batch)
+- G2-1: a weapon supplied at zero condition is not a weapon lost; its break reports are repeats — ported → ported_durability_accounting.rs
+- G2-1: weaponsBroken equals the distinct break reports of every fight (the reconciliation law) — ported → ported_durability_accounting.rs (the hand-built rows and the three production batches)
 
 ## `test/echoDuplicate.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local echo/trace cases are ported; the upstream-presence differential is lost
+**Rust:** ported_echo_duplicate.rs (every local case); the upstream event-presence case is lost
 
-- G5: main striker breaks; the off hand with the same echo ID keeps the echo — lost (oracle)
-- G5: off-hand striker breaks; the main hand with the same echo ID keeps the echo — lost (oracle)
-- G5: a broken striker with no echo on the survivor suppresses the echo; trace shows no event — lost (oracle)
-- G5: a what-if-only echo on the striker is not resurrected by an item on the survivor — lost (oracle)
-- G5: no-break duplicate-ID control keeps the echo — lost (oracle)
-- G5: a no-break blow keeps the striking weapon's echo even when the other hand has none — lost (oracle)
-- G5: with two echo powers, only the surviving same-ID echo remains eligible — lost (oracle)
+- G5: main striker breaks; the off hand with the same echo ID keeps the echo — ported → ported_echo_duplicate.rs
+- G5: off-hand striker breaks; the main hand with the same echo ID keeps the echo — ported → ported_echo_duplicate.rs
+- G5: a broken striker with no echo on the survivor suppresses the echo; trace shows no event — ported → ported_echo_duplicate.rs
+- G5: a what-if-only echo on the striker is not resurrected by an item on the survivor — ported → ported_echo_duplicate.rs
+- G5: no-break duplicate-ID control keeps the echo — ported → ported_echo_duplicate.rs
+- G5: a no-break blow keeps the striking weapon's echo even when the other hand has none — ported → ported_echo_duplicate.rs
+- G5: with two echo powers, only the surviving same-ID echo remains eligible — ported → ported_echo_duplicate.rs
 - G5: upstream and local agree on which breaking blows still echo (event presence only) — lost (oracle)
 
 ## `test/elemental.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local once/scaling cases are ported; the lootBlow differential is lost
+**Rust:** ported_card.rs (the once, the critical, the scaling, the bows, the off-hand share, the wraps, C1/C2); the upstream lootBlow increment is lost
 
-- once: +3/+6/+10 add exactly their value to every roll, not twice it — lost (oracle)
-- once: the flat is inside the blow, so a critical multiplies it (once) — lost (oracle)
-- scaling: mastery does not scale the flat, the martial path and the Firmament do (once) — lost (oracle)
+
+- once: +3/+6/+10 add exactly their value to every roll, not twice it — ported → ported_card.rs (`the_elemental_affix_adds_exactly_its_value_to_every_roll_once`)
+- once: the flat is inside the blow, so a critical multiplies it (once) — ported → ported_card.rs (`the_elemental_flat_is_inside_the_blow_so_a_critical_multiplies_it_once`)
+- scaling: mastery does not scale the flat, the martial path and the Firmament do (once) — ported → ported_card.rs (`the_elemental_flat_scales_by_the_martial_path_and_firmament_once_never_mastery`: 10 / 10 / 11.5 / 13.000000000000007 / both 14.92857142857143)
 - upstream: the increment equals lootBlow's own addition for every element and value — lost (oracle)
-- a bow and a blunt weapon add it once too (a long bow's pull scales it once) — lost (oracle)
-- an off-hand blow takes its share of the (single) flat — lost (oracle)
-- Hand Wraps carry one addition onto the fist blow — lost (oracle)
-- C2: a boss trait resolves the whole blow once - the affix is not quartered as a spell — lost (oracle)
+- a bow and a blunt weapon add it once too (a long bow's pull scales it once) — ported → ported_card.rs (`a_bow_and_a_blunt_weapon_add_the_flat_once_and_a_long_bows_pull_scales_it_once`: 10 / 15 / 10)
+- an off-hand blow takes its share of the (single) flat — ported → ported_card.rs (`an_off_hand_blow_takes_its_share_of_the_single_flat`: 95.28431250000001 vs 87.60615625, the 7.678156250000015 delta)
+- Hand Wraps carry one addition onto the fist blow — ported → ported_card.rs (`a_hand_wraps_elemental_affix_lands_once_on_the_fist_blow`: +9 on the fist blow)
+- C2: a boss trait resolves the whole blow once - the affix is not quartered as a spell — ported → ported_card.rs (`a_boss_trait_resolves_the_whole_blow_once_and_the_affix_is_not_quartered`: the 10 damage delta, the 10.164214285714284 blade and 4.965187499999999 blunt per-swing deltas)
 - a spell, a proc and a DoT are separate from the affix — lost (oracle)
-- C1: the allowance receives the corrected claim, once — lost (oracle)
-- a weapon with no affix is unchanged by any of this — lost (oracle)
+- C1: the allowance receives the corrected claim, once — ported → ported_card.rs (`the_allowance_receives_the_corrected_claim_once`: perSwing +10.164214285714284, the ceiling 17.559984615384614 -> 27.776323076923074)
+- a weapon with no affix is unchanged by any of this — ported → ported_card.rs (`a_weapon_with_no_affix_is_unchanged_by_any_of_this`: the classic longsword 5..19, elemental 0)
 
 ## `test/enchantPlan.test.js`
 
-**Class:** local unit/invariant — NOT ported (gap)
-**Rust:** tests/enchant_plan.rs vectors only
+**Class:** local unit/invariant — ported
+**Rust:** ported_enchant_plan.rs (the eight named invariants) + tests/enchant_plan.rs vectors (kind `plan`, 149/149 hand-picked: `weapon 123, soulGem: true, target: gate()` is one of them, `tools/rust-planner-vectors.mjs:215-230`)
 
-- a two-handed weapon has no shield, a one-handed one does — not ported (gap)
-- base budgets are the template points, and the soul gem adds 5,000 to each — not ported (gap)
-- no piece spends past its budget, its item cap, or repeats one setting — not ported (gap)
-- the one-piece effects are placed on one piece, and skills stack across pieces — not ported (gap)
-- strike procs respect the weapon condition over the gate fight — not ported (gap)
-- strike enchantments only sit on the weapon — not ported (gap)
-- the plan names the carried baseline beside the card plan figures — not ported (gap)
-- the weapon-type matrix prices every family on its best weapon — not ported (gap)
+- a two-handed weapon has no shield, a one-handed one does — ported → ported_enchant_plan.rs
+- base budgets are the template points, and the soul gem adds 5,000 to each — ported → ported_enchant_plan.rs (the 18 base budgets, the soul 5000 on each; also frozen as the `gear`/`plan` vectors)
+- no piece spends past its budget, its item cap, or repeats one setting — ported → ported_enchant_plan.rs
+- the one-piece effects are placed on one piece, and skills stack across pieces — ported → ported_enchant_plan.rs
+- strike procs respect the weapon condition over the gate fight — ported → ported_enchant_plan.rs
+- strike enchantments only sit on the weapon — ported → ported_enchant_plan.rs
+- the plan names the carried baseline beside the card plan figures — ported → ported_enchant_plan.rs (the carried figure identity, 815.9239889191593, against the card's 815.4467506734277); the `plan` vector row `weapon 123, soulGem: true, target: gate()` holds the same plan's `carriedBaseDps`/`cardPlanDps` at the live build
+- the weapon-type matrix prices every family on its best weapon — ported → ported_enchant_plan.rs (plus the frozen `matrix` kind, 5/5 hand-picked)
 
 ## `test/enchants.test.js`
 
 **Class:** local unit/invariant — ported
-**Rust:** ported_enchants.rs
+**Rust:** ported_enchants.rs (the CWS pricing and the DoT tick from the synthetic book's records)
 
 - EnhancesSkill is +15 per row, on top of the softcap — ported → ported_enchants.rs
-- Cast When Strikes prices the spell and adds its DPS to the weapon — ported → ported_enchants.rs
+- Cast When Strikes prices the spell and adds its DPS to the weapon — ported → ported_enchants.rs (94.87725 a proc, enchantDps 134.45186918604654, total 286.523373360167, procsBeforeBreak 100)
 - Potent Vs is a flat +5 on the matching affinity only — ported → ported_enchants.rs
 - a weapon with no enchantments adds nothing — ported → ported_enchants.rs
-- a Cast When Strikes DoT is priced per tick, not as its whole duration every hit — ported → ported_enchants.rs
+- a Cast When Strikes DoT is priced per tick, not as its whole duration every hit — ported → ported_enchants.rs (the 195.36 tick, 39.072 DPS)
 
 ## `test/enemyType.test.js`
 
@@ -642,30 +679,32 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/equippedBuild.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local equipped==with(edit) cases are ported; the upstream differential is lost
+**Rust:** ported_equipped_build.rs (equipped == with(edit) for every kind, two powers share one pct, imprint + lines); the upstream differential cases are lost
 
-- 1. the local power table is the game's: every imprint record agrees with powerOf(id) on the fields it states — lost (oracle)
-- 2. equipped == with(edit): every power kind, every configuration, exactly — lost (oracle)
-- 2b. equipped == with(edit) across the supported hold configurations — lost (oracle)
-- 2c. Potent Vs / Low Damage Vs: equipped rows == with({ potentVs }), matched by the foe's AFFINITY — lost (oracle)
-- 2d. modifiers compose: an imprint + Potent Vs + a slayer line + a loot what-if on one item equal the chained edits — lost (oracle)
+- 1. the local power table is the game's: every imprint record agrees with powerOf(id) on the fields it states — frozen in tests/firmament_prices.rs / the generated power table (vectors)
+- 2. equipped == with(edit): every power kind, every configuration, exactly — ported → ported_equipped_build.rs
+- 2b. equipped == with(edit) across the supported hold configurations — ported → ported_equipped_build.rs (`equipped_equals_with_edit_across_the_hold_configurations`: one-/two-handed, pair, long bow, backstab 1 and 0.5; the dual main-hand imprint and its off-hand card)
+- 2c. Potent Vs / Low Damage Vs: equipped rows == with({ potentVs }), matched by the foe's AFFINITY — ported → ported_cws_corrections.rs (the affinity matching) + ported_equipped_build.rs (the composition)
+- 2d. modifiers compose: an imprint + Potent Vs + a slayer line + a loot what-if on one item equal the chained edits — ported → ported_equipped_build.rs
 - 3. equipped Legendary powers and imprints match upstream's worn-item blow — lost (oracle)
 - 4. equipped Potent Vs / Low Damage Vs match upstream, a miss included, with trait and cap — lost (oracle)
 - 5. several modifiers on one worn item: flow + Potent Vs + a slayer and an elemental line, with a trait and a cap — lost (oracle)
 - 6. the pre-2.11a behaviour is rejected: an equipped power was ignored, a Potent Vs was priced outside the blow — lost (oracle)
-- 7. there is no second damage formula for an imprint: the allowance reads the imprinted card — lost (oracle)
+- 7. there is no second damage formula for an imprint: the allowance reads the imprinted card — ported → ported_equipped_build.rs (`the_allowance_reads_the_imprinted_card_through_the_purse_and_ignores_a_scale_option`: a purse is the same with or without `{mult, flat}`, and the imprinted card's purse offers more through the blow); `a_fight_what_if_is_the_equipped_item_and_pricing_a_carried_power_again_changes_nothing` holds the fight-level identity with its literals (ttk 480.13775510204084, dps 24.99282731358985)
 
 ## `test/fight.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local axe/blunt threshold and the attacker-health effects are ported; the differential cases are lost
+**Rust:** ported_fight_thresholds.rs (axe pays only below half, blunt at and above, each of the seven shares; Frenzy reads the attacker's health); the sampled cases are lost
 
-- 1. axe and blunt mastery across the half line equal upstream's own weaponPastPct, exactly — lost (oracle)
+- 1. axe and blunt mastery across the half line equal upstream's own weaponPastPct, exactly — ported → ported_fight_thresholds.rs (axe 18 at 0.49/0.4/0.2 and 0 at 0.5+; blunt the mirror); the upstream differential is lost
 - 2. venom is doubled below the half line - each share against the worn-item blow — lost (oracle)
-- 3. execute around its threshold (Sweet Mother's Kiss: below 25%) — lost (oracle)
-- 4. the attacker-health effects do not move with the foe's health (rage and Berserker) — lost (oracle)
-- 5. the thresholds compose with critical hits, the trait and the cap — lost (oracle)
+- 3. execute around its threshold (Sweet Mother's Kiss: below 25%) — frozen in tests/blow_outcomes.rs (the threshold vectors) + ported_carry.rs (the .25 in bounds)
+- 4. the attacker-health effects do not move with the foe's health (rage and Berserker) — ported → ported_fight_thresholds.rs
+- 5. the thresholds compose with critical hits, the trait and the cap — frozen in tests/blow_outcomes.rs (vectors)
 - 6. a whole fight where the health really falls: the walk against a seeded blow-by-blow — lost (oracle)
-- 7. a fight what-if is the equipped item: an execute priced equals the item carrying it — lost (oracle)
+- 7. a fight what-if is the equipped item: an execute priced equals the item carrying it — ported → ported_equipped_build.rs (the fight what-if equals the equipped item; the plain fight's two equal segments)
 
 ## `test/fightDifferential.test.js`
 
@@ -693,10 +732,10 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/firmamentBlow.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
-**Rust:** the live firmamentPowers blow hook needs the vendored tree
+**Class:** local invariant — the carry/ward behaviour on a held weapon is ported; the vendored-tree live hook is lost
+**Rust:** ported_carry.rs (the [132,101,131,132] carry vs [132,101,131,131] estimate, through `weapon_blow`)
 
-- ORACLE: live Firmament blows on a held weapon carry; a warded blow does not spend the carry — lost (oracle)
+- ORACLE: live Firmament blows on a held weapon carry; a warded blow does not spend the carry — ported → ported_carry.rs (the local blow; the vendored tree stub is the lost oracle half)
 
 ## `test/flowDifferential.test.js`
 
@@ -742,7 +781,8 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - a shield is a distinct legal scenario: one more armour slot — ported → ported_gear_profile.rs
 - single-weapon, dual-wield and fist builds keep the legal budget (C3/C1 unchanged) — ported → ported_gear_profile.rs
 - the damage mechanics are untouched: only the budget changed — ported → ported_gear_profile.rs
-- the gate still sits on the relay allowance, not the uncapped profile (C1) — ported → ported_gear_profile.rs
+- the gate still sits on the relay allowance, not the uncapped profile (C1) — ported → ported_gear_profile.rs (the level-45 gate's allowance level/phases) ; the numeric sustained figure is the allowance's own (`ported_relay.rs`)
+- the legal two-hand blade sheet is 250/370/25 and the fists are 530/720 — ported → ported_gear_profile.rs (`the_legal_two_hand_blade_sheet_is_250_370_25_and_the_fists_are_530_720`)
 
 ## `test/golden-upstream.test.js`
 
@@ -779,18 +819,19 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/imprintLifetime.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the production `simulateFight` cases are ported; the vendored-worn-item case is lost
+**Rust:** ported_imprint_lifetime.rs (the priced/equipped/off-hand/execute/survivor cases and the CWS limitation); the vendored worn-item case is lost
 
 - G4: upstream - an imprint is read from the worn item and leaves with it — lost (oracle)
-- G4: a priced imprint rides the breaking blow and dies with the main-hand carrier — lost (oracle)
-- G4: a priced potentVs rides the breaking blow and dies with the main-hand carrier — lost (oracle)
-- G4: a priced loot flat rides the breaking blow and dies with the main-hand carrier — lost (oracle)
-- G4: an off-hand break leaves the priced edits on the surviving main hand — lost (oracle)
-- G4: a priced execute imprint is in the thresholds before the carrier breaks and gone after — lost (oracle)
-- G4: an equipped imprint on the surviving hand is its own item and stays — lost (oracle)
-- G4: character-level scenario inputs survive the carrier break (potency/pierce are not carrier-bound) — lost (oracle)
-- G4: character-level flowStacks survives the carrier break (guards against stripping adjacent fields) — lost (oracle)
-- G4 limitation: priced CWS spell-power edits remain unsupported (separate from the carrier fix) — lost (oracle)
+- G4: a priced imprint rides the breaking blow and dies with the main-hand carrier — ported → ported_imprint_lifetime.rs
+- G4: a priced potentVs rides the breaking blow and dies with the main-hand carrier — ported → ported_imprint_lifetime.rs
+- G4: a priced loot flat rides the breaking blow and dies with the main-hand carrier — ported → ported_imprint_lifetime.rs
+- G4: an off-hand break leaves the priced edits on the surviving main hand — ported → ported_imprint_lifetime.rs
+- G4: a priced execute imprint is in the thresholds before the carrier breaks and gone after — ported → ported_imprint_lifetime.rs
+- G4: an equipped imprint on the surviving hand is its own item and stays — ported → ported_imprint_lifetime.rs
+- G4: character-level scenario inputs survive the carrier break (potency/pierce are not carrier-bound) — ported → ported_imprint_lifetime.rs
+- G4: character-level flowStacks survives the carrier break (guards against stripping adjacent fields) — frozen in tests/simulate_fight.rs (the flow vectors) + ported_imprint_lifetime.rs (the potency/pierce analogue)
+- G4 limitation: priced CWS spell-power edits remain unsupported (separate from the carrier fix) — ported → ported_imprint_lifetime.rs
 
 ## `test/imprints.test.js`
 
@@ -853,15 +894,17 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/longBow.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the card's pull is ported; the outcome-by-outcome differentials are lost
+**Rust:** ported_card.rs (the pulled maximum and the short bow's plain one); the differentials are lost
 
 - long bow: the pull sits after the finished blow - outcome by outcome against upstream — lost (oracle)
 - long bow: per-swing means (crits included) against upstream, and the controls are untouched — lost (oracle)
-- long bow: the card shows the pulled blow, the rolls stay the card's own — lost (oracle)
+- long bow: the card shows the pulled blow, the rolls stay the card's own — ported → ported_card.rs (pull 1.5, fast 0, maximum 50 against a plain max of 33; a short bow's maximum is its plain 31)
 
 ## `test/lootCarry.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the carry:false floor stream is ported; the carried-stream differentials are lost
+**Rust:** ported_loot_carry.rs (the carry:false recorded stream and the carry:true difference); the vendored carried-stream cases are lost
 
 - 1. a held item carries the loot share: 25% slayer, one remainder, misses do not advance it — lost (oracle)
 - 2. slayer + bane are ONE carried share; mastery then loot are TWO independent remainders — lost (oracle)
@@ -869,7 +912,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - 3b. LOCAL: the long-run carried Firmament mean converges to the exact share — lost (oracle)
 - 4. the estimate path is untouched: `carried` never consumes a fight remainder — lost (oracle)
 - 5. default seeded fights match the held-item oracle; carry:false still floors — lost (oracle)
-- 6. explicit carry:false preserves the original seeded floor stream — lost (oracle)
+- 6. explicit carry:false preserves the original seeded floor stream — ported → ported_loot_carry.rs
 - 7. default sampled relay matches the vendored held-item damage per scheduled attack — lost (oracle)
 - 8. a base of 0 stays 0 under carry:true: the elemental flat is not added on a damage <= 0 blow — lost (oracle)
 
@@ -892,17 +935,18 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/memCap.test.js`
 
-**Class:** tooling — delete
+**Class:** tooling — ported into `rust/xtask/src/cap.rs` (the tool it tested is `tools/rust-mutate.mjs`)
+**Rust:** `rust/xtask/src/cap.rs` (12 `#[test]`s; run by `cargo test -p xtask`)
 
-- parseSize reads G, M, K and bare MiB numbers, and refuses anything else — delete
-- default split: 32 GiB and 16 cores give 8 workers of 2 GiB, inside half of RAM — delete
-- default drops workers until each share is at least MIN_CAP — delete
-- workers times cap never exceeds half of RAM, across a grid of machines — delete
-- an explicit --max-mem sets the cap and fits the workers into the budget — delete
-- an explicit --jobs and --max-mem that break the budget are refused, not changed — delete
-- an explicit --jobs whose share is under MIN_CAP is refused unless --max-mem is given — delete
-- --no-mem-cap plans no cap — delete
-- wrap: systemd sets MemoryMax, no swap, and the OOM score; prlimit sets RLIMIT_DATA; none is a no-op — delete
+- parseSize reads G, M, K and bare MiB numbers, and refuses anything else — ported → xtask/cap.rs::parse_size_reads_g_m_k_and_bare_mib
+- default split: 32 GiB and 16 cores give 8 workers of 2 GiB, inside half of RAM — ported → xtask/cap.rs::default_split_is_eight_workers_of_two_gib_on_32_gib
+- default drops workers until each share is at least MIN_CAP — ported → xtask/cap.rs::default_drops_workers_until_each_share_is_min_cap
+- workers times cap never exceeds half of RAM, across a grid of machines — ported → xtask/cap.rs::workers_times_cap_never_exceeds_half_of_ram
+- an explicit --max-mem sets the cap and fits the workers into the budget — ported → xtask/cap.rs::explicit_max_mem_sets_the_cap_and_fits_the_workers
+- an explicit --jobs and --max-mem that break the budget are refused, not changed — ported → xtask/cap.rs::a_budget_breaking_jobs_and_max_mem_are_refused_not_changed
+- an explicit --jobs whose share is under MIN_CAP is refused unless --max-mem is given — ported → xtask/cap.rs::an_explicit_jobs_under_min_cap_is_refused_unless_max_mem_is_given
+- --no-mem-cap plans no cap — ported → xtask/cap.rs::there_is_no_uncapped_plan (the JS `--no-mem-cap` is deliberately not ported)
+- wrap: systemd sets MemoryMax, no swap, and the OOM score; prlimit sets RLIMIT_DATA; none is a no-op — ported → xtask/cap.rs::wrap_sets_the_scope_limits_and_passes_the_command_through + wrap_prlimit_is_rlimit_data_and_none_is_a_no_op
 
 ## `test/model.test.js`
 
@@ -954,11 +998,11 @@ capped rate plus the proc component, not merely shorter than the allowance.
 ## `test/planners14631.test.js`
 
 **Class:** CLI differential — stage 3 snapshots, plus the local pins ported here
-**Rust:** tests/planners.rs, tests/planner_mutants.rs (the build law) + ported_cli_usage.rs (--game-build acceptance); the page bytes: stage 3 snapshots
+**Rust:** tests/planners.rs, tests/planner_mutants.rs (the build law) + ported_enchant_plan.rs (the ranking flip and the max-run channel) + ported_cli_usage.rs (--game-build acceptance); the page bytes: stage 3 snapshots
 
-- the planner modules price the shipped build a caller names — stage 3 snapshot + local pins
-- every planner command accepts --game-build and the default is the live build — stage 3 snapshot + local pins
-- a refused command still refuses, and a command that is not a planner is unchanged — stage 3 snapshot + local pins
+- the planner modules price the shipped build a caller names — ported → ported_enchant_plan.rs (`the_imprint_ranking_moves_its_order_with_the_build_and_every_row_is_sorted_by_its_price` and `a_max_run_card_moves_with_the_build_and_a_refused_command_still_refuses`) + stage 3 snapshot
+- every planner command accepts --game-build and the default is the live build — ported → ported_cli_usage.rs (`the_planners_take_game_build_and_a_non_planner_is_unchanged` and `game_build_is_rejected_by_every_command_that_does_not_read_it`) + stage 3 snapshot
+- a refused command still refuses, and a command that is not a planner is unchanged — ported → ported_cli_usage.rs (`the_planners_take_game_build_and_a_non_planner_is_unchanged`: `saves` refuses the flag, so its output cannot move) + stage 3 snapshot
 
 ## `test/postBreakSchedule.test.js`
 
@@ -972,19 +1016,20 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - 6. different ticks (${name}): the remaining ticks of the in-flight swing run at the survivor's tick — lost (oracle)
 - 7. the off hand's held burden is part of the swing in flight — lost (oracle)
 - 8. controls: no break - durability on = off, the first two pair blows equal the machine, and the pre-break pair timeline drifts by exactly the averaged held burden — lost (oracle)
-- 9. the survivor's own cadence, hit frame, powers and thresholds govern every later blow — lost (oracle)
+- 9. the survivor's own cadence, hit frame, powers and thresholds govern every later blow — ported → ported_carry.rs (the survivor's .25 in `bounds`); the machine timing is lost (frozen partly in tests/simulate_fight.rs)
 
 ## `test/pricing.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the no-change identity and the audited figures are ported; the upstream differential is lost
+**Rust:** ported_pricing.rs (the no-change identity for every configuration, the audited pair/dual/backstab, the backstab-flat behaviour); the upstream differential sections are lost
 
-- 1. no change: pricing evaluates to the canonical analysis, for every supported configuration — lost (oracle)
-- 1b. the audit's discrepancies are gone: pair, dual and backstab at no change are exactly the analysis — lost (oracle)
-- 2. a what-if is the same line on the item: pct = a slayer line, flat = an elemental line (local invariant) — lost (oracle)
-- 2b. in a dual build the what-if rides the main-hand item; a pair is one item for both guns — lost (oracle)
+- 1. no change: pricing evaluates to the canonical analysis, for every supported configuration — ported → ported_pricing.rs
+- 1b. the audit's discrepancies are gone: pair, dual and backstab at no change are exactly the analysis — ported → ported_pricing.rs (499.89 / 1016.39 / 891.74)
+- 2. a what-if is the same line on the item: pct = a slayer line, flat = an elemental line (local invariant) — ported → ported_pricing.rs (the eight figures equal across the line and the what-if, for one-handed/two-handed/bow)
+- 2b. in a dual build the what-if rides the main-hand item; a pair is one item for both guns — ported → ported_pricing.rs (the dual off hand unchanged, the pair's gain the mean of the hands' 3.800877192982398); the pair/dual vectors are frozen in tests/blow_outcomes.rs
 - 3. Potent Vs on a landed blow matches upstream: main hand, off hand (weight 0.8), trait, cap, bow, backstab — lost (oracle)
 - 4. a loot line (percentage + flat) on the blow matches upstream, in the game's order, with trait and cap — lost (oracle)
-- 5. W-LOOT-CARRY: the carried metric is the held item's stream; the card still floors each blow — lost (oracle)
+- 5. W-LOOT-CARRY: the carried metric is the held item's stream; the card still floors each blow — frozen in tests/allowance.rs + ported_loot_carry.rs (the floor stream)
 
 ## `test/probe.test.js`
 
@@ -1006,28 +1051,28 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - a mid-fight join reports since-join damage and keeps the whole kill total — ported → ported_probe.rs
 - the player snapshot names the weapon and imprint — ported → ported_probe.rs
 - a phase bar jump or boss heal does not split one gate fight — ported → ported_probe.rs
-- a boss heal is added to the landed total — ported → ported_probe.rs
+- a boss heal is added to the landed total — ported → ported_probe.rs (`a_boss_heal_is_added_to_the_landed_total`: bossHeal 2825, damage 102825)
 
 ## `test/procBudget.test.js`
 
 **Class:** local unit/invariant — ported
-**Rust:** ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
+**Rust:** ported_proc_budget.rs (the local invariants: tick 555, cap 600, dotDpsMax 120, the dual/Pistolet round, the bands, the no-proc pin, the aliases); ported_waivers.rs (the W-PROC-BUDGET pin)
 
-- 3.7b: one DoT round is one claim - the card and the allowance cap the same summed round — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- 3.7a: the DoT round is 5 s in the allowance and in the spell library alike (two homes, one value) — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- 3.7c: a dual pair claims ONE DoT round, from one merged entry — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- pin: a single-hand DoT card and a no-DoT pair price the round once (unchanged by 3.7c) — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- 3.7 band: the dual DoT pair has bracketing enchant and ceiling total DPS bands, but no sustained band — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- 3.7 band: a Pistolet pair claims one merged DoT round and has enchant and ceiling total DPS bands, but no sustained band — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- Phase 2: raw card totals follow the vendored relay on a saturated proc schedule — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- Phase 2: ordinary foes keep the old raw totals and bands — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- Phase 2: declared allowance without a run still has no total kill time — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- waiver pin (W-PROC-BUDGET): the ceiling still prices CWS procs on top of the capped weapon figure — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- M44: the ceiling aliases are the same numbers as the fields they name — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- M44: the ceiling can promise a kill the allowance refuses - named, and printed beside it — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- Phase 2: a censored kill stays null in the raw card and CLI JSON — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- M44: the gap note names its direction - the ceiling is not always the shorter figure — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
-- M44: without an allowance the kill time is labelled as the per-hit-capped ceiling — ported → ported_waivers.rs (the W-PROC-BUDGET pin); the rest needs the oracle
+- 3.7b: one DoT round is one claim - the card and the allowance cap the same summed round — ported → ported_proc_budget.rs
+- 3.7a: the DoT round is 5 s in the allowance and in the spell library alike (two homes, one value) — ported → ported_proc_budget.rs
+- 3.7c: a dual pair claims ONE DoT round, from one merged entry — ported → ported_proc_budget.rs (plus the off-hand-only round and the hand-magnitude swap)
+- pin: a single-hand DoT card and a no-DoT pair price the round once (unchanged by 3.7c) — ported → ported_proc_budget.rs (the bare pair with no book, and the (4,0) instant pair)
+- 3.7 band: the dual DoT pair has bracketing enchant and ceiling total DPS bands, but no sustained band — ported → ported_proc_budget.rs
+- 3.7 band: a Pistolet pair claims one merged DoT round and has enchant and ceiling total DPS bands, but no sustained band — ported → ported_proc_budget.rs
+- Phase 2: raw card totals follow the vendored relay on a saturated proc schedule — lost (oracle): the vendored relay replay
+- Phase 2: ordinary foes keep the old raw totals and bands — ported → ported_proc_budget.rs
+- Phase 2: declared allowance without a run still has no total kill time — ported → ported_proc_budget.rs (the null claim aliases and the ceiling fallback)
+- waiver pin (W-PROC-BUDGET): the ceiling still prices CWS procs on top of the capped weapon figure — ported → ported_waivers.rs (the W-PROC-BUDGET pin)
+- M44: the ceiling aliases are the same numbers as the fields they name — ported → ported_proc_budget.rs (the single, dual, Pistolet and pin cards)
+- M44: the ceiling can promise a kill the allowance refuses - named, and printed beside it — the label text is the report's (tools/CLI); the numeric relation `ceilingTotalTtk < claimTotalTtk` is ported → ported_proc_budget.rs (`the_ceiling_can_promise_a_kill_the_allowance_refuses`: 22.899338161413798 vs 75.69429833789175) — the printed labels are held by the CLI snapshots
+- Phase 2: a censored kill stays null in the raw card and CLI JSON — ported → ported_proc_budget.rs (the raw card: null claim, finite ceiling, shared sustained figure); the printed CLI labels are held by the CLI snapshots
+- M44: the gap note names its direction - the ceiling is not always the shorter figure — ported → ported_proc_budget.rs (`a_weak_fixture_can_make_the_allowance_the_shorter_figure`: the claim is 20.308226383336848 s against the ceiling's 21.3770111274142 s, the reverse direction); the label text itself is the report's, not asserted
+- M44: without an allowance the kill time is labelled as the per-hit-capped ceiling — ported → ported_proc_budget.rs (`without_an_allowance_the_kill_time_is_the_capped_ceiling_and_the_claim_is_null`: totalTtk == ceilingTotalTtk == 72.94153683869717, claimSustainedDps null); the label text itself is the report's, not asserted
 
 ## `test/purse.test.js`
 
@@ -1112,68 +1157,71 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/relayClaimFight.test.js`
 
-**Class:** local unit/invariant — NOT ported (gap)
-**Rust:** tests/relay_fight.rs vectors only
+**Class:** local unit/invariant — ported
+**Rust:** ported_relay_fight.rs (the relay-fight tests) plus tests/relay_fight.rs vectors
 
-- 1. a seeded relay fight: every traced claim matches the vendored relay — not ported (gap)
-- 2. saturation: a build over the refill is limited by the bucket, and the excess is clipped — not ported (gap)
-- 3. deterministic replay, fixed seeds and the trial distribution — not ported (gap)
-- 4. guards: fists are refused, one Many Endings is supported, a synthetic two-echo is not — not ported (gap)
-- 5. a fixed shield and a wounded-boss join change the claim state, not the law — not ported (gap)
-- 6. a group fight uses one player's share as the relay pool — not ported (gap)
-- 7. a dual-wield relay fight claims both hands through the same engine — not ported (gap)
-- 8. elapsed time: a kill, the horizon and the blow budget are different clocks — not ported (gap)
-- 9. trial aggregation: output DPS over every trial, conditional TTK over kills — not ported (gap)
-- 10. Flow: read before the blow, charge on whole blows, cap and refresh — not ported (gap)
-- 11. a Potent Vs miss is a positive-damage claim, not skipped — not ported (gap)
-- 12. Many Endings and Flow coexist across the two hands — not ported (gap)
-- 13. the ward suppresses Flow and the claim; the exact shield boundary does not — not ported (gap)
-- 14. the Flow charge is independent of the relay claim verdict — not ported (gap)
-- 15. with carry:false a build with neither mechanic remains bit-identical to Stage 3.3 — not ported (gap)
-- durability is refused on a relay fight; omitted and false are unchanged — not ported (gap)
+- 1. a seeded relay fight: every traced claim matches the vendored relay — ported → ported_relay_fight (identities and the seed-7 stream; the claim-for-claim game replay is lost with the oracle)
+- 2. saturation: a build over the refill is limited by the bucket, and the excess is clipped — ported → ported_relay_fight
+- 3. deterministic replay, fixed seeds and the trial distribution — ported → ported_relay_fight
+- 4. guards: fists are refused, one Many Endings is supported, a synthetic two-echo is not — ported → ported_relay_fight.rs (plus the ranged both hands, the events seam, durability on both entries, and the non-relay null)
+- 5. a fixed shield and a wounded-boss join change the claim state, not the law — frozen in tests/relay_fight.rs (the target/law vectors)
+- 6. a group fight uses one player's share as the relay pool — frozen in tests/relay_fight.rs (the target vectors)
+- 7. a dual-wield relay fight claims both hands through the same engine — ported → ported_relay_fight.rs (both hands claim; the exact dual stream is frozen in tests/relay_fight.rs)
+- 8. elapsed time: a kill, the horizon and the blow budget are different clocks — ported → ported_relay_fight.rs (the first-attack miss, the trailing miss and the kill clocks); the rows are also frozen in tests/relay_fight.rs
+- 9. trial aggregation: output DPS over every trial, conditional TTK over kills — ported → ported_relay_fight.rs (the censored and killing 20-seed batches)
+- 10. Flow: read before the blow, charge on whole blows, cap and refresh — frozen in tests/relay_fight.rs (the `flow` vectors)
+- 11. a Potent Vs miss is a positive-damage claim, not skipped — ported → ported_relay_fight.rs (20 attacks, 20 claims, the miss claims 5)
+- 12. Many Endings and Flow coexist across the two hands — frozen in tests/relay_fight.rs (the script/batch vectors)
+- 13. the ward suppresses Flow and the claim; the exact shield boundary does not — frozen in tests/relay_fight.rs, kind `single`, the `target.warded = i % 17 === 0` sweep (216 cases, `tools/rust-relay-vectors.mjs:46`) and the `script` shield rows (`shieldUntil ∈ {0, 0.5, 5, 5.000001}`, :123)
+- 14. the Flow charge is independent of the relay claim verdict — frozen in tests/relay_fight.rs, kind `flow` (5/5 hand-picked; the read/charge/refresh rows)
+- 15. with carry:false a build with neither mechanic remains bit-identical to Stage 3.3 — frozen in tests/relay_fight.rs, kind `single`/`batch` with `carry: false` (the `carry` branch values in MANIFEST)
+- durability is refused on a relay fight; omitted and false are unchanged — frozen in tests/relay_fight.rs (the refusal vectors)
 
 ## `test/relayDotDifferential.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local shape is ported; the vendored claim replay is lost
+**Rust:** the local facts (cast-before-blow, cast kill) are in ported_relay_dot_fight.rs; the vendored replay is lost
 
-- 7. a late first cast: the round clock does not bill rounds retroactively — lost (oracle)
+- 7. a late first cast: the round clock does not bill rounds retroactively — frozen in tests/relay_fight.rs (the round-clock vectors); the events-seam replay is lost
 - 0. NEGATIVE CONTROL: a one-draw shift in the cast script makes the claims diverge — lost (oracle)
 - 0b. NEGATIVE CONTROL: the comparison detects an ordering swap and a split merged claim — lost (oracle)
-- 1. CWS direct damage only: one cast claim, before the blow claim at the same time — lost (oracle)
-- 2. CWS + DoT: the cast's first round rides the cast claim, later rounds one claim per 5 s — lost (oracle)
-- 3. CWS + Many Endings: the echo stays in the blow claim, the cast claim is its own — lost (oracle)
-- 4. a cast inside a shield: the oracle refuses it at the CastWhenStrikes gate, the local refuses it too — lost (oracle)
-- 5. a shielded DoT round ticks but does not send; the round at shield end sends — lost (oracle)
-- 6. a CWS kill: the cast claim kills and no blow claim follows — lost (oracle)
+- 1. CWS direct damage only: one cast claim, before the blow claim at the same time — ported → ported_relay_dot_fight.rs (the cast-kill same-time ordering)
+- 2. CWS + DoT: the cast's first round rides the cast claim, later rounds one claim per 5 s — frozen in tests/relay_fight.rs (the script vectors)
+- 3. CWS + Many Endings: the echo stays in the blow claim, the cast claim is its own — frozen in tests/relay_fight.rs (the script vectors)
+- 4. a cast inside a shield: the oracle refuses it at the CastWhenStrikes gate, the local refuses it too — frozen in tests/relay_fight.rs, kind `script`, the 8 `shieldUntil ∈ {0, 0.5, 5, 5.000001} x warded ∈ {true, false}` events cases (`tools/rust-relay-vectors.mjs:123-124`; the frozen sample keeps all 968 `script` cases)
+- 5. a shielded DoT round ticks but does not send; the round at shield end sends — frozen in tests/relay_fight.rs, the same kind `script` shield/ward rows (the `shieldUntil` 5 vs 5.000001 pair) plus the `target` kind's `warded` rows (73/73 hand-picked)
+- 6. a CWS kill: the cast claim kills and no blow claim follows — ported → ported_relay_dot_fight.rs (the cast-kill test)
 
 ## `test/relayDotFight.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local shape is ported; the vendored claim replay is lost
+**Rust:** ported_relay_dot_fight.rs (cast kill, renewal, zero-round, off-hand cast, outputDps, no-CWS floor, DoT kill, the same-time cast/blow order)
 
-- 3.7d: a CWS cast is its own claim, submitted before the blow claim at the same time — lost (oracle)
-- relay tier cache: CWS and DoT claim state stays local to each seed — lost (oracle)
-- 3.7d: a cast inside a shield is refused - the ward is the relay clock, not target.warded — lost (oracle)
-- 3.7d: a shielded DoT round does not count as a claim or reach the engine — lost (oracle)
-- 3.7d: a cast kill suppresses the blow claim and names the cast — lost (oracle)
-- 3.7d: a renewal re-cast bills nothing (one entry, one first round) — lost (oracle)
-- 3.7d: a DoT round can kill, and the kill names the DoT — lost (oracle)
-- 3.7d: a (1,0) with durationBase 0 stands for nothing - no entry, no dot claim — lost (oracle)
-- 3.7e: the per-kind accounting adds up, and a kill names its source — lost (oracle)
-- 3.7d: the cast's claim equals the vendored applySpell for the same scripted rolls — lost (oracle)
-- pin: a body cannot hold two (1,0) entries, and cws.js has no second continuous kind — lost (oracle)
-- 3.7d: the cast uses the STRIKING hand's item - a CWS row on the OFF hand only — lost (oracle)
-- 3.7 fix: outputDps uses the last BILLED claim, not the last blow — lost (oracle)
-- 3.7e: the batch summary carries the per-kind totals and the kill tally — lost (oracle)
-- 3.7d: no CWS rows ignores spell records and preserves the historical floor result — lost (oracle)
-- 3.7d/M38(4): caller-set target.warded blocks relay casts, blow powers and DoT submissions — lost (oracle)
+- 3.7d: a CWS cast is its own claim, submitted before the blow claim at the same time — ported → ported_relay_dot_fight.rs (`the_cast_lands_before_the_blow_at_the_same_timestamp`: `['proc','blow']`); the script vectors are also frozen in tests/relay_fight.rs
+- relay tier cache: CWS and DoT claim state stays local to each seed — frozen in tests/relay_fight.rs (the reuse vectors)
+- 3.7d: a cast inside a shield is refused - the ward is the relay clock, not target.warded — frozen in tests/relay_fight.rs (the target/shield vectors)
+- 3.7d: a shielded DoT round does not count as a claim or reach the engine — frozen in tests/relay_fight.rs (the shield vectors)
+- 3.7d: a cast kill suppresses the blow claim and names the cast — ported → ported_relay_dot_fight.rs
+- 3.7d: a renewal re-cast bills nothing (one entry, one first round) — ported → ported_relay_dot_fight.rs
+- 3.7d: a DoT round can kill, and the kill names the DoT — ported → ported_relay_dot_fight.rs (the fixture passes `traits: []` into `gateTarget`, as the JS does; the target's `bossTraits` is what the fight reads)
+- 3.7d: a (1,0) with durationBase 0 stands for nothing - no entry, no dot claim — ported → ported_relay_dot_fight.rs
+- 3.7e: the per-kind accounting adds up, and a kill names its source — frozen in tests/relay_fight.rs (the batch vectors)
+- 3.7d: the cast's claim equals the vendored applySpell for the same scripted rolls — frozen in tests/relay_fight.rs (the script vectors)
+- pin: a body cannot hold two (1,0) entries, and cws.js has no second continuous kind — frozen in tests/cws.rs (the family vectors)
+- 3.7d: the cast uses the STRIKING hand's item - a CWS row on the OFF hand only — ported → ported_relay_dot_fight.rs
+- 3.7 fix: outputDps uses the last BILLED claim, not the last blow — ported → ported_relay_dot_fight.rs
+- 3.7e: the batch summary carries the per-kind totals and the kill tally — frozen in tests/relay_fight.rs (the batch vectors)
+- 3.7d: no CWS rows ignores spell records and preserves the historical floor result — ported → ported_relay_dot_fight.rs
+- 3.7d/M38(4): caller-set target.warded blocks relay casts, blow powers and DoT submissions — frozen in tests/relay_fight.rs (the target vectors)
 
 ## `test/relayEchoDifferential.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the echo marginal is ported; the vendored joint blow is lost
+**Rust:** ported_relay_fight_relations.rs (the echo marginal is 10% of the landed-hit mass); the vendored joint blow is lost
 
 - 1. one Many Endings power on a relay body matches the sampled joint blow — lost (oracle)
 - 2. the echo is resisted separately from the original blow (bladeturning) — lost (oracle)
-- 3. a Potent Vs miss is a positive-damage blow in the sampled distribution — lost (oracle)
+- 3. a Potent Vs miss is a positive-damage blow in the sampled distribution — ported → ported_tiers.rs (formulaPositive) + frozen in tests/blow_outcomes.rs (the Potent Vs miss vectors)
 
 ## `test/relayEligibility.test.js`
 
@@ -1186,11 +1234,12 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/relayFight.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the saturation relation is ported; the vendored claim replay is lost
+**Rust:** ported_relay_fight_relations.rs (the saturation law through `simulateAllowance`); the vendored claim replay is lost
 
-- 1. the law with a health-dependent claim is the relay's own — lost (oracle)
-- 2. saturation across damage levels: below the refill the build sets the pace, above it the relay does — lost (oracle)
-- 3. two builds with identical capped damage and different uncapped damage collapse at the relay — lost (oracle)
+- 1. the law with a health-dependent claim is the relay's own — frozen in tests/relay_fight.rs (the law vectors)
+- 2. saturation across damage levels: below the refill the build sets the pace, above it the relay does — ported → ported_relay_fight_relations.rs
+- 3. two builds with identical capped damage and different uncapped damage collapse at the relay — frozen in tests/relay_fight.rs (the batch vectors)
 - 4. the relay fight: exact against the relay on the expected claims, and within the walk's bias of seeded fights — lost (oracle)
 
 ## `test/relayFightDifferential.test.js`
@@ -1211,10 +1260,11 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/relayProcTtk.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the "proc kills faster" fact is ported; the 1% upstream TTK is lost
+**Rust:** ported_relay_fight_relations.rs (a proc build kills >5% faster than the plain build)
 
 - 3.7g: the proc build's mean TTK is within 1% of the upstream compositor's seeded fights — lost (oracle)
-- 3.7g: a proc build kills faster than the same build without its procs, on a body that does not cap it — lost (oracle)
+- 3.7g: a proc build kills faster than the same build without its procs, on a body that does not cap it — ported → ported_relay_fight_relations.rs
 
 ## `test/relayRealSampler.test.js`
 
@@ -1322,12 +1372,13 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/statCap.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local `combatStat` order is ported; the sampled hit-chance differential is lost
+**Rust:** ported_thresholds.rs (the liveStat order across every base x path x ceiling, the gear affix clamp); the sampled pcaao hit-chance case is lost
 
 - upstream really folds the path into _mods.stats and clamps after it (the premise) — lost (oracle)
-- the combat stat equals upstream liveStat: every base x path, with and without a raised ceiling — lost (oracle)
+- the combat stat equals upstream liveStat: every base x path, with and without a raised ceiling — ported → ported_thresholds.rs
 - hit chance with the path, sampled through upstream pcaaoAttackDamage, below the 97% ceiling — lost (oracle)
-- the other post-clamp stat adds the audit asked about: none shares the order — lost (oracle)
+- the other post-clamp stat adds the audit asked about: none shares the order — ported → ported_thresholds.rs (the gear affix clamps inside the ceiling)
 
 ## `test/stochasticObjectives.test.js`
 
@@ -1340,36 +1391,37 @@ capped rate plus the proc component, not merely shorter than the allowance.
 
 ## `test/stochasticOrdering.test.js`
 
-**Class:** local unit/invariant — NOT ported (gap)
-**Rust:** a 1,000-seed relay reversal: the sampled ordering is not pinned (the sampled rows are, in ported_stochastic.rs)
+**Class:** local unit/invariant — ported
+**Rust:** ported_stochastic.rs (`the_relay_walk_ranks_127_over_126`, `the_sampled_relay_reverses_the_walk_126_over_127`)
 
-- 3.8 ordering guard: the relay walk ranks 127 over 126, the sampled relay reverses them — not ported (gap)
+- 3.8 ordering guard: the relay walk ranks 127 over 126, the sampled relay reverses them — ported → ported_stochastic.rs (both the walk order 217.36 > 200.86 and the sampled reversal 216.87 > 215.96, paired TTK -0.0365 s over 996 seeds)
 
 ## `test/swingDirection.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the table, the draw's expectation, the neutral card and the ranking flip are ported; the per-direction sampled differentials are lost
+**Rust:** ported_card.rs (the six directions each 1/6, an explicit injection, the draw as the exact mean, the bow's forced StrikeDown, the 853.49/857.19 cards, the 117/120 reversal); the sampled differentials are lost
 
-- 1. the six directions are upstream's own table, equally likely, and the default is the draw — lost (oracle)
+- 1. the six directions are upstream's own table, equally likely, and the default is the draw — ported → ported_card.rs (the six directions, each 1/6, an explicit injection)
 - 2. each of the six directions, for several weapon types, against the game's own blow — lost (oracle)
-- 3. the full draw: the default is the equal mixture, and the neutral default is rejected — lost (oracle)
-- 4. criticals and the per-hit cap: the draw composes with both, and a bow's release is forced — lost (oracle)
+- 3. the full draw: the default is the equal mixture, and the neutral default is rejected — ported → ported_card.rs (the draw is the six-direction mean; 853.4896061340423 vs 857.1897279549721)
+- 4. criticals and the per-hit cap: the draw composes with both, and a bow's release is forced — ported → ported_card.rs (the bow's forced [StrikeDown]); the crit+cap sample is lost
 - 5. a whole fight under the draw, against seeded upstream fights that draw per blow — lost (oracle)
-- 6. a ranking whose order the draw changes, with the objective and target named — lost (oracle)
+- 6. a ranking whose order the draw changes, with the objective and target named — ported → ported_card.rs (the neutral 117,120 becomes 120,117 under the draw; the row value is the analyze() card)
 
 ## `test/target.test.js`
 
-**Class:** upstream-oracle — the numbers are frozen in Rust vectors, the live proof is lost
-**Rust:** tests/target.rs (vectors)
+**Class:** upstream-oracle — the named hides, tolerances and material values are ported; the differential is lost
+**Rust:** ported_target.rs (the named hide values 95/90/60/140/80/71/121/126/100, natural resistance 0.11/84, tolerance precedence, element share, material 0.4/0.6/0.8/0.1 and hard-mode 0); tests/target.rs (vectors)
 
 - reference foe keeps its previous shape and adds the target fields — frozen in tests/target.rs (vectors)
 - reference-foe resolution still matches the game for a plain target — frozen in tests/target.rs (vectors)
 - the gate stand-in is the upstream bossStandIn identity: career index, no career object, Normal tolerance — frozen in tests/target.rs (vectors)
 - enemy rows resolve identity: mobile, career, affinity, group, metal and armour, as upstream mints them — frozen in tests/target.rs (vectors)
 - gate, encounter and boss targets carry the same fields without touching player data — frozen in tests/target.rs (vectors)
-- monster hide and natural resistance use the career and stats, not armour — frozen in tests/target.rs (vectors)
-- career tolerances: precedence, elemental share and the saving throw — frozen in tests/target.rs (vectors)
-- material requirement is a damage multiplier, not a to-hit term — frozen in tests/target.rs (vectors)
-- material hard refusal matches the game — frozen in tests/target.rs (vectors)
+- monster hide and natural resistance use the career and stats, not armour — ported → ported_target.rs (+ frozen in tests/target.rs)
+- career tolerances: precedence, elemental share and the saving throw — ported → ported_target.rs (tolerances, element share); the saving throw is frozen in tests/target.rs
+- material requirement is a damage multiplier, not a to-hit term — ported → ported_target.rs
+- material hard refusal matches the game — ported → ported_target.rs (hard mode 0)
 - material rounding: half-to-even after the multiplier, before condition — frozen in tests/target.rs (vectors)
 - material and hide end-to-end against the game — frozen in tests/target.rs (vectors)
 - target defense is applied exactly once, before the boss traits and the cap — frozen in tests/target.rs (vectors)
@@ -1415,7 +1467,7 @@ capped rate plus the proc component, not merely shorter than the allowance.
 - T1-4: a durability dual batch with a break is bit-identical — ported → ported_tiers.rs
 - T1-5: a batch cache is reused across seeds, and `.with()` never inherits it — ported → ported_tiers.rs
 - T1-6: a second batch rebuilds tiers for the changed target and matches standalone fights — ported → ported_tiers.rs
-- T1-7: a batch releases its cached tiers before returning — ported → ported_tiers.rs
+- T1-7: a batch releases its cached tiers before returning — not observable in the port: the cache is a private field of `simulate_fights` with no post-call accessor, so retention cannot be asserted (the JS test reaches it through `Map.prototype.set`). The related contract — no cache argument, a fresh cache starts empty, no cache handle on a row — is asserted by `ported_tiers.rs::a_batch_takes_no_caller_cache_and_every_row_is_a_plain_value`
 
 ## `test/vectorCache.test.js`
 
@@ -1469,15 +1521,16 @@ tests/simulate_fight.rs.
 
 ## `test/wardSuppression.test.js`
 
-**Class:** upstream-oracle — lost (live differential against the vendored game)
+**Class:** upstream-oracle — the local ward gates on the blow are ported; the vendored lootStrike/trait cases are lost
+**Rust:** ported_ward.rs (the slayer/elemental gate, the mastery percent and the martial blow channel, and the GREEN GUARD that Potent Vs is not gated); the lootStrike, CWS gate and boss-trait cases are lost
 
-- A: target.warded gates slayer percent and elemental flat in lootBlow — lost (oracle)
-- B: target.warded gates weaponMasteryBlow — lost (oracle)
-- C: target.warded gates the martial blow channel — lost (oracle)
+- A: target.warded gates slayer percent and elemental flat in lootBlow — ported → ported_ward.rs
+- B: target.warded gates weaponMasteryBlow — ported → ported_ward.rs (the channel reports its own 17; a plain foe 117, a warded foe 100)
+- C: target.warded gates the martial blow channel — ported → ported_ward.rs (the channel reports 25; a plain foe 125, a warded foe 100)
 - D: target.warded gates lootStrike - no echo, no leech, no chain — lost (oracle)
-- GREEN GUARD: target.warded does not gate Potent Vs - the Strikes payload is not a blow power — lost (oracle)
-- GREEN GUARD: target.warded gates Cast When Strikes - no cast, no bill — lost (oracle)
-- the boss `warded` TRAIT is a health pool the owner takes first, not `target.warded`: pool and drain match bossTake — lost (oracle)
+- GREEN GUARD: target.warded does not gate Potent Vs - the Strikes payload is not a blow power — ported → ported_ward.rs
+- GREEN GUARD: target.warded gates Cast When Strikes - no cast, no bill — ported → ported_cws.rs (the ward gate)
+- the boss `warded` TRAIT is a health pool the owner takes first, not `target.warded`: pool and drain match bossTake — frozen in tests/allowance.rs (the trait vectors)
 - blowDistribution: target.warded suppresses echo draws — lost (oracle)
 - Q6: the ordinary fight keys the ward on target.warded, not the relay shield clock — lost (oracle)
 

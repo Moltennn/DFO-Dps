@@ -104,3 +104,94 @@ fn fewer_than_the_declared_minimum_trials_is_refused() {
     .expect_err("fewer than 1,000 trials is refused");
     assert!(err.contains("at least 1000 trials"), "{err}");
 }
+
+#[test]
+fn the_relay_walk_ranks_127_over_126() {
+    // ORACLE-DERIVED (stochasticOrdering "3.8 ordering guard"): the expected-value `relay` walk ranks 127 (217.36) above
+    // 126 (200.86) at gate 45, pool 2000. The sampled `stochastic-relay` reversal is its own test (heavy).
+    use dfo_core::objectives::rank_builds;
+    let entries = [
+        obj([("id", n(126.0)), ("ch", max_character(126.0))]),
+        obj([("id", n(127.0)), ("ch", max_character(127.0))]),
+    ];
+    let args = obj([
+        ("core", s("overhaul")),
+        ("rri", b(true)),
+        ("passiveOn", b(true)),
+        ("stacks", n(5.0)),
+        ("objective", s("relay")),
+        (
+            "target",
+            dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined),
+        ),
+        ("health", n(2000.0)),
+    ]);
+    let ranked = rank_builds(&entries, &args, &book()).expect("the ranking");
+    let ids: Vec<f64> = ranked
+        .get("rows")
+        .items()
+        .iter()
+        .map(|r| f(r.get("id")))
+        .collect();
+    assert_eq!(ids, [127.0, 126.0], "127 ranks over 126");
+    assert!(f(ranked.get("rows").at(0).get("value")) > f(ranked.get("rows").at(1).get("value")));
+    assert!((f(ranked.get("rows").at(0).get("value")) - 217.36).abs() < 0.01);
+    assert!((f(ranked.get("rows").at(1).get("value")) - 200.86).abs() < 0.01);
+}
+
+#[test]
+fn the_sampled_relay_reverses_the_walk_126_over_127() {
+    // ORACLE-DERIVED (stochasticOrdering "3.8 ordering guard"): `stochastic-relay`, gate 45, pool 2000, 1000 trials,
+    // 10 s horizon: 126 (216.87) ranks over 127 (215.96), a paired TTK separation of -0.0365 s over 996 both-kill seeds.
+    // ~3 s: this and the objectives file are the slow ported tests.
+    use dfo_core::objectives::{paired_difference, rank_builds};
+    let entries = [
+        obj([("id", n(126.0)), ("ch", max_character(126.0))]),
+        obj([("id", n(127.0)), ("ch", max_character(127.0))]),
+    ];
+    let args = obj([
+        ("core", s("overhaul")),
+        ("rri", b(true)),
+        ("passiveOn", b(true)),
+        ("stacks", n(5.0)),
+        ("objective", s("stochastic-relay")),
+        (
+            "target",
+            dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined),
+        ),
+        ("health", n(2000.0)),
+        ("trials", n(1000.0)),
+        ("maxSeconds", n(10.0)),
+    ]);
+    let ranked = rank_builds(&entries, &args, &book()).expect("the ranking");
+    let ids: Vec<f64> = ranked
+        .get("rows")
+        .items()
+        .iter()
+        .map(|r| f(r.get("id")))
+        .collect();
+    assert_eq!(ids, [126.0, 127.0], "the sampled relay reverses the walk");
+    let by_id = |id: f64| {
+        ranked
+            .get("rows")
+            .items()
+            .iter()
+            .find(|r| f(r.get("id")) == id)
+            .expect("a row")
+            .clone()
+    };
+    for row in ranked.get("rows").items() {
+        assert_eq!(row.get("objective"), &s("stochastic-relay"));
+        assert_eq!(row.get("metric"), &s("kill-rate"));
+        assert_eq!(f(row.get("n")), 1000.0);
+        assert_eq!(f(row.get("horizonSeconds")), 10.0);
+        assert!(f(row.get("killProbability").get("p")) > 0.99);
+    }
+    let diff =
+        paired_difference(&by_id(126.0), &by_id(127.0), &obj([])).expect("the paired difference");
+    assert_eq!(diff.get("metric"), &s("ttk"));
+    assert!(f(diff.get("n")) > 900.0);
+    assert!(!diff.get("containsZero").truthy());
+    assert!(f(diff.get("hi")) < 0.0, "126's TTK is shorter");
+    assert!(near_eps(f(diff.get("mean")), -0.036463149250063616, 1e-6));
+}

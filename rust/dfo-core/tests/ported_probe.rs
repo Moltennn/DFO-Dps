@@ -358,6 +358,35 @@ fn the_player_snapshot_names_the_weapon_and_imprint() {
 }
 
 #[test]
+fn a_boss_heal_is_added_to_the_landed_total() {
+    // ORACLE-DERIVED (probe "a boss heal is added to the landed total"): a 2825 heal mid-fight raises the pool; the
+    // landed damage includes it (102825 on a 100000 max with the heal).
+    let mut data = capture(86.0, (0.0, 0.0), "breach", false);
+    data.set("players", n(6.0));
+    data.set("levels", nums(vec![31.0; 6]));
+    let samples = data.get("samples").items().to_vec();
+    let mut fixed = Vec::new();
+    for (i, s) in samples.iter().enumerate() {
+        let mut row = s.clone();
+        row.set(
+            "gate",
+            obj([
+                ("max", n(100000.0)),
+                ("hp", n(if i == 40 { 42825.0 } else { 40000.0 })),
+                ("fighters", n(6.0)),
+                ("phase", n(3.0)),
+            ]),
+        );
+        fixed.push(row);
+    }
+    data.set("samples", arr(fixed));
+    data.set("outcome", s("kill"));
+    let fight = summarize(&data).get("fights").at(0).clone();
+    assert_eq!(f(fight.get("bossHeal")), 2825.0);
+    assert_eq!(f(fight.get("damage")), 102825.0);
+}
+
+#[test]
 fn a_phase_bar_jump_or_boss_heal_does_not_split_one_gate_fight() {
     let mut samples = Vec::new();
     for i in 0..=200 {

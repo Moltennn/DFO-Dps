@@ -329,6 +329,21 @@ fn fight_args(target: Value, health: f64, max_blows: f64) -> Value {
     ])
 }
 
+/// `findRun`: the first seed whose run satisfies `pred`, so a precondition is an input, not a lucky default.
+fn find_run(
+    mut make: impl FnMut(f64) -> Value,
+    pred: impl Fn(&Value) -> bool,
+) -> Option<(f64, Value)> {
+    for s in 0..300 {
+        let seed = s as f64;
+        let run = make(seed);
+        if pred(&run) {
+            return Some((seed, run));
+        }
+    }
+    None
+}
+
 /// The CWS rolls come from `FightRolls::cws`; the spellbook is the caller's `book`.
 fn run(ch: &Value, target: Value, health: f64, max_blows: f64, book: &Spellbook) -> Value {
     let mut cache = dfo_core::simulate_fight::create_tier_cache();
@@ -377,6 +392,113 @@ fn the_fight_applies_cws_before_the_melee_blow_and_a_cws_kill_drops_the_blow() {
     );
     assert_eq!(f(kill.get("damageDealt")), f(kill.get("cwsDamage")));
     assert_eq!(f(kill.get("ttk")), f(kill.get("cwsTrace").at(0).get("t")));
+}
+
+#[test]
+fn a_miss_a_ward_an_off_hand_non_whole_blow_and_a_whole_off_hand_blow() {
+    // ORACLE-DERIVED: the JS file's own fixture (`cws.test.js` "the fight gate"). The JS pins seed 4 for the miss; the
+    // port's dirt-blows stream is its own, so the miss is found by its flags and the two off-hand swings by hand+whole.
+    let book = fight_book();
+    let item = item_with(&[1.0]);
+    let ch = basic().sim(Some(item.clone()));
+    let miss = find_run(
+        |seed| {
+            let mut a = fight_args(target(), 500.0, 1.0);
+            a.set("seed", n(seed));
+            let mut rolls = half();
+            simulate_fight_cached(
+                &ch,
+                &a,
+                &book,
+                &mut dfo_core::simulate_fight::create_tier_cache(),
+                FightRolls {
+                    cws: Some(&mut rolls),
+                    condition: None,
+                },
+            )
+            .expect("a fight")
+        },
+        |r| !r.get("trace").at(0).get("formulaPositive").truthy(),
+    )
+    .expect("a missed first blow");
+    let miss = miss.1;
+    assert!(!miss.get("trace").at(0).get("formulaPositive").truthy());
+    assert!(
+        miss.get("cwsTrace").items().is_empty(),
+        "a miss passes damage 0 to the Strikes payload"
+    );
+
+    let mut warded = target();
+    warded.set("warded", b(true));
+    let w = run(&ch, warded, 500.0, 3.0, &book);
+    assert_eq!(f(w.get("cwsCasts")), 0.0);
+    assert!(w.get("cwsTrace").items().is_empty());
+
+    // The off hand alone carries the CWS row; the dual's main hand is bare.
+    let main = weapon(121.0, 9.0, 1.0);
+    let mut off = weapon(121.0, 9.0, 1.0);
+    off.set("equipSlot", n(21.0));
+    off.set(
+        "enchantments",
+        arr(vec![obj([("type", n(2.0)), ("param", n(1.0))])]),
+    );
+    let mut dual_ch = basic().sim(Some(main.clone()));
+    dual_ch.set("offWeapon", off);
+    dual_ch.set("_dual", b(true));
+    let args = obj([
+        ("target", target()),
+        ("health", n(500.0)),
+        ("weapon", dfo_core::model_blow::weapon_of(&main, false)),
+        ("dual", b(true)),
+        ("seed", n(1.0)),
+        ("trace", b(true)),
+        ("maxBlows", n(20.0)),
+    ]);
+    let mut rolls = half();
+    let dual = simulate_fight_cached(
+        &dual_ch,
+        &args,
+        &book,
+        &mut dfo_core::simulate_fight::create_tier_cache(),
+        FightRolls {
+            cws: Some(&mut rolls),
+            condition: None,
+        },
+    )
+    .expect("a dual fight");
+    let trace = dual.get("trace").items();
+    let casts: Vec<f64> = dual
+        .get("cwsTrace")
+        .items()
+        .iter()
+        .map(|e| f(e.get("swing")))
+        .collect();
+    let non_whole = trace
+        .iter()
+        .find(|e| {
+            e.get("hand").is_str("off")
+                && !e.get("whole").truthy()
+                && e.get("formulaPositive").truthy()
+        })
+        .expect("the test seed produced an off-hand non-whole positive blow");
+    assert!(
+        !casts.contains(&f(non_whole.get("swing"))),
+        "a non-whole off-hand blow casts nothing"
+    );
+    let whole_off = trace
+        .iter()
+        .find(|e| {
+            e.get("hand").is_str("off")
+                && e.get("whole").truthy()
+                && e.get("formulaPositive").truthy()
+        })
+        .expect("the test seed produced an off-hand whole positive blow");
+    assert!(
+        casts.contains(&f(whole_off.get("swing"))),
+        "a whole off-hand blow casts"
+    );
+    // The non-vacuity guard the audit asked for: the fixture really holds a miss, a cast, and both off-hand kinds.
+    assert!(!trace.is_empty() && !casts.is_empty());
 }
 
 #[test]

@@ -773,3 +773,71 @@ fn home_unset_is_the_os_user_database() {
     );
     fs::remove_dir_all(&planted_root).expect("cleanup");
 }
+
+#[test]
+fn build_save_refuses_bad_json_null_and_deep_nesting_without_a_panic_or_a_write() {
+    // PORT-ONLY (the JS exits 2): `build --save` refuses a malformed save, a `null` document and a document nested past
+    // the parser limit, printing a one-line error and never a panic report; the save file's bytes are unchanged.
+    let cases: [(&str, &[u8]); 3] = [
+        ("bad-json", b"{not json"),
+        ("null-doc", b"null"),
+        ("deep", {
+            // 200 levels deep: past serde_json's recursion limit.
+            static DEEP: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            DEEP.get_or_init(|| {
+                let mut v = vec![b'['; 200];
+                v.push(b'1');
+                v.extend(std::iter::repeat_n(b']', 200));
+                v
+            })
+        }),
+    ];
+    for (label, bytes) in cases {
+        let root = temp_root(label);
+        let dir = root.join("Saves").join("SAVE1");
+        fs::create_dir_all(&dir).expect("save folder");
+        let path = dir.join("SaveData.txt");
+        fs::write(&path, bytes).expect("fixture save");
+        common::pin_mtime(&path);
+        let got = rust(&["build", "--save", "SAVE1"], &root);
+        assert_ne!(got.status.code(), Some(0), "{label}: a bad save is refused");
+        let stderr = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            !stderr.contains("panicked"),
+            "{label}: no panic report: {stderr}"
+        );
+        assert!(got.stdout.is_empty(), "{label}: no card for a refused save");
+        assert_eq!(
+            fs::read(&path).expect("read back"),
+            bytes,
+            "{label}: the save file is untouched"
+        );
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+}
+
+#[test]
+fn a_save_larger_than_the_64_mib_limit_is_refused() {
+    // PORT-ONLY: the save reader is bounded at 64 MiB (`saves::MAX_SAVE_BYTES`); one byte past it is refused with a
+    // one-line error, no panic, and the file is not written back.
+    let root = temp_root("huge");
+    let dir = root.join("Saves").join("SAVE1");
+    fs::create_dir_all(&dir).expect("save folder");
+    let path = dir.join("SaveData.txt");
+    // A 64 MiB + 1 file of spaces: valid UTF-8, but far past the bound.
+    let mut bytes = vec![b' '; 64 * 1024 * 1024 + 1];
+    let last = bytes.len() - 1;
+    bytes[0] = b'{';
+    bytes[last] = b'}';
+    fs::write(&path, &bytes).expect("huge save");
+    common::pin_mtime(&path);
+    let got = rust(&["build", "--save", "SAVE1"], &root);
+    assert_ne!(got.status.code(), Some(0), "a 64 MiB + 1 save is refused");
+    let stderr = String::from_utf8_lossy(&got.stderr);
+    assert!(!stderr.contains("panicked"), "no panic report: {stderr}");
+    assert!(
+        stderr.to_lowercase().contains("large") || stderr.to_lowercase().contains("64"),
+        "the refusal names the size: {stderr}"
+    );
+    fs::remove_dir_all(&root).expect("cleanup");
+}

@@ -107,6 +107,96 @@ fn a_trace_past_the_row_cap_is_a_range_error_not_an_out_of_memory() {
     }
 }
 
+/// The relay batch's own trace cap, through the real batch: `relay_trace_rows_of` sums `trace` + `traceAll` +
+/// `claimLog`, and `check_batch_trace_rows` must be called after each relay fight. Deleting that call site in
+/// `simulate_relay_fights` lets the batch finish and fails here. LOCAL INVARIANT: the JS has no trace cap.
+#[test]
+fn a_traced_relay_batch_past_the_retained_row_cap_is_refused() {
+    let _serial = lock();
+    // A cap the first relay fight already crosses: any kill claims many rows across trace, traceAll and claimLog.
+    let _limits = limit_override(MAX_TRACE_ROWS, 2, 0.0);
+    let book = Spellbook::default();
+    let item = obj([
+        ("group", s("Weapons")),
+        ("templateIndex", Num(121.0)),
+        ("material", Num(9.0)),
+        ("name", s("sword")),
+        ("flags", Num(0.0)),
+        ("maxCondition", Num(1000.0)),
+        ("currentCondition", Num(1000.0)),
+        ("equipSlot", Num(19.0)),
+    ]);
+    let ch = dfo_core::save::character_from_save(
+        &obj([
+            ("name", s("fixture")),
+            ("level", Num(30.0)),
+            ("raceId", Num(1.0)),
+            ("race", s("fixture")),
+            (
+                "stats",
+                obj([
+                    ("strength", Num(70.0)),
+                    ("agility", Num(60.0)),
+                    ("speed", Num(60.0)),
+                    ("luck", Num(50.0)),
+                ]),
+            ),
+            (
+                "skills",
+                dfo_core::value::Value::Arr(vec![Num(70.0), Num(40.0), Num(50.0)]),
+            ),
+            ("health", Num(100.0)),
+            ("maxHealth", Num(100.0)),
+            ("reflexes", Num(2.0)),
+            (
+                "career",
+                obj([
+                    ("weaponArmorShieldsBitfield", Num(0.0)),
+                    ("abilityFlagsAndSpellPointsBitfield", Num(0.0)),
+                    ("attackModifierFlags", Num(0.0)),
+                ]),
+            ),
+            ("items", dfo_core::value::Value::Arr(vec![])),
+            ("activeEffects", dfo_core::value::Value::Arr(vec![])),
+            ("masterSkills", Bool(false)),
+            ("masteredSkills", dfo_core::value::Value::Arr(vec![])),
+            (
+                "_mods",
+                obj([
+                    ("stats", Obj(vec![])),
+                    ("skills", Obj(vec![])),
+                    ("statMax", Obj(vec![])),
+                ]),
+            ),
+            (
+                "_enchantMods",
+                obj([("skillMods", Obj(vec![])), ("chanceToHitMod", Num(0.0))]),
+            ),
+        ]),
+        &obj([("online", Bool(false))]),
+    );
+    let mut args = obj([
+        (
+            "target",
+            dfo_core::analyze::gate_target(&Num(45.0), &obj([("health", Num(2000.0))])),
+        ),
+        ("health", Num(2000.0)),
+        ("weapon", dfo_core::model_blow::weapon_of(&item, false)),
+        ("trace", Bool(true)),
+        (
+            "seeds",
+            dfo_core::value::Value::Arr(vec![Num(1.0), Num(2.0), Num(3.0)]),
+        ),
+    ]);
+    args.set("seed", Num(1.0));
+    match guard(|| dfo_core::relay_fight::simulate_relay_fights(&ch, &args, &book)) {
+        Err(CoreFault::Range(message)) => {
+            assert!(message.contains("trace rows"), "{message}");
+        }
+        other => panic!("a traced relay batch past the retained-row cap must refuse: {other:?}"),
+    }
+}
+
 /// The running batch blow cap, through the real batch, so deleting its `check_batch_blows` call site fails this.
 #[test]
 fn a_running_batch_blow_count_past_the_cap_is_refused_through_the_real_batch() {
