@@ -69,6 +69,18 @@ fn the_dist_records_pin_every_citation() {
     assert!(text.contains("every citation resolves"), "{text}");
 }
 
+/// The dev loop builds and runs one named suite, and refuses a name no suite has (a typo must not look like a pass).
+/// It is the fast path beside `gate`, not a replacement: it runs no fmt/clippy/manifest step.
+#[test]
+fn the_loop_runs_one_suite_and_refuses_an_unknown_one() {
+    let (ok, text) = xtask(&["test", "round"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("passed in"), "{text}");
+    let (ok, text) = xtask(&["test", "no_such_suite"]);
+    assert!(!ok, "{text}");
+    assert!(text.contains("no test target named"), "{text}");
+}
+
 #[test]
 fn the_mutator_lists_candidates_for_a_real_file() {
     let (ok, text) = xtask(&["mutate", "round.rs", "--list"]);

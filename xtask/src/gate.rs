@@ -353,13 +353,20 @@ fn replay_plan() -> (PathBuf, Vec<(String, String)>) {
     (dir, env)
 }
 
-/// `cargo test --no-run --message-format=json`: every test binary and its source path.
-fn build_tests(env: &[(&str, &str)]) -> Result<Vec<Exe>, String> {
-    let args = vec![
+/// `cargo test --no-run --message-format=json`: every test binary and its source path. With `narrow`, only that one
+/// package target is built: the dev loop links one suite instead of all 137.
+fn build_tests(env: &[(&str, &str)], narrow: Option<(&str, &str)>) -> Result<Vec<Exe>, String> {
+    let mut args = vec![
         "test".to_owned(),
         "--no-run".to_owned(),
         "--message-format=json".to_owned(),
     ];
+    if let Some((krate, target)) = narrow {
+        args.push("-p".to_owned());
+        args.push(krate.to_owned());
+        args.push("--test".to_owned());
+        args.push(target.to_owned());
+    }
     let dir = root();
     let mut command = std::process::Command::new("cargo");
     command.args(&args).current_dir(&dir);
@@ -631,6 +638,115 @@ const GATE_FLAGS: [&str; 6] = [
 ];
 const GATE_OPTS: [&str; 3] = ["lines", "test-jobs", "tests"];
 
+/// `cargo xtask test <suite> [filter]`: the dev loop. It builds ONE test target and runs it, without the gate's fmt,
+/// clippy, manifest and snapshot-seal steps, which cost ~20 s together and cannot fail from a source edit. The replay
+/// environment is the gate's, so a snapshot-using suite answers from the committed files exactly as the gate does. It is
+/// not a gate and proves nothing about the rest of the tree; run `cargo xtask gate` before a commit.
+///
+/// `<suite>` is a `tests/<name>.rs` target in dfo-core or dfo-cli; a name both crates have (`probe`, `planners`,
+/// `theory`, ...) runs both, as `gate --tests` does. `[filter]` is passed to libtest, as `cargo test -- <filter>`.
+pub fn run_test_loop(args: &crate::Args) -> i32 {
+    if let Err(why) = args.validate("test", &[], &[], 2) {
+        eprintln!("test: {why}");
+        return 2;
+    }
+    let words = args.words();
+    let bare: Vec<&String> = words.iter().filter(|w| !w.starts_with("--")).collect();
+    let Some(suite) = bare.first() else {
+        eprintln!("test: want `cargo xtask test <suite> [filter]` (a tests/<suite>.rs target)");
+        return 2;
+    };
+    let filter = bare.get(1).map(|s| s.as_str());
+    let mut targets: Vec<(&str, String)> = Vec::new();
+    for (krate, dir) in [
+        ("dfo-core", root().join("dfo-core/tests")),
+        ("dfo-cli", root().join("dfo-cli/tests")),
+    ] {
+        if dir.join(format!("{suite}.rs")).is_file() {
+            targets.push((krate, suite.to_string()));
+        }
+    }
+    if targets.is_empty() {
+        eprintln!("test: no test target named \"{suite}\" in dfo-core/tests or dfo-cli/tests");
+        return 2;
+    }
+    let started = Instant::now();
+    let (hermetic, oracle_env) = replay_plan();
+    let env_refs: Vec<(&str, &str)> = oracle_env
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    let mut exes = Vec::new();
+    for target in &targets {
+        let built = match build_tests(&env_refs, Some((target.0, target.1.as_str()))) {
+            Ok(exes) => exes,
+            Err(why) => {
+                eprintln!("test: build failed\n{why}");
+                let _ = fs::remove_dir_all(&hermetic);
+                return 1;
+            }
+        };
+        let want = format!("{}/tests/{}.rs", target.0, target.1);
+        match built.into_iter().find(|e| e.name == want) {
+            Some(exe) => exes.push(exe),
+            None => {
+                eprintln!("test: {want} built, but cargo reported no executable for it");
+                let _ = fs::remove_dir_all(&hermetic);
+                return 1;
+            }
+        }
+    }
+    let built = started.elapsed().as_secs_f64();
+    let mut run_args = vec!["--quiet".to_owned()];
+    if let Some(filter) = filter {
+        run_args.push(filter.to_owned());
+    }
+    let mut passed = 0;
+    let mut failed = 0;
+    for exe in &exes {
+        let mut command = std::process::Command::new(&exe.path);
+        command.args(&run_args).current_dir(root().join("dfo-core"));
+        for (name, value) in &oracle_env {
+            if name != "PATH" {
+                command.env(name, value);
+            }
+        }
+        command.env("PATH", &hermetic);
+        match command.output() {
+            Ok(out) => {
+                print!("{}", String::from_utf8_lossy(&out.stdout));
+                let text = String::from_utf8_lossy(&out.stderr);
+                print!("{text}");
+                let counts =
+                    parse_libtest(&format!("{}{}", String::from_utf8_lossy(&out.stdout), text));
+                passed += counts.passed;
+                failed += counts.failed;
+                if !out.status.success() {
+                    failed += 1;
+                }
+            }
+            Err(why) => {
+                eprintln!("test: {}: {why}", exe.path.display());
+                failed += 1;
+            }
+        }
+    }
+    let test_secs = started.elapsed().as_secs_f64() - built;
+    let _ = fs::remove_dir_all(&hermetic);
+    if failed > 0 || passed == 0 {
+        println!("test: FAILED ({:.1}s build, {:.1}s run)", built, test_secs);
+        return 1;
+    }
+    println!(
+        "test: {} passed in {:.1}s ({:.1}s build, {:.1}s run)",
+        passed,
+        built + test_secs,
+        built,
+        test_secs
+    );
+    0
+}
+
 pub fn run_gate(args: &crate::Args) -> i32 {
     if let Err(why) = args.validate("gate", &GATE_FLAGS, &GATE_OPTS, 0) {
         eprintln!("gate: {why}");
@@ -813,7 +929,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
         .collect();
     let mut ran: BTreeSet<String> = BTreeSet::new();
     if !report.stop() {
-        match build_tests(&env_refs) {
+        match build_tests(&env_refs, None) {
             Err(why) => report.step(
                 "cargo test",
                 false,

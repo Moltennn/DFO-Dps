@@ -329,6 +329,7 @@ development needs Rust and nothing else.
 cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite (hermetic PATH)
 cargo xtask gate --quick    # the fast tier: ten heavy suites skipped by name
 cargo xtask gate --full     # plus the opt-in slow tier (PLANNERS_SLOW: sampled loadout/real-dps)
+cargo xtask test <suite> [filter]   # the dev loop: build and run one tests/<suite>.rs, no gate steps
 cargo xtask bless           # re-record the CLI snapshots from this binary
 cargo xtask snapshots check # the same pass, writing nothing
 cargo xtask frozen          # verify the committed golden sample against its MANIFEST
@@ -348,7 +349,10 @@ with a reason writes.
 
 `cargo xtask gate --quick` is a quick iteration pass only: it skips ten heavy
 suites by name (printed by the run). `cargo xtask gate` is the gate and runs
-everything.
+everything. For the tightest loop, `cargo xtask test <suite> [filter]` builds and
+runs a single suite with the gate's replay environment and none of its fmt,
+clippy, manifest or snapshot-seal steps; it proves only that suite, so the gate
+still runs before a commit.
 
 ## Documentation map
 
