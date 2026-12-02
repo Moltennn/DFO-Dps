@@ -1,10 +1,10 @@
 //! `dfo_core::probe` against the REAL `src/probe.js`, over synthetic fixtures.
 //!
-//! `tests/probe_oracle.mjs` builds capture-shaped documents (never a real capture), called the JS module and printed
-//! one line per case; its answer is committed to `rust/tests/frozen/oracle/probe.txt.gz` and each line is replayed here
-//! through the port and compared token for token. A missing, corrupt or short answer fails the test, never skips it;
-//! `DFO_CORE_ORACLE=live` spawns the script again while the JS exists (`node tools/oracle-freeze.mjs --check` compares
-//! the two).
+//! `tests/probe_oracle.mjs` built capture-shaped documents (never a real capture), called the JS module and printed one
+//! line per case; its answer is committed to `rust/tests/frozen/oracle/probe.txt.gz` and each line is replayed here
+//! through the port and compared token for token. A missing, corrupt or short answer fails the test, never skips it.
+//! `DFO_CORE_ORACLE=live` would spawn the script again, but that tier died with the JavaScript (`last-js`): the script
+//! and `node` are gone, so it fails loudly instead of answering.
 
 mod common;
 

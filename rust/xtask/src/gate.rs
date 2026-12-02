@@ -319,16 +319,21 @@ fn write_timings(timings: &HashMap<String, f64>) -> Result<(), String> {
 /// The frozen-answer plan: a temp `PATH` holding only `sh` and `head`, and the replay environment. This is what makes
 /// "no Node spawned" structural: there is no node on the path the tests see.
 ///
-/// An inherited LIVE tier (`DFO_ORACLE=live|use|fresh`, set by `tools/gate.mjs --live|--spot|--fresh`) is honoured: the
-/// gate then leaves the caller's environment and PATH alone, because a live run needs `node`. The gate still refuses to
-/// choose it by itself: with `DFO_ORACLE` unset or `snapshot`, the frozen replay is what runs.
+/// An inherited LIVE tier (`DFO_ORACLE=live|use|fresh`, the old `tools/gate.mjs --live|--spot|--fresh`) is honoured:
+/// the gate then leaves the caller's environment and PATH alone, because a live run needs `node`. That tier has been
+/// dead since the JavaScript was deleted (`last-js`): no `node` is on PATH and `src/` is gone, so a selected live run
+/// fails loudly rather than answering. The gate still refuses to choose it by itself: with `DFO_ORACLE` unset or
+/// `snapshot`, the frozen replay is what runs.
 fn replay_plan() -> (PathBuf, Vec<(String, String)>) {
     let live = matches!(
         std::env::var("DFO_ORACLE").ok().as_deref(),
         Some("live" | "off" | "use" | "fresh")
     );
     if live {
-        println!("       live tier inherited: the tests spawn the real JavaScript (PATH and DFO_ORACLE kept)");
+        println!(
+            "       live tier inherited: the tests will try to spawn the JavaScript, which was deleted at `last-js` \
+             (expect failures; unset DFO_ORACLE for the frozen replay)"
+        );
         return (scratch("live-tier"), Vec::new());
     }
     let dir = scratch("nonode");
@@ -621,7 +626,8 @@ pub fn clear_tier_env(remove: &mut dyn FnMut(&str)) -> &'static str {
 }
 
 /// The flags and options `gate` implements. Anything else (`--live`, `--spot`, `--fresh`, `--oracle-dir`, ...) is the
-/// JavaScript tier and must fail here, not be silently dropped: `tools/gate.mjs` runs those around this command.
+/// JavaScript tier and must fail here, not be silently dropped: `tools/gate.mjs` ran those around this command while the
+/// JavaScript existed (`last-js`); they are refused now that it is gone.
 const GATE_FLAGS: [&str; 6] = [
     "quick",
     "full",

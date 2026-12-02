@@ -9,7 +9,7 @@
 //! The malformed-record cases are the other direction: the JS throws on some of them and the port stays lenient. Those
 //! are documented known differences with a pinning case, not a differential.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

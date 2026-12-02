@@ -1,4 +1,4 @@
-//! The R8 `probe` slice, differentially against the real JS CLI over synthetic captures.
+//! The R8 `probe` slice, against the recorded JS CLI answers (`last-js`) over synthetic captures.
 //!
 //! Every fixture here is built in this test (never a real capture), written to a temp file, and both CLIs are run on it.
 //! stdout (the card plus its `probe page written:` line, or the `--json` document), stderr and the page file (`probe.html`
@@ -12,7 +12,7 @@
 //! - capture-derived text inserted into the page (chart names, table values) is escaped by the Rust CLI, raw in the JS:
 //!   `probe_escapes_capture_derived_text_in_the_page`.
 //!
-//! A missing `node` panics rather than skips: a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 

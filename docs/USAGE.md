@@ -3,7 +3,7 @@
 This is the long-form workflow guide for **DFO Forge**. The README is the quick
 start; `--help` is the complete flag list.
 
-Install once with Rust 1.88+ (no Node needed to use the CLI):
+Install once with Rust 1.88+ (nothing else is needed):
 
 ```bash
 cargo install --locked --path rust/dfo-cli
@@ -11,11 +11,9 @@ dfo-forge --help
 ```
 
 From a checkout, `./dfo-forge` does the same through the wrapper (it runs
-`cargo build --release` first when the binary is missing or stale). The
-`node bin/dfo-dps.js` form is the JavaScript **test reference** for the Rust
-port; the `import ... from './src/...'` library examples in sections 11-13 are
-that reference too, not a supported API. Differences a user notices are listed
-in the README (`Pages are create-only`, stricter flags, no Firmament cache).
+`cargo build --release` first when the binary is missing or stale). Differences
+a user notices are listed in the README (pages are create-only, stricter
+flags, no Firmament cache).
 
 ## 1. Saves and character input
 
@@ -212,7 +210,7 @@ theory setup; `--all` prints the per-weapon-type matrix. `--soul-gem` adds the
 5,000-point soul-gem channel to every piece. The weapon's condition also limits
 how many Cast When Strikes bills it can pay in full; `procsBeforeBreak` reports `floor(condition / 10)` and is labelled
 `procsBeforeBreakBasis: "cws-bill-only"` in the JSON of both `build --json` and `enchant --json`. It ignores ordinary weapon wear (paid first, every blow) and is not a count of casts
-before the weapon breaks; take break odds and lifetimes from `simulateFights({ durability: true })`.
+before the weapon breaks; no command prices break odds or a weapon's lifetime.
 
 Pricing reads the **carried** metric when a piece carries a percentage line:
 `analyze` reports `carriedPerSwing`, `carriedDps` and `carriedCappedDps` beside
@@ -239,10 +237,9 @@ long-run mean (the line's exact share); the plain card floors each blow.
 ```
 
 `firmament` plans the real star tree for `longblade`, `shortblade`, `axe`,
-`blunt`, `bow`, `fists`, `destruction` and `tank`. The Rust CLI keeps no
-disk cache: every run recomputes (the card starts `Firmament plans`, not the
-JavaScript's `N cached, M computed`), and `--refresh` is accepted but changes
-nothing. The JavaScript reference caches in `.cache/firmament-plans.json`.
+`blunt`, `bow`, `fists`, `destruction` and `tank`. There is no disk cache:
+every run recomputes (the card starts `Firmament plans`), and `--refresh` is
+accepted but changes nothing.
 
 `loadout` chains the real tree, the enchant plan and the best eligible
 imprint. The capped side applies the encounter purse: depth `15 × ref`, refill
@@ -358,141 +355,57 @@ Carry is on by default; `--no-carry` selects the stateless floor sampler. The
 shortlist (`loadout --shortlist`) always samples with carry, so `--no-carry`
 there exits with status 2. Deterministic objectives print `Carry: n/a`.
 
-### Stochastic fight simulation (test reference)
+### What the sampled objectives model
 
-The library API also exposes the seeded, blow-by-blow simulation over the
-Stage 3.1 per-blow distribution.
+The sampled objectives run the project's own seeded, blow-by-blow simulation over
+the per-blow distribution. One fight is a sequence of blows at full-health-state
+cost; a batch runs independent fights from one seed stream and reports the
+distribution (`ttk.mean`, `median`, `p10`, `p90`, `ci95`, kills, censored,
+`killProbability`, and the damage/overkill means). Summary conventions:
 
-```js
-import { simulateFight, simulateFights, simulatePairedFights, pairedFightSeeds } from './src/simulateFight.js';
+- `median`/`p10`/`p90` are order statistics; for an even count the median is
+  the LOWER middle value, not the average of the two.
+- `ci95` is 1.96 x standard error, a normal approximation that is too narrow
+  with few kills.
+- `health` is the pool fought AND the boss's maximum health for a per-hit
+  curbing cap (a share of `health`), so keep it equal to the target's own
+  `maxHealth`.
+- A horizon-censored fight's `time` and `outputDps` run to its last blow
+  (ordinary) or to `maxSeconds` (relay).
+- Paired ranking runs two builds on the SAME seed list, so a difference is
+  paired rather than independent noise.
 
-// ch, target and item are your build, foe and weapon (weaponOf comes from src/model.js)
-const scenario = { target, health: 12000, weapon: weaponOf(item), seed: 1 };
+The per-hit-capped blow is what the relay's own cap meets first; the un-capped
+blow is the default for an ordinary fight. Seeded ordinary and relay fights carry
+percentage remainders per item and channel, starting each fight at zero;
+`--no-carry` selects the stateless floor stream. The deterministic objectives do
+not track a live remainder. Axe/blunt mastery, venom and execute rebuild the blow
+table when the foe's health crosses 0.5 or an execute threshold. A dual build
+follows the exchange's schedule, and a Pistolet pair is refused rather than
+approximated. CWS with a target per-hit cap or scenario boss traits is refused.
+Ordinary wear is opt-in in the library; no CLI objective turns it on, and live
+Flow, the relay bucket/ward and incoming damage are outside this simulator.
 
-// one fight (add trace: true to inspect every blow)
-const one = simulateFight(ch, scenario);
-one.ttk; one.damageDealt; one.overkill; one.remainingHealth; one.blows;
+## 12. Relay claims, Flow and Many Endings
 
-// a distribution: 2,000 independent fights from one seed stream
-const many = simulateFights(ch, { ...scenario, trials: 2000 });
-many.ttk.mean; many.ttk.median; many.ttk.p10; many.ttk.p90; many.ttk.ci95;
-many.kills; many.censored; many.killProbability; many.damageDealt.mean; many.overkill.mean;
-// Summary conventions: `median`/`p10`/`p90` are order statistics (for an even count the median is the LOWER
-// middle value, not the average of the two); `ci95` is 1.96 x standard error, a normal approximation that is
-// too narrow with few kills. `health` is the pool fought AND the boss's maximum health for a per-hit curbing
-// cap (a share of `health`), so keep it equal to the target's own `maxHealth`.
-// A horizon-censored fight's `time` and `outputDps` run to its last blow (ordinary) or to `maxSeconds` (relay).
+The relay objectives (`relay`, `relay-ceiling`, `stochastic-relay`) and the
+loadout shortlist run the relay's per-player claim law: one claim at a time,
+against the per-hit cap, the shared damage purse, the refill rate and the
+four-token hand. A claim is a positive formula blow; a zero-damage miss is not a
+claim and spends no token. `--players` sets the share; a phase shield is charged
+as its full window, and only the claims that fall strictly inside it are lost.
 
-// two builds on the SAME seed list
-const seeds = pairedFightSeeds(2000, 7);
-const paired = simulatePairedFights([{ id: 'a', ch: a }, { id: 'b', ch: b }], { ...scenario, seeds });
-```
+**Flow** is global across hands and refreshes on a whole blow with pre-pull,
+pre-trait positive formula damage; a non-whole off-hand blow does not charge it
+and a warded attack neither charges nor claims. **Many Endings** is one echo roll
+per power on a positive blow, resisted separately and, on a relay body, included
+in the **same** claim. A synthetic two-echo build is refused. Bows and guns are
+refused until their release/landing timing is modelled, and a build with Many
+Endings requires a relay body before the first attack. The relay's own law, its
+constants and the health-dependent claim are in `METHOD.md`; the model's
+declared gaps are the waivers in the README.
 
-- `damageMode: 'capped'` samples the per-hit-capped blow; the default is
-  `uncapped`, matching `fight()`.
-- Seeded ordinary and relay fights carry percentage remainders per item and
-  channel, starting each fight at zero. The sampled objectives forward the
-  same scenario: use `carry: false` for the old floor stream. The deterministic
-  `fight()` and `fightRelay()` estimates do not track a live remainder. The
-  carried tier can map the same seed to a different trace, even on a build
-  without a percentage bonus.
-- `simulateFight` reports `killDps = health / ttk` and
-  `outputDps = damageDealt / time`; a run that reaches `maxSeconds` (or
-  `maxBlows`) with the pool alive is **censored** (`ttk: null`).
-- `simulateFights` returns `ttk`/`ttkConditional` and `killDps` **conditional
-  on a kill**, plus `killProbability` (a Wilson interval) and
-  `horizonSeconds`. With censoring, do not read the conditional TTK as an
-  unconditional one; the per-trial `rows` keep `kill`, `ttk` and `time`, so a
-  Kaplan-Meier fit can be made by the caller if needed.
-- A ranged first hit is the upstream machine's: a gun on frame 1 of its 14 fps
-  clock, a bow on frame 5 of the classic draw clock (2 when it starts drawn,
-  5 with BowDrawback). Stage 3.4.2 refuses bow and gun builds in
-  `simulateFight` and `simulateRelayFight`; only the schedule helper still
-  resolves the frame for the machine-clock test.
-- Axe/blunt mastery, venom and execute rebuild the blow table when the foe's
-  health crosses 0.5 or an execute threshold.
-- Dual builds follow `dualSchedule`; a Pistolet pair throws instead of being
-  approximated. The ordinary sampler includes eligible Cast When Strikes
-  direct damage and supported Continuous Damage; CWS with a target per-hit
-  cap or scenario boss traits is refused. Ordinary wear is opt-in; live Flow,
-  the relay bucket/ward and incoming damage are outside this simulator.
-- 1,000 fights at a 12,000 pool take about 3 seconds in Node 22.
-
-## 12. Relay claim engine (test reference)
-
-Stage 3.3 adds a streaming implementation of the relay's per-player claim law. It consumes one claim at a time; it
-does not precompute a DPS approximation and keeps no claim history.
-
-```js
-import { createRelayClaimEngine } from './src/relayClaim.js';
-import { simulateRelayFight, simulateRelayFights } from './src/relayFight.js';
-
-const engine = createRelayClaimEngine({ level: 45, share: 12000 });
-const r = engine.claim({ t: 0.5, damage: 700 });
-r.accepted; r.got; r.reason; r.capClip; r.bucketClip; r.healthClip;
-r.bucketAfter; r.tokensAfter; r.hpAfter;
-engine.summary(); // counters + remaining bucket/token state, no history
-
-// a seeded relay fight: Stage 3.2's schedule and Stage 3.1's tier, with the relay's cap/bucket
-const fight = simulateRelayFight(ch, {
-  target: gateTarget(45, { health: 2000 }), health: 2000, weapon, seed: 7, trace: true,
-});
-fight.claims; fight.accepted; fight.refused; fight.damageDealt; fight.overkill;
-fight.offered; fight.clipped; fight.refusedDamage;
-fight.saturated; fight.dryAt; fight.bucket; fight.ttk; fight.killDps;
-fight.time; fight.claimTime; fight.lastAttackAt; fight.termination; fight.censored; fight.censoredAt;
-```
-
-- `claim({t, damage})` takes `t` in seconds (the source uses milliseconds). A claim is a positive formula blow; a
-  zero-damage miss is not a claim and spends no token. The claim is the uncapped sampled blow: the relay's
-  `12 x ref` cap is the first cap it meets. Stage 3.4 adds the Potent Vs-miss, Flow and Many Endings cases in §13.
-- `fresh: false` models a join to a wounded boss (empty damage bucket). `shieldUntil` is a fixed window in seconds;
-  a claim at exactly its end is accepted. Phase-ward lifecycle is not scheduled.
-- The engine refuses an unarmed build (the Stage 3.2 schedule guard). Flow and one Many Endings power are added in
-  §13; a synthetic two-echo build is refused. Geometry, Sundered halves, Wrath, host/crystal claims, CWS/DoTs, ward
-  lifecycle and wear are outside this stage.
-- `time` is the fight's elapsed time, independent of the claim clock: the killing claim on a kill, `maxSeconds` when
-  the horizon censors the fight, and the last simulated attack when `maxBlows` stops it earlier (a blow-budget stop is
-  not reported as the horizon). `claimTime` is the engine's last claim timestamp. `outputDps = damageDealt / time`
-  covers every trial (0 when no damage landed, null at zero elapsed); `killDps` remains conditional on a kill. On a
-  kill the relay deals exactly the pool, so `outputDps = killDps`; `overkill` is the killing claim's health clip.
-- `simulateRelayFights` reports the conditional TTK, `killProbability`, accepted/refused claims, damage, clipping,
-  saturation, elapsed time and termination counts across seeded trials. `offered = dealt + clipped + refusedDamage`; a refused
-  claim's damage is not in `clipped` because the game never reached the purse.
-
-## 13. Flow and Many Endings in relay fights (test reference)
-
-Stage 3.4 adds the two loot mechanics to `simulateRelayFight`; the claim engine is unchanged.
-
-- **Flow** is global across hands. Stacks expire strictly at `flowUntil`, a whole blow with pre-pull, pre-trait positive formula damage refreshes them for 6 s,
-  and the cap is the power's `max` (5). The stack count is read before the blow and passed through
-  `blowFightTier`'s `flowStacks` option, which applies it inside `lootBlow`'s percentage. A non-whole off-hand blow
-  does not charge Flow; a warded attack neither charges nor claims. A Flow power only rides the hand whose weapon
-  carries it.
-- **Many Endings** is one echo roll per power on a blow whose final formula damage is positive, at the power's chance
-  (10%). The echo is `max(1, round(damage))`, resisted separately from the original blow, and on a relay body it is
-  included in the **same** claim (`outcome.blow`), not sent as a second claim. A synthetic two-echo build is refused.
-- Claims are sent when the host damage is positive and `Math.round(blow) >= 1`; a Potent Vs miss is a 5-point
-  claim, while zero damage sends nothing. The Flow/echo listener gate is the earlier pre-pull, pre-trait formula
-  damage (`formulaPositive`), not the rounded/post-trait blow. A warded attack (`t < shieldUntil`) is sampled and discarded; at exactly
-  `shieldUntil` it is accepted.
-- `simulateRelayFight` returns `flow` (`stacks`, `held`, `until`, `max`, `seconds`), `flowBuilds`, `wardedAttacks`,
-  `zeroDamage` and `roundedZero`; each trace claim carries `hit`, `whole`, `echoMask`, `echoHits`, `stacksBefore`,
-  `stacksAfter`, `flowUntil` and `flowBuilt`.
-- The flow is deterministic (no RNG stream); the echo is part of the existing single `blow` sampler draw, so a build
-  with neither mechanic keeps its Stage 3.3 draw sequence.
-- Bows and guns are refused until their release/landing timing and ward/Flow behaviour are modelled. A build with
-  Many Endings requires `target.relayBody` before the first attack; the check is not deferred to an RNG-dependent
-  event.
-
-```js
-const r = simulateRelayFight(ch, {
-  target: gateTarget(45, { health: 2000 }), health: 2000, weapon, seed: 7, trace: true,
-});
-r.flow; r.flowBuilds; r.trace[0].stacksBefore; r.trace[0].echoHits;
-```
-
-## 14. Outputs and JSON
+## 13. Outputs and JSON
 
 HTML pages default to the current directory:
 
@@ -509,9 +422,9 @@ HTML pages default to the current directory:
 | `graph` | `graph.html` |
 | `probe` | `probe.html` |
 
-Use `--out <file>` to override. The Rust CLI's page writes are **create-only**:
-an existing path is refused with exit 2 and left untouched (the JavaScript
-reference truncates it), so delete the old page or choose a new name. Many table
+Use `--out <file>` to override. Every page write is **create-only**: an
+existing path is refused with exit 2 and left untouched, so delete the old page
+or choose a new name. Many table
 commands accept `--json`; use
 `--help` for the exact command. With `--json` stdout is exactly one JSON document
 (no text card before it). `enchant`, `scale`, `spell` and `tradeoff` used to print the
@@ -534,12 +447,12 @@ The text distinguishes `no kill` (censored run) from `no allowance run`.
 `Ceiling vs allowance` note for gaps over 1% or when only the ceiling has a kill.
 Without an allowance the row is labelled `Time to kill (per-hit-capped ceiling)`.
 
-## 15. First-run troubleshooting
+## 14. First-run troubleshooting
 
 - **`cannot write <file>`**: page writes are create-only. Delete the old page
   or pass a new `--out`; the Rust CLI never truncates an existing file.
 - **`cargo: command not found`**: install Rust 1.88+ (`https://rustup.rs`) to
-  build the CLI. The JavaScript reference still runs with Node 18+.
+  build the CLI.
 - **No saves found**: set `DAGGER_USER_DATA` or pass `--save` explicitly;
   `doctor` prints the path it used.
 - **Spell page is empty**: `ARENA2/SPELLS.STD` is not configured; set

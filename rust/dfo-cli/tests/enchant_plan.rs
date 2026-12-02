@@ -1,16 +1,16 @@
-//! The R8 `enchant-plan` / `gear-plan` text card, differentially against the real JS CLI.
+//! The R8 `enchant-plan` / `gear-plan` text card, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every case runs `bin/dfo-dps.js enchant-plan --theory ... --out <temp file>` under a temp `DAGGER_USER_DATA`, and
-//! compares its stdout byte for byte with [`enchant_plan::text`] over the same `dfo_core::enchant_plan::plan_enchants`
-//! value plus the branch's own `enchant plan written:` line. The JS is the oracle: a port that drifts from
-//! `src/cli.js:1161-1191` fails here. The plan numbers are the shared core's (already pinned by
-//! `dfo-core/tests/enchant_plan.rs`), so these cases pin the rendering.
+//! Every case compares the answer recorded for `bin/dfo-dps.js enchant-plan --theory ... --out <temp file>` under a
+//! temp `DAGGER_USER_DATA`, and compares its stdout byte for byte with [`enchant_plan::text`] over the same
+//! `dfo_core::enchant_plan::plan_enchants` value plus the branch's own `enchant plan written:` line. The JS is the
+//! oracle: a port that drifts from `src/cli.js:1161-1191` fails here. The plan numbers are the shared core's (already
+//! pinned by `dfo-core/tests/enchant_plan.rs`), so these cases pin the rendering.
 //!
 //! Nothing reads a real save or a real `SPELLS.STD`: one case writes a two-record synthetic `SPELLS.STD` under the temp
 //! root and points the launcher's `config.json` at it, so the strike-proc pricing and the imprint line are exercised
 //! with a nonzero book; the others have no launcher config and price the empty book, as the JS `standardSpells()` does.
-//! The `--all` matrix page, the `--json` document and the CLI flags are `main.rs`'s, not this port's. A missing `node`
-//! panics rather than skips, because a skipped differential proves nothing.
+//! The `--all` matrix page, the `--json` document and the CLI flags are `main.rs`'s, not this port's. A missing
+//! snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

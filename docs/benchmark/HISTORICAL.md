@@ -1,13 +1,15 @@
 # These results are historical
 
 The loadout benchmark was **dropped by decision**: it is not ported to the Rust
-CLI, and its harness (`tools/benchmark-loadouts.mjs`) goes with the JavaScript.
-Nothing in `docs/benchmark/` is regenerated or checked any more.
+CLI, and its harness (`tools/benchmark-loadouts.mjs`) went with the JavaScript.
+Nothing in `docs/benchmark/` is regenerated or checked any more, and this note is
+the only file left in the directory.
 
-The files here (`RESULTS.md`, `results.json`, the four CSVs) and every SVG in
-[`../charts/`](../charts/) are the record of one run of the JavaScript engine
-(`docs/LOADOUT-BENCHMARK.md`, snapshot `a3eb1605`). They go with the JavaScript
-(when it is removed), harness and all. Read them as history:
+The deleted files (`RESULTS.md`, `results.json`, the four CSVs) and every SVG in
+`docs/charts/` were the record of one run of the JavaScript engine
+(`docs/LOADOUT-BENCHMARK.md`, snapshot `a3eb1605`). They were removed with the
+JavaScript at the `last-js` tag, harness and all; check out that tag to read
+them. Read them as history:
 
 - their numbers are the JavaScript engine's, at the pin the benchmark records;
 - they were produced with the game's `SPELLS.STD` present, so they cannot be

@@ -2,9 +2,16 @@
 
 The everyday command is the Rust CLI: `cargo install --locked --path rust/dfo-cli` installs `dfo-forge` (the product is
 DFO Forge; the crate is `dfo-cli`). `./dfo-forge` in the repository root builds it with `cargo build --release` when
-needed and runs it. The JS CLI (`node bin/dfo-dps.js`) was the differential test reference while it existed; the tests
-now replay committed answers instead (`DFO_ORACLE` unset, and `rust/tests/frozen/oracle/` for the dfo-core oracles), so
-running the suite needs no Node. Section "R8" below lists the known differences from the JS CLI.
+needed and runs it. The JavaScript CLI that was the differential test reference has been removed; the tests replay the
+answers it printed while it existed (one committed snapshot per differential target, and
+`rust/tests/frozen/oracle/` for the dfo-core oracles), so running the suite needs nothing beyond Rust. Section "R8"
+below describes the CLI, and the JavaScript-side sections later in this file are the record of how each module was
+ported.
+
+Every `src/...`, `test/...`, `tools/...` and `vendor/...` path in this file names a file of the JavaScript tree as it
+stood at the `last-js` tag (the pinned client is also cited `@a3eb1605`): those files are not in this tree any more
+(they were deleted after the removal), so a path is a provenance citation for the rule the Rust code implements, not
+something to open here.
 
 ## The Forge API (`forge`, `forge_gear`)
 
@@ -54,10 +61,11 @@ codes; every number comes from `dfo_core`
 `save::character_from_save`,
 `save::live_stat`/`skill_value`/`skill_name`, `model_blow::weapon_of`). There is no second reading of a rule.
 
-### Known differences from the JS CLI and model (as of the 23 Nov audit)
+### Behaviour decisions and known differences (as of the 23 Nov audit)
 
-The JS CLI is the reference. Each item is either a deliberate refusal or a documented edge; the details are in the
-bullets below and in the per-command notes.
+Each item is either a deliberate refusal or a documented edge; the details are in the bullets below and in the
+per-command notes. They were recorded as differences from the JavaScript CLI while it was the reference; they remain
+the CLI's own contract.
 
 - **Reports are create-only.** Every page command (`probe`, `graph`, `report`, `firmament`, `imprints`,
   `enchant-plan`/`gear-plan`, `spells`, `weapons`/`skills`, `loadout`/`real-dps`) uses `O_CREAT|O_EXCL`: an existing file
@@ -80,30 +88,11 @@ bullets below and in the per-command notes.
   the ten literal characters) are untouched. **Residual difference:** a name carrying a lone surrogate loads on both
   sides and moves no number, but the JS prints the raw unit where this CLI prints U+FFFD. `tests/save_text_edges.rs`
   pins both sides loading and every other byte matching.
-- **A number past the f64 range is refused, not read as Infinity.** `JSON.parse` turns `1e400` into `Infinity`;
-  `serde_json`'s number reader refuses it ("number out of range"), so `dfo-cli::js_json` refuses the whole document and
-  reports a read error. Deliberate (fail closed on a number the port cannot represent, rather than invent an infinity):
-  a save or capture carrying such a number loads on the JS side (as `Infinity`) and is refused here, and no real save has
-  one. Pinned by the overflow case in `js_json::tests::the_streaming_visitor_answers_what_the_old_converter_did`.
 - **A malformed record the JS throws on stays lenient.** The JS throws on some hand-edited records this port reads (for
   example `enchantments: [{ "effects": [null] }]`, whose `e.type` read throws, and a non-array `enchantments`, whose
   `.map` throws). The port skips the null entry and reads a non-array enchant list as absent, so it prints its card with
   exit 0 where the JS crashes. Deliberate: a save reader refusing a file the game's own loader tolerates would be the
   bug. Pinned by `tests/save_text_edges.rs::malformed_records_the_js_throws_on_stay_lenient`.
-- **An inherited name in `--race`, `--passive` or `--swing` is refused (exit 2).** The JS tests those against a plain
-  object, so `--race constructor`, `--passive constructor` and `--swing toString` pass its `if (!TABLE[name])` check (a
-  built-in is truthy) and it prices a card reading a function; this CLI refuses all three by name, the same message an
-  unknown value gets. Pinned by `tests/ported_cli_usage.rs::inherited_names_in_race_passive_and_swing_are_refused`.
-- **A save whose `_mods` channel or `_enchantMods.skillMods` entry is not a number is refused by name (exit 2).** The
-  model reads those entries as numbers; a STRING there makes the JS `+` concatenate (`_mods.skills["29"] = "15"` prints
-  a skill line `"77015"`, `_mods.stats["agility"] = "5"` makes `liveStat` `110`) and a BOOLEAN is added as `1`/`0`. A
-  `Value` read as a number gives NaN instead, so this port refuses the save with the offending field
-  (`save::string_typed_mod`, called in `saves::load_save`, the one place a save becomes a document, so `doctor` and
-  every card command get it). It checks only what the model actually reads: `_mods.skills` and `_enchantMods.skillMods`
-  by key OR array index (skill ids), `_mods.stats`/`statMax` by key (a name), and NOT the save's own `_mods` when a live
-  `equipSlots` table re-folds it. A boolean says so (true is 1). A deliberate difference pinned by
-  `tests/save_text_edges.rs::a_non_number_mod_channel_is_refused_by_name` (the JS answers there; this CLI exits 2, and
-  `doctor` prints one `save:` line).
 - **An inherited name reads as absent, not a panic** (the GUI-facing core especially). A JS property read of a name the
   receiver inherits (`constructor`, `__proto__`, `toString`, ...) yields a built-in function or object, which a `Value`
   cannot hold. The port now reads an absent property / table entry, and `loot::power_of` an empty power record (every
@@ -116,7 +105,7 @@ bullets below and in the per-command notes.
   non-transitive, so V8's own order among the NaN rows is implementation-defined and Rust's `sort_by` panicked on it. The
   port sorts the finite rows stably into the slots they held and leaves each NaN row in its generated position: the finite
   rows are JS's exact order, the NaN rows' positions are the residual. It cannot panic. (A save's string `_mods.skills`
-  entry no longer reaches it: that save is refused by field name, see the `_mods` bullet above.)
+  entry no longer reaches it: that save is refused by field name.)
 - **A field-type magnitude follows the JS chain exactly.** `cws::roll_magnitude` returns a `Value`: `?? 0` reads the raw
   field, every `+` is an ECMAScript `+` (so `{10, "20"}` is the number 105, and `{"10", 20}` is the STRING `"1050"`), and
   `-`/`*`/`/` coerce. The CWS landing's own fields are numbers in the port, so `roll_magnitude_num` reads a string
@@ -161,13 +150,23 @@ bullets below and in the per-command notes.
 - **`--dual` with an off-hand template the game does not know prices the main hand alone.** `weaponOf(ch.offWeapon)` is
   null there, and the JS `paired_card` then reads `offWeapon.weight` off it and throws a `TypeError` (`src/model.js:1322`).
   This port treats the unknown off hand as no weapon and prices the main hand exactly as if `--dual` were absent, on
-  both the pricing path (`analyze`) and the sampled-fight path (`simulate_fight`). Pinned by
-  `dfo-core/tests/ported_theory.rs` and `ported_tiers.rs`.
+  both the pricing path (`analyze`) and the sampled-fight path (`simulate_fight`).
 - **A non-integer player count in a probe capture is the JS `RangeError` (exit 1).** The JS
   `Array(Math.max(0, count - known.length))` (`src/probe.js:65`) throws a `RangeError` for a fractional or NaN fill
-  count; this port used to truncate it. It now follows the JS `Math.max` (a NaN count stays NaN, not 0) and raises the
-  same `RangeError: Invalid array length`, pinned by `dfo-core/tests/probe.rs` (a NaN count is asserted on
-  `fight_summary` directly, since `summarizeProbe` sanitises a NaN `players` to a default first).
+  count; this port follows the JS `Math.max` (a NaN count stays NaN, not 0) and raises the same
+  `RangeError: Invalid array length` instead of truncating it. A NaN count is asserted on `fight_summary` directly,
+  since `summarizeProbe` sanitises a NaN `players` to a default first.
+- **An inherited name in `--race`, `--passive` or `--swing` is refused (exit 2).** The JS tests those against a plain
+  object, so `--race constructor`, `--passive constructor` and `--swing toString` pass its `if (!TABLE[name])` check (a
+  built-in is truthy) and it prices a card reading a function; this CLI refuses all three by name, the same message an
+  unknown value gets.
+- **A save whose `_mods` channel or `_enchantMods.skillMods` entry is not a number is refused by name (exit 2).** The
+  model reads those entries as numbers; a STRING there makes the JS `+` concatenate (`_mods.skills["29"] = "15"` prints
+  a skill line `"77015"`, `_mods.stats["agility"] = "5"` makes `liveStat` `110`) and a BOOLEAN is added as `1`/`0`. A
+  `Value` read as a number gives NaN instead, so this port refuses the save with the offending field
+  (`save::string_typed_mod`, in `saves::load_save`, so `doctor` and every card command get it) where the JS answers with
+  a concatenated value. It checks only what the model reads (array or key `skills`, key `stats`/`statMax`, a live
+  `equipSlots` table's ignored `_mods` excluded), and a boolean says so.
 - **Custom spell records in a save.** A save's `spells` entries are read as the JS reads them: a number is a stock
   index, and any other entry is kept whole (a shallow copy, `save.js:283`) and priced only when it has an `effects`
   array (`resolveSpells`, `spells.js:97-104`). Only `spell` and `spells` read them. Cast When Strikes never does: its
@@ -232,11 +231,17 @@ bullets below and in the per-command notes.
 
 ### Verification status
 
-Figures as reported at the 23 Nov audit. The docs edit that adds this section ran no tests.
+**Figures at the 23 Nov audit**, when the JavaScript reference was still in the tree (it was deleted at `last-js`). The
+Rust suite is the authority now: `cargo xtask gate` runs it against the committed answers with no Node on the tests'
+PATH.
 
-- **Rust tests:** 333 at the audit. `cargo xtask gate` is the count to quote: **1043 tests passed, 0 failed** (1
-  ignored) over 138 suites at `086cb09`, with 1548 stored snapshot calls replayed and the frozen sample's 356,290 cases.
-- **Real-save and capture diff:** 259 cases, 0 numeric differences from the JS.
+- **Rust tests:** 333 at the audit. `cargo test` inside `rust/` (the gate's `cargo xtask gate`, 1043 passed at `086cb09`) is the count to quote.
+- **Real-save and capture diff:** 259 cases, 0 numeric differences from the JS. Stage E re-ran the comparison on
+  copies of the player's saves and captures at both game builds: **144 cases, 124 identical, 20 explained by named,
+  documented differences, 0 unexplained.** The 20 are the program-name token (`dfo-forge` vs the reference's
+  `dfo-dps`: 10 lines), page-text escaping (9 pages whose only difference is `&#39;`/`&amp;` for a name the reference
+  writes raw), and the absent Firmament disk cache (1 card line). No numeric field differs on a real save or
+  capture.
 - **Mutation backlog:**
   - `allowance`: 1 survivor, proven.
   - `gear`: 40 survivors, proven.
@@ -434,13 +439,13 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   editor), and control bytes a save or capture smuggles into a terminal card are shown as U+FFFD (`main`'s
   `for_terminal`).
   `dfo-cli/tests/cli_hardening.rs` pins all of them.
-- **Differential.** `dfo-cli/tests/build.rs` spawns `node bin/dfo-dps.js build ...` and the Rust binary on the same
-  arguments: stdout must match byte for byte for both the text card and `--json`, over theory and save-backed characters,
-  the three allowance-note branches, the cap/ward/wrath/shield lines and the what-if tables; the Cast When Strikes cases
-  write their own synthetic `SPELLS.STD` + `config.json` under a temp `DAGGER_USER_DATA` root (never the machine's real
-  config or game files) and prove a nonzero proc, plus every empty-book fallback (missing/bad/array/null config,
-  missing/numeric/object/empty/dangling `arena2Path`, missing file); an oversized file exercises the port's own read
-  bound, not a JS-identical card. `dfo-cli/tests/rank.rs` does the same for
+- **Differential.** `dfo-cli/tests/build.rs` compares the answers recorded from `node bin/dfo-dps.js build ...` with the
+  Rust binary on the same arguments: stdout must match byte for byte for both the text card and `--json`, over theory and
+  save-backed characters, the three allowance-note branches, the cap/ward/wrath/shield lines and the what-if tables; the
+  Cast When Strikes cases write their own synthetic `SPELLS.STD` + `config.json` under a temp `DAGGER_USER_DATA` root
+  (never the machine's real config or game files) and prove a nonzero proc, plus every empty-book fallback
+  (missing/bad/array/null config, missing/numeric/object/empty/dangling `arena2Path`, missing file); an oversized file
+  exercises the port's own read bound, not a JS-identical card. `dfo-cli/tests/rank.rs` does the same for
   `rank ... --theory` across targets, blade/race/gear/firmament flags and `--top`; usage cases must match stderr and
   exit 2. `dfo-cli/tests/saves.rs` covers `saves` and the save-backed `rank` over synthetic temp fixtures in the offline
   shape (`items[].equipSlot`) and the live shape (`equipSlots`, `_mods`, `_enchantMods`, affixes, enchantments and
@@ -487,9 +492,6 @@ Figures as reported at the 23 Nov audit. The docs edit that adds this section ra
   `--json` has no HP line, so the JS document builds and that mode is compared byte for byte.
   `--gear-lines`/`--line-points` are accepted (the JS prints its obsolete note on stderr and carries on; this CLI does
   the same for `theory` and refuses the pair by name elsewhere).
-  A reference-foe target is refused in TEXT mode only: a non-boss card has no `health` line, and the JS text card
-  crashes on it (`--target tough|soft|human`), so this CLI exits 2 with one message before printing any card; `--json`
-  has no HP line, the JS document builds, and that mode is compared byte for byte.
   `dfo-cli/tests/cli_theory.rs` pins the whole command byte for byte against the JS CLI (default, `--json`, a boss
   target, the Firmament preset, explicit gear and damage, the `ARMOURED` spelling, the gate remap and the obsolete
   pair's stdout/stderr/exit 0); `tests/theory.rs`
@@ -760,7 +762,8 @@ the text moves or the name is not unique. They are generated now, unused, for st
 | `shortlist` | 7 | uncapped k = 1, 3, 5 and cap k = 1, 3, plus one call exercising the `seed` default and one the `maxSeconds` default (`maxBlows: 20` keeps them cheap). |
 | `shortlist-err` | 17 | every validation arm, including the 2^53-1 / 2^53 safe-integer boundary and an absent `k`. |
 
-`shortlist` (7 cases, ~40 s) dominates the ~90 s the planner families add to `node tools/rust-vectors.mjs`.
+`shortlist` (7 cases, ~40 s) dominated the ~90 s the planner families added to the vector generator when the vectors
+were produced.
 
 ### Mutation sweeps (seed 1, one foreground run per file)
 
@@ -894,44 +897,35 @@ order (JS `draws()` is an object, so integer-like names such as `"10"` would sor
 ## Run
 
 ```
-node tools/rust-vectors.mjs        # from the repository root: writes rust/tests/vectors/*.txt
-                                    # (--only=round,rng limits families; --jobs=N sets how many run at once, default min(4, cores/2))
-node tools/rust-data.mjs --check   # from the repository root: rust/dfo-core/src/generated is up to date
-cd rust && cargo test
-cd rust && cargo test -p dfo-cli    # the CLI differential; it spawns `node bin/dfo-dps.js` (needs the JS tree)
+cd rust && cargo xtask gate        # fmt, clippy, generated lock, manifests, snapshots and the suite (no Node)
+cd rust && cargo xtask gate --quick
+cd rust && cargo test              # the suite alone, against the committed sample and snapshots
 cd rust && cargo fmt --check
 cd rust && cargo clippy --all-targets -- -D warnings
 ```
 
-The vector tests **fail** (they never skip) if a vector file is missing, lacks its header, or has
-fewer cases of a kind than a stated floor. The vector files are generated, about 7 MB, and not
-committed (`rust/.gitignore`): run the generator first on a fresh checkout.
+The whole sample is committed (`rust/tests/frozen`, one `<module>.txt.gz` per module plus its `MANIFEST`), so a fresh
+checkout runs the suite with no generator. `cargo xtask frozen` verifies the sample against its `MANIFEST`.
 
 ## Vectors: what is proven
 
-`tools/rust-vectors.mjs` imports the real JS modules and writes one text file per module
-(`round`, `rng`, `damage`, `allowance`, `relay_claim`, and from R2 `swing`). Format: one case per line, `kind token...`,
-f64 as 16 hex digits of IEEE bits, integers decimal, `=>` between inputs and outputs; documented in
-the generator's header. Output is deterministic (fixed local PRNG, no `Math.random`, no clock;
-a second run is byte-identical, with any `--jobs`). Families are independent (each seeds its own
-LCG and writes only its own files), so the default run is one child process per family.
-`applyPct`, `carriedPct`, `carriedFirmament` are not exported by
-`src/model.js`, so the generator cuts their exact source text out of the file and evaluates it
-(it fails loudly if the text moves).
+The vectors were written by `tools/rust-vectors.mjs` while the JavaScript existed: it imported the real modules and
+wrote one text file per module (`round`, `rng`, `damage`, `allowance`, `relay_claim`, and from R2 `swing`). Format: one
+case per line, `kind token...`, f64 as 16 hex digits of IEEE bits, integers decimal, `=>` between inputs and outputs.
+The committed sample in `rust/tests/frozen` is a deterministic subset of that set (its `README.md` says how it was
+chosen), and the full files were archived outside the repository.
 
-Proven, and only this: for the inputs in the vector files (seeded sweeps plus the hand-picked
-edge cases listed in the generator) the Rust output equals the JS output bit for bit, NaN
-compared as "both NaN" (JS NaN payloads are not meaningful). That covers ties at .5, `-0`,
-`1e-9` boundary of `apply_pct`, values near 2^53, negative and limit seeds, multi-byte, astral and
-lone-surrogate names, 0- and 64-unit names, 10 000-draw sequences, snapshot/restore traces,
-shield/token/bucket/health clipping and kills in the claim engine, and a shield ending exactly on
-a claim time (`simulate_shield_end`; the claim at the end is accepted, `t < shieldUntil`, as in
-upstream `gateBrain.js:1308`; `src/allowance.js` was made strict on main and the port follows it).
+Proven, and only this: for the inputs in the committed sample (seeded sweeps plus hand-picked edge cases) the Rust
+output equals the recorded answer bit for bit, NaN compared as "both NaN" (JS NaN payloads are not meaningful). That
+covers ties at .5, `-0`, `1e-9` boundary of the percent apply, values near 2^53, negative and limit seeds, multi-byte,
+astral and lone-surrogate names, 0- and 64-unit names, 10 000-draw sequences, snapshot/restore traces,
+shield/token/bucket/health clipping and kills in the claim engine, and a shield ending exactly on a claim time
+(`simulate_shield_end`; the claim at the end is accepted, `t < shieldUntil`, as in the pinned `gateBrain.js:1308@a3eb1605`).
 
-Not proven: any input outside the vectors; the all-zero-state fix of `rng` (a fixed point no
-(seed, name) is known to reach, so it is unreachable by vector); stream names that are not
-valid Unicode inside `allowance` (names never reach a number); behaviour of the JS when given
-non-number arguments (not representable).
+Not proven: any input outside the sample (the full generated set is no longer checked in and cannot be regenerated);
+the all-zero-state fix of `rng` (a fixed point no (seed, name) is known to reach, so it is unreachable by vector);
+stream names that are not valid Unicode inside `allowance` (names never reach a number); behaviour given non-number
+arguments (not representable).
 
 ## R2: data tables (done; the functions are still to port)
 
@@ -946,17 +940,21 @@ R2 adds the data the model reads and the first three functions that read it.
   (`:388-393`), `swing_handling` (`:395-399`), `classic_strength` (`:179-181`, module-private in JS).
   `swing.rs` reads the tables through `crate::generated::data`.
 
-### Regenerate, and `--check`
+### Regenerate, and the lock
 
 ```
-node tools/rust-data.mjs           # from the repository root: rewrites rust/dfo-core/src/generated/
-node tools/rust-data.mjs --check   # regenerates in memory; exits 1 if a committed file is missing or
-                                   # differs, or an unknown .rs file sits in that directory
+cd rust && cargo xtask data --check   # rust/dfo-core/src/generated matches its MANIFEST (sha256 per file)
+cd rust && cargo xtask data --lock --hand-edited --reason <why>   # record a reviewed hand edit
 ```
 
-`--check` prints the stale file names and the fix. Run it in CI or before a commit that touches
-`src/data.js`, `src/enchantData.js`, or `vendor/upstream/a3eb1605`. The vendor hash check already
-pins the vendored source; `--check` pins the Rust output to it.
+The generated tables are committed with `rust/dfo-core/src/generated/MANIFEST` (a sha256 per file and the provenance
+line). `cargo xtask data --check` fails on a missing, extra or changed `.rs` file, and `dfo-core` has its own test over
+the same manifest, so `cargo test` alone notices a stale table.
+
+The generator itself (`tools/rust-data.mjs`) read `src/data.js`, `src/enchantData.js` and the pinned client's tables
+(`vendor/upstream/a3eb1605`) while those existed, and went with them. **The tables cannot be regenerated any more**:
+the committed files are the source of record, and a hand edit is recorded with `--hand-edited --reason` so the lock
+says how it changed.
 
 ### Type mapping (the generator's rule, applied to every table)
 
@@ -1168,14 +1166,12 @@ and a `weights` value that is `null`.
 ### Run (R3a)
 
 ```
-node tools/rust-data.mjs            # REQUIRED first: writes formulas.rs, equip.rs, equip_rules.rs and the
-                                    # extended armor_materials.rs, enemy_groups.rs, enemy_equipment.rs
-node tools/rust-data.mjs --check
-node tools/rust-vectors.mjs         # writes rust/tests/vectors/target.txt (and the other modules)
+cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
 cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-Until `node tools/rust-data.mjs` is run, the crate does not compile (the new generated modules are missing).
+The generated modules are committed, so the crate compiles on a fresh checkout; `cargo xtask data --check` proves they
+match the lock. The `target.txt` vector family is part of the committed sample (`rust/tests/frozen`).
 
 ## R3b: the builders, gearEnemy and the enemy equipment (written; the lead runs the gates)
 
@@ -1430,14 +1426,12 @@ Every threshold the arms test a roll against (JS line and the Rust function that
 ### Run (R3b)
 
 ```
-node tools/rust-data.mjs            # REQUIRED first: the new generated modules and the extended equip_rules.rs
-node tools/rust-data.mjs --check
-node tools/rust-vectors.mjs         # writes rust/tests/vectors/maketarget.txt (and round.txt with math_round)
+cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
 cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-Until `node tools/rust-data.mjs` runs, the crate does not compile (the new generated modules are missing). The vector
-files are not committed; the maketarget file is the largest of the set (several MB; the size is not measured here).
+The generated modules are committed, so the crate compiles on a fresh checkout. The `maketarget` family is part of the
+committed sample; the full file was the largest of the set and was not kept.
 
 ## R4a: the value codec, the save helpers and the item readers (written; the lead runs the gates)
 
@@ -1664,14 +1658,13 @@ template, a Map keyed by a string) are not proven.
 ### Run (R4a)
 
 ```
-node tools/rust-data.mjs            # REQUIRED first: save_tables.rs, gem_grades.rs, item_facts.rs, the extended loot_rarity.rs
-                                    # and loot_powers.rs (LEGENDARY_POWER_TOKENS)
-node tools/rust-data.mjs --check
-node tools/rust-vectors.mjs         # writes value.txt, save.txt, gear.txt, sockets.txt, loot.txt (and the earlier modules)
+cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
 cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
-Until `node tools/rust-data.mjs` runs, the crate does not compile (the new generated modules are missing).
+The generated modules are committed (`save_tables.rs`, `gem_grades.rs`, `item_facts.rs`, the extended
+`loot_rarity.rs` and `loot_powers.rs`), and `cargo xtask data --check` proves them against the lock. The `value`,
+`save`, `gear`, `sockets` and `loot` families are part of the committed sample.
 
 ## R4b: combat cards and per-blow resolution
 
@@ -1771,7 +1764,7 @@ means, and live carry traces. Each generated fight/carry CDF is checked at all n
 edges and neighboring doubles, plus the first representable roll whose product reaches the edge.
 Synthetic tiers probe compensated prefixes, zero/NaN weights, short and empty CDFs, tolerance-scale
 damage keys, signed-zero and NaN merge keys, stable ties, and invalid rolls. Tests enforce the
-2,000-case floor per main family and fail on a missing file. Regenerate with `node tools/rust-vectors.mjs`.
+2,000-case floor per main family and fail on a missing file. The family is part of the committed sample.
 
 Mutation gate (seed 1, count 1000): 146 candidates, 124 killed, 19 equivalent survivors
 documented at the mutated expressions, and 3 invalid (did not compile). The gate reports `FAIL`
@@ -1876,88 +1869,84 @@ cargo xtask mutate analyze.rs --tests analyze --count 1000 --seed 1 --timeout 12
 Mutation result (seed 1): 323 candidates, 303 killed, 7 invalid, and 13 equivalent survivors
 with local proofs in `analyze.rs`. The mutation gate reports `FAIL` for equivalent survivors too.
 
-## Frozen JS oracles: the dfo-core differentials without Node
+## Frozen oracles: the dfo-core differentials without Node
 
 `rust/tests/frozen/oracle/` holds the stdout of the three dfo-core scripts (`tests/planner_oracle.mjs`,
-`tests/probe_oracle.mjs`, `tests/sidebar_oracle.mjs`), gzip -9, with a `MANIFEST` pinning each answer's gzip sha256,
-decoded sha256, size and case count. `tests/common/oracle.rs` replays them; `DFO_CORE_ORACLE=live` spawns the scripts
-again while `src/` and `vendor/` exist. A missing, corrupt or short answer fails the test, never skips it.
+`tests/probe_oracle.mjs`, `tests/sidebar_oracle.mjs`) as they answered at the `last-js` tag, gzip -9, with a `MANIFEST`
+pinning each answer's gzip sha256, decoded sha256, size and case count. `tests/common/oracle.rs` replays them. A missing,
+corrupt or short answer fails the test, never skips it.
 
 ```
 cargo xtask frozen                        # verify the sample against its MANIFEST (also a gate step)
 cargo xtask frozen --oracle               # the same for the frozen oracle answers
-cargo xtask gate --live                   # a gate over the frozen replay: a bad live flag fails loudly
-node tools/gate.mjs rust --live           # the whole suite against the real JS, while src/ exists (needs Node)
+cargo xtask frozen --oracle --update --reason <changelog id>   # recompute the rows from the committed answers
 ```
 
 `tests/frozen_oracle.rs` damages copies of the answers (missing file, truncated gzip, a byte that moved behind the
 MANIFEST, a short answer, an empty MANIFEST) and proves each one fails loudly.
 
 `cargo xtask gate` is the mechanical proof that the suite reads no JavaScript: every test runs with a PATH that holds
-only `sh` and `head`, so a stray `node` spawn fails instead of passing, and the frozen answers are the only oracle.
+only `sh` and `head`, so a stray spawn fails instead of passing, and the frozen answers are the only oracle.
 
 ## CLI snapshots: the differential tests without Node
 
-`rust/dfo-cli/tests/snapshots/` holds the JS answers of the CLI differential tests, one `<test binary>.snap` per target
-(gzip -9, read transparently by the harness) and a `MANIFEST` with each file's SHA-256 over those compressed bytes. The
-test code is unchanged: where it asks the JS, the harness (`tests/common/snapshot.rs`) answers from the file. This is
-the DEFAULT: `DFO_ORACLE` unset replays the snapshots and the gate's default run keeps `node` off the tests' PATH, so
-nothing in the CLI suite spawns Node. `DFO_ORACLE=live` (or the older `off`) and `use`/`fresh` (with spot checks) stay
-while the JS exists.
+`rust/dfo-cli/tests/snapshots/` holds the reference answers of the CLI differential tests, one `<test binary>.snap` per
+target (gzip -9, read transparently by the harness) and a `MANIFEST` with each file's SHA-256 over those compressed bytes.
+The test code is unchanged: where it asks the reference CLI, the harness (`tests/common/snapshot.rs`) answers from the
+file. This is the DEFAULT: `DFO_ORACLE` unset replays the snapshots and the gate's default run keeps `node` off the
+tests' PATH, so nothing in the CLI suite spawns Node.
 
 ```
 cargo xtask gate                         # replay: no `node` on the tests' PATH, and every stored call must be used
 cargo xtask gate --full                  # the same, plus the opt-in PLANNERS_SLOW suites
-cargo xtask bless --from js              # re-record from the live JavaScript (needs src/); print-only on an unchanged tree
-cargo xtask bless --from rust            # re-record from the Rust binary (works after the JavaScript is gone)
+cargo xtask bless --from rust            # re-record from the Rust binary
 cargo xtask snapshots check --from rust  # the same pass, writing nothing: fails if a stored answer would differ
 cargo xtask bless --from rust --moved cli_scale,cli_spell::<test> --reason <changelog id>
 ```
 
-Which recorder to use, and what each proves:
+`--from rust` (`DFO_ORACLE=record-rust` in the harness) runs the Rust binary through the same store: it is the only
+recorder now, and it re-records an INTENDED Rust behaviour change. It proves the store's contents, not parity with the
+reference — the old answers are gone, so every move needs `--moved` and a reason. `--from js` names a recorder that
+needs `src/save.js` and now fails with a message saying so.
 
-- **`--from js`** (the default while `src/save.js` exists) stores the real JavaScript CLI's answers: that is the parity
-  evidence the snapshots were committed from, and it is what makes "Rust agrees with JS" a claim rather than an echo.
-- **`--from rust`** (`DFO_ORACLE=record-rust` in the harness) runs the Rust binary through the same store: after the
-  JavaScript is deleted this is the only recorder, and it re-records an INTENDED Rust behaviour change. It proves the
-  store's contents, not parity with the JS — the old answers are gone, so a `--from rust` move always needs `--moved` and
-  a reason.
 - Both write only a changed decoded payload, so a run over an unchanged tree changes no file (the payload-identity proof
   in `rust/xtask/tests/cli.rs`).
-
 - `record` writes only after every test of every selected target passed, so a stored answer agreed with the Rust binary
   (or with the test's own expectation of a deliberate difference). No test run writes the committed files.
 - A changed or removed answer is refused unless `--moved` names it and `--reason` says why; a name under which nothing
   moved is refused too. New tests need no declaration. The reason is kept in the `MANIFEST`.
 - A call is identified by test name and call number; its argv, cwd, extra env, stdin and fixture contents must match.
 - Two recordings of the same tree produce the same PAYLOAD, not the same file: the answers replay identically, but the
-  gzip container is the recorder's (Node zlib's `XFL=2, OS=3` versus `flate2`'s `OS=255`), and the MANIFEST digests the
-  container. `record` therefore compares decoded per-test bytes and rewrites only a file whose payload changed: a run over
-  an unchanged tree touches not one file. The first genuine rewrite of a changed file changes exactly one MANIFEST row.
-  A test whose JS call writes a page must pass `--out` into its own fixture root: a call run from the repository cwd with
-  no `--out` writes `graph.html` (or similar) into the checkout, where every concurrently recording test sees a new file
-  in its writable window and stores it for whichever call was open. That was the one source of drift; `cli_scale` and
-  `cli_imprints` now pin the path.
-- Evidence class: a snapshot proves what the JS answered when recorded (parity), not what the game does.
-- No game data: `record` runs with an empty `XDG_CONFIG_HOME`, no `DAGGER_USER_DATA`, and the synthetic `SPELLS.STD`
-  (`tools/rust-synth-book.mjs`); a recorded answer naming the home directory aborts the run. The snapshots carry only
-  made-up fixture names and spell names.
-- Not covered: the golden vectors; the `dfo-core` JS probes have their own frozen answers
-  (`rust/tests/frozen/oracle/`, replayed by `tests/common/oracle.rs`; `cargo xtask frozen --oracle` checks them against
-  their MANIFEST) and `DFO_CORE_ORACLE=live` turns them back into live differentials. The `HOME`-unset save listing is a
-  host-dependent answer: the replay asserts the frozen relation instead (unset reads the OS user database's home, never
-  the working directory), and only a live run asks the JS at all.
+  gzip container is the recorder's (`flate2`'s `OS=255`, where the original recorder's was Node zlib's `XFL=2, OS=3`), and
+  the MANIFEST digests the container. `record` therefore compares decoded per-test bytes and rewrites only a file whose
+  payload changed: a run over an unchanged tree touches not one file. The first genuine rewrite of a changed file changes
+  exactly one MANIFEST row.
+  A test whose recorded call writes a page must pass `--out` into its own fixture root: a call run from the repository cwd
+  with no `--out` writes `graph.html` (or similar) into the checkout, where every concurrently recording test sees a new
+  file in its writable window and stores it for whichever call was open. That was the one source of drift; `cli_scale`
+  and `cli_imprints` now pin the path.
+- Evidence class: a snapshot proves what the reference CLI answered when recorded (parity with that revision), not what
+  the game does.
+- No game data: `record` runs with an empty `XDG_CONFIG_HOME`, no `DAGGER_USER_DATA`, and a synthetic `SPELLS.STD`; a
+  recorded answer naming the home directory aborts the run. The snapshots carry only made-up fixture names and spell
+  names.
+- Not covered: the golden vectors; the `dfo-core` probes have their own frozen answers (`rust/tests/frozen/oracle/`,
+  replayed by `tests/common/oracle.rs`; `cargo xtask frozen --oracle` checks them against their MANIFEST). The
+  `HOME`-unset save listing is a host-dependent answer: the replay asserts the frozen relation instead (unset reads the
+  OS user database's home, never the working directory).
 
 ## Plan after R2 (historical: every step shipped, kept as the record)
 
-Order chosen by dependency; each step ships only with vectors (or the upstream goldens) that fail first.
+Order chosen by dependency; each step shipped only with vectors (or the upstream goldens) that failed first. The
+generators and the JavaScript source are gone; this list is the record of how the port was staged, and the `src/` and
+`tools/` paths it names are the `last-js` tag's.
 
-1. **R2, data tables (done, see above).** It was the main blocker: the model reads `src/data.js` and the vendored upstream
+1. **R2, data tables (done, see above).** It was the main blocker: the model read `src/data.js` and the pinned client's
    tables (`vendor/upstream/a3eb1605/src/...`), which are JS modules. Recommended: generate Rust
    `const` tables with a generator in the same style as `tools/rust-vectors.mjs` (import the real
    JS, emit `rust/dfo-core/src/generated/*.rs`, with a header and a `--check` mode that fails if
    the committed output is stale). Why: no JS runtime and no parser at run time, tables are
-   reviewable, and the vendor hash check already pins the source. Reading the JS at run time would
+   reviewable, and the vendor hash check already pinned the source. Reading the JS at run time would
    need a JS interpreter or an ad-hoc parser; a second hand-copy would break "one source of truth".
    Then port `swing*` (needs the `SWING_*` tables) and `classicStrength`.
 2. **R3, target** (`src/target.js`): resistances, parts, `makeTarget`; pure given R2 tables.
@@ -1976,4 +1965,5 @@ Order chosen by dependency; each step ships only with vectors (or the upstream g
 Steps 2-7 are done; the sections above are the record of each, and the top of this file is the current `dfo-forge` state.
 
 Open choices for the maintainer: whether the (6.8 MB) vector files are committed or regenerated in
-CI, and whether `rust/` gets its own CI job (`cargo test`, `fmt --check`, `clippy -D warnings`).
+CI, and whether `rust/` gets its own CI job (`cargo test`, `fmt --check`, `clippy -D warnings`). The sample under
+`rust/tests/frozen` is committed, so the suite runs on a fresh checkout with no generator.

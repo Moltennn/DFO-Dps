@@ -1,11 +1,11 @@
-//! The R8 save slice, differentially against the real JS CLI over synthetic fixtures.
+//! The R8 save slice, against the recorded JS CLI answers (`last-js`) over synthetic fixtures.
 //!
 //! Each case writes its own tiny save folder (never a real save) under a temp `DAGGER_USER_DATA` root and runs both
 //! `bin/dfo-dps.js` and the Rust binary with that root. Stdout must match byte for byte: `saves` and the save-backed
 //! `rank` (text and `--json`), across the offline shape (`items[].equipSlot`) and the live shape (`equipSlots`).
 //!
 //! Usage errors compare the exit code and require stderr where the JS's own text is a parser's, not this port's. A
-//! skipped differential proves nothing, so a missing `node` panics.
+//! skipped differential proves nothing, so a missing snapshot panics.
 
 mod common;
 

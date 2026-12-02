@@ -14,13 +14,16 @@ It prints tables and writes standalone HTML/JSON files.
 
 > Current source of truth: `Lattymoy/daggerfall-js-source` at
 > `a3eb1605ea1dc391b691fe314377458a7e63e483` (2026-11-02). See
-> [`docs/SOURCES.md`](docs/SOURCES.md).
+> [`docs/SOURCES.md`](docs/SOURCES.md). The JavaScript and the vendored copy of
+> that source were removed from this repository; `@a3eb1605` citations in the
+> code and docs name that snapshot, and the `last-js` tag (the last revision
+> before the removal) still carries the tree they were read from.
 
 ## Requirements and installation
 
 - **Rust 1.88 or newer** to build the CLI (`cargo install`). The built
-  `dfo-forge` is a single binary with no runtime dependencies; **Node is not
-  needed to use it**.
+  `dfo-forge` is a single binary with no runtime dependencies; nothing else is
+  needed to use it.
 - A DFO save is optional for demoing: without `--save`, the newest save under
   the client's user-data folder is used.
 - Spell commands need the client's `ARENA2/SPELLS.STD`, found through the
@@ -41,8 +44,9 @@ dfo-forge --help
 reproducible; it compiles `dfo-core` and `dfo-cli` and puts `dfo-forge` in
 `~/.cargo/bin`. Nothing is downloaded at run time and no data files are read
 from the checkout: the tables are compiled into the binary. The build and its
-dependencies are MIT; see `LICENSE` and `NOTICE` (they must travel with any
-binary you redistribute).
+dependencies are MIT (plus the per-crate licences in `THIRD-PARTY-NOTICES`);
+see `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`, which must travel with any
+binary you redistribute.
 
 From a checkout, `./dfo-forge` is a wrapper that runs
 `cargo build --release` when the binary is missing or stale, then executes
@@ -54,52 +58,40 @@ codes are the CLI's.
 ./dfo-forge doctor
 ```
 
-The JavaScript CLI (`node bin/dfo-dps.js`) still runs from a checkout, but it is
-kept as the **test reference** for the Rust port, not as the everyday command.
-`package.json`'s `bin` still maps the name `dfo-dps` to `bin/dfo-dps.js`: that
-is the least surprising option, because the file is the npm package's own entry
-point and it names the JavaScript CLI, which is exactly what it now is. It does
-not collide with `dfo-forge`, so neither install shadows the other.
+### Behaviour you will notice
 
-### Behaviour differences from the JavaScript CLI
-
-The Rust CLI is a deliberate, stricter reimplementation. A user will notice:
+These are deliberate, documented choices, not accidents:
 
 - **Pages are create-only.** Every page command (`probe`, `graph`, `report`,
   `firmament`, `imprints`, `enchant-plan`/`gear-plan`, `spells`,
   `weapons`/`skills`, `loadout`/`real-dps`) refuses an existing output path
-  with exit 2 and leaves the file untouched; the JavaScript truncates it.
-  Delete the old page or pass a new `--out`.
-- **Stricter flags.** Extra positional arguments and flags a command never
-  reads are refused by name with exit 2; the JavaScript ignores them. An
-  invalid `--core`, `--target`, `--star-stat` or `--star-skill` is refused even
-  by a command that does not use it.
+  with exit 2 and leaves the file untouched. Delete the old page or pass a new
+  `--out`.
+- **Strict flags.** Extra positional arguments and flags a command never reads
+  are refused by name with exit 2. An invalid `--core`, `--target`,
+  `--star-stat` or `--star-skill` is refused even by a command that does not
+  use it.
 - **`--data` is read only by `probe`, `spell` and `spells`.**
 - **No Firmament disk cache.** Plans are recomputed every run, so the card says
-  `Firmament plans` (the JavaScript prints `Firmament plans (N cached, M
-  computed)`), and `--refresh` changes nothing.
-- **`theory` on a reference foe exits 2** with one message; the JavaScript
-  card crashes on that path.
-- **Number grouping is always en-US** (commas), where the JavaScript follows
-  the host locale.
-- **The report/doctor program name is `dfo-forge`**, where the unrenamed
-  JavaScript reference says `dfo-dps`; every other line matches. The default
-  report page keeps the historical file name `dfo-dps-report.html` in both.
+  `Firmament plans`, and `--refresh` changes nothing.
+- **`theory` on a reference foe exits 2** with one message.
+- **Number grouping is always en-US** (commas).
 - **Save/config parsing uses `serde_json`**, so a malformed document's message
-  is not V8's; a number past f64 (`1e400`) is a parse error where
-  `JSON.parse` gives `Infinity`. Exit codes match.
-- **Probe pages escape capture-derived text** the JavaScript inserts raw.
+  is the parser's, and a number past f64 (`1e400`) is a parse error.
+- **Probe pages escape capture-derived text.**
+- **A malformed save record is read leniently** where a strict reader would
+  refuse a file the game's own loader accepts; `tests/save_text_edges.rs` and
+  `tests/cli_hardening.rs` pin those edges.
 
-Paths that keep the old name (renaming them would break existing users; they
+Paths that keep an old name (renaming them would break existing users; they
 are left alone):
 
 - The default report page stays `dfo-dps-report.html`.
 - The probe mod's capture folder is `~/.local/share/dfo-tools/probe-mod` (the
   mod is not part of this repository).
-- The JavaScript reference's Firmament cache is `.cache/firmament-plans.json`;
-  the Rust CLI keeps no cache.
-- The benchmark schema id stays `dfo-dps-benchmark/1` in
-  `docs/benchmark/results.json`.
+- The benchmark schema id stays `dfo-dps-benchmark/1` in the historical
+  `docs/benchmark/results.json` (deleted with the JavaScript; the id was kept as
+  a record in the `last-js` tag, and no Rust command ever read it).
 
 `--save` accepts a slot (`SAVE4`), a save folder, or a path to `SaveData.txt`.
 Save discovery honours `DAGGER_USER_DATA`; otherwise it uses the client's
@@ -175,49 +167,22 @@ Use `./dfo-forge --help` for every flag, or see
   (`stochastic-ttk`, `kill-probability`, `stochastic-relay`) metrics, with
   explicitly named targets. The sampled three use seeded fights at the code's
   1,000-trial floor (the only count enforced; 10,000 is a recommendation for a
-  reported mean and 100,000 for a close ranking), carry their horizon and a 95% interval on the **mean TTK** (not on
-  the kill-rate score), and rank with paired seeds, a censoring guard and a
-  separation flag rather than independent noise. Carried is a held item's
-  long-run mean: the percentage lines (mastery, slayer/loot powers, the martial
-  path, the Firmament) carry their fraction between blows, so pricing reads the
-  exact share rather than the card's per-blow floor.
-
-The JavaScript library APIs below are the **test reference** for the Rust port:
-they describe the oracle the differential tests run, and they are not part of
-the supported user interface. Use the `dfo-forge` command instead.
-
-- The Stage 3.1 seeded RNG and exact per-blow distribution library
-  (`src/rng.js`, `src/blowOutcomes.js`); these are library APIs, not CLI pages.
-- The Stage 3.2 seeded blow-by-blow fight simulation (`src/simulateFight.js`):
-  single and dual melee schedules, health-dependent distribution rebuilds,
-  TTK/damage/overkill distributions, censoring and paired seeds. It is a
-  library API, not a CLI page.
-- The Stage 3.5.1/3.5.2 ordinary-foe additions (`src/cws.js`,
-  `src/durability.js`, `src/simulateFight.js`): Cast When Strikes direct
-  damage, and opt-in `durability: true` with ordinary weapon wear, the CWS
-  condition bill, breaks/unequipping and survivor promotion. Durability is off
-  by default, so the Stage 3.1-3.5.1 no-wear fight is unchanged. Relay
-  durability needs no model: a relay body is a `spareGear` stand-in the game
-  wears nothing on (`formulas.js:574`, `enchantments.js:1066-1072`), so
-  `simulateRelayFight` rejects `durability: true` (Stage 3.5.3g) rather than
-  invent a loss.
-- The Stage 3.3 streaming relay claim engine (`src/relayClaim.js`,
-  `src/relayFight.js`): the four-token hand, the damage purse, the per-claim
-  cap, clipped/refused claims, saturation, remaining bucket state and seeded
-  relay fights. Also a library API.
-- The Stage 3.4 relay mechanics (`src/flowState.js`, `src/relayFight.js`):
-  Flow's global strict clock and whole-blow charges, and one Many Endings
-  echo included in the original claim. A synthetic two-echo build is refused.
+  reported mean and 100,000 for a close ranking), carry their horizon and a 95%
+  interval on the **mean TTK** (not on the kill-rate score), and rank with
+  paired seeds, a censoring guard and a separation flag rather than independent
+  noise. Carried is a held item's long-run mean: the percentage lines (mastery,
+  slayer/loot powers, the martial path, the Firmament) carry their fraction
+  between blows, so pricing reads the exact share rather than the card's
+  per-blow floor.
 
 **Supported with important approximations**
 
 - **Cast When Strikes and DoTs.** A CWS row's direct damage is resolved per blow
-  in the ordinary fight (Stage 3.5.1), with its condition bill when
-  `durability: true` (Stage 3.5.2); in the relay fight every proc and every DoT
-  round is its own claim, compared claim for claim against the vendored
-  compositor (Stage 3.7d-3.7f). The card defaults to the expected-value allowance
-  run where available and still shows the pre-budget `ceilingTotalDps` and
-  `ceilingTotalTtk` separately; see `W-PROC-BUDGET`.
+  in the ordinary fight, with its condition bill when durability is on; in the
+  relay fight every proc and every DoT round is its own claim, compared claim
+  for claim against the vendored compositor. The card defaults to the
+  expected-value allowance run where available and still shows the pre-budget
+  `ceilingTotalDps` and `ceilingTotalTtk` separately; see `W-PROC-BUDGET`.
 - **Spells** use the live `SPELLS.STD` records, saving throws and school
   potency. Reflection/absorption and some effect families are not modelled.
 - **Firmament, enchant-plan, imprint and loadout** are supported planner
@@ -237,45 +202,43 @@ the supported user interface. Use the `dfo-forge` command instead.
 - Duelist's Vambrace **First Blood** (the `--first-blow` flag is the separate
   Assassin/Opening Strike scenario).
 - PvP/peer fights, incoming damage and player death.
-- The default (no-durability) Stage 3.2 fight simulation does not model ordinary
-  wear or the CWS condition bill; `durability: true` adds both (Stage 3.5.2).
-  CWS direct damage is modelled since Stage 3.5.1 and DoTs since Stage 3.6. It
-  does not model dynamic Flow stack increments, the relay bucket/ward or
-  incoming damage, and it refuses a Pistolet pair rather than approximating it.
-  Ranged builds are refused by the fight APIs (the schedule helper still resolves
-  their first frame). Censored runs report a kill probability and a conditional
-  TTK; no Kaplan-Meier estimate is made.
-- The Stage 3.3/3.4 relay engine does not model geometry, Sundered halves,
-  stun/profile hit multipliers, Wrath, host/crystal claims, the multi-body
-  `spendBlow` sequence, or the phase-ward lifecycle (a fixed `shieldUntil` is
-  the caller's). Wear needs no model (a relay body is `spareGear` and the game
-  wears nothing on it), and `durability: true` is refused (Stage 3.5.3g). CWS
-  procs and DoT rounds ARE modelled since Stage 3.7d-3.7f (see above). The relay
-  engine does not simulate a Warded trait's health pool (the card prices it; see
-  Ward below). A synthetic two-echo build, an unarmed
-  build, and bow/gun builds (whose release/landing timing is not modelled) are
-  refused rather than approximated. Flow and one Many Endings power are
-  supported; an echo build requires `target.relayBody === true` up front.
-- The full proc/DoT budget. Per-blow ward suppression exists only as the
-  caller-set `target.warded` flag (see Ward below), not as a derived ward state.
+- Ordinary wear in the default card: durability is an opt-in scenario input,
+  and the card's condition bill is the CWS bill only. CWS direct damage and
+  supported DoTs are modelled; dynamic Flow stack increments, the relay
+  bucket/ward and incoming damage are not, and a Pistolet pair is refused rather
+  than approximated. Ranged builds are refused by the fight APIs. Censored runs
+  report a kill probability and a conditional TTK; no Kaplan-Meier estimate is
+  made.
+- The relay fight does not model geometry, Sundered halves, stun/profile hit
+  multipliers, Wrath, host/crystal claims, the multi-body spend sequence, or the
+  phase-ward lifecycle (a fixed `shieldUntil` is the caller's). Wear needs no
+  model (a relay body is `spareGear` and the game wears nothing on it:
+  `formulas.js:574`, `enchantments.js:1066-1072` at `last-js`). A
+  synthetic two-echo build, an unarmed build, and bow/gun builds are refused
+  rather than approximated.
+- The full proc/DoT budget. Per-blow ward suppression is the caller-set
+  `target.warded` flag, not a derived ward state.
 - Elite Breach, and non-English boss-trait seeding.
 - Exact reproduction of a live client's frame timing or RNG sequence.
 
 ### Unverified mechanics
 
 The pinned source shows the rules below, but live-client parity is unverified.
-Source paths are relative to `vendor/upstream/a3eb1605/src/` unless noted.
+Source paths are relative to `vendor/upstream/a3eb1605/src/` as it stood at the
+pinned snapshot, which is the `last-js` tag (that copy is no longer in this
+tree).
 
 - **Missed-frame catch-up:** `scenes/gate/standInSpell.js:122-150` resets the
   clock on idle or backwards frames and bundles due DoT ticks into one claim
   per body per frame. The local relay bills one claim per round. See
-  [`test/standInSpellCatchUp.test.js`](test/standInSpellCatchUp.test.js) for the
-  oracle cases and the known difference; actual frame delivery is unvendored.
+  `test/standInSpellCatchUp.test.js` at `last-js` for the oracle cases and the
+  known difference; actual frame delivery is unvendored.
 - **Round phase and ties:** `scenes/gate/standInSpell.js:115,122` uses
   `Math.floor(now() / COURT_ROUND_MS)` on a 5-second grid
   (`scenes/gate/gateCourt.js:159`, `net/wire.js:240`). The simulator anchors
-  rounds at fight `t = 0` (`src/simulateFight.js:447-452`); the unvendored
-  host determines the order of a blow and a round due at the same time.
+  rounds at fight `t = 0` (`src/simulateFight.js:447-452` at `last-js`); the
+  unvendored host determines the order of a blow and a round due at the same
+  time.
 - **Stun:** Breaking Dagon's Reckoning sets an 8-second stun; the relay applies
   a 1.5× pre-cap hit multiplier to the stunned whole Warden
   (`net/gate/gateBrain.js:929-930,1331,2106-2109`). The model omits it; the host
@@ -304,7 +267,8 @@ Source paths are relative to `vendor/upstream/a3eb1605/src/` unless noted.
 The model follows the pinned client's combat code, not a reimplementation from
 memory. The per-hit model mirrors the game's Combat Stats card; verification
 uses the vendored source's own functions as the oracle, with differential and
-golden fixtures. The live card is a useful comparison, not the oracle.
+golden fixtures recorded while that source was in the tree. The live card is a
+useful comparison, not the oracle.
 
 The project names its metrics rather than treating every “DPS” as one number:
 **snapshot** (full-health card), **fight** (whole-fight kill rate),
@@ -318,8 +282,18 @@ separates the **ceiling** (`ceilingTotalDps`, `ceilingTotalTtk`: capped weapon
 plus the proc sum before the shared budget) from the **allowance-sustained** run
 (`claimTotalTtk`, `claimSustainedDps`). `totalTtk` stays null if there is no kill
 or no run; `totalDps` uses sustained DPS when the run exists. Ordinary foes keep
-their previous totals. See [`METHOD.md`](METHOD.md) for formulas and the limitations below for
-what is not verified.
+their previous totals. See [`METHOD.md`](METHOD.md) for formulas and the
+limitations below for what is not verified.
+
+What proves it now, without the JavaScript:
+
+- `cargo xtask gate` runs the whole Rust suite against **committed answers**:
+  the frozen golden sample, the three frozen `dfo-core` oracle answers, and one
+  CLI snapshot per differential target. Every test runs with a PATH holding only
+  `sh` and `head`, so a stray `node` spawn fails instead of passing.
+- A snapshot proves what the reference answered when it was recorded (parity
+  with that revision), not what the game does. `cargo xtask bless --from rust`
+  re-records an intended change and requires a reason for every moved answer.
 
 ## Limitations and known gaps
 
@@ -339,8 +313,8 @@ These are recorded as waivers or assumptions, not hidden:
 - `W-LOOT-CARRY`: the plain card and its deterministic estimates, including
   the CLI ceiling, omit the held item's percentage remainders. Pricing reads
   the carried mean; sampled ordinary and relay fights (including sampled
-  objectives and new benchmark runs) track live remainders by default, starting
-  at zero for each fight. Pass `carry: false` to replay the old floor stream.
+  objectives) track live remainders by default, starting at zero for each fight.
+  The carried tier can map the same seed to a different trace.
 - Phase-ward duration, Wrath termination and some encounter windows are model
   parameters or uncalibrated.
 - Spells, procs, the Firmament application and the planners do not all have
@@ -351,52 +325,54 @@ suites cover it.
 
 ## Development
 
-The Rust CLI is the product; the JavaScript tree is its differential oracle and
-test reference, so development still needs Node 18+.
+The Rust workspace is the product; the tooling is a workspace member too, so
+development needs Rust and nothing else.
 
 ```bash
-cargo xtask gate            # the Rust gate (from rust/): fmt, clippy, manifests, snapshots, the suite (no Node)
+cd rust
+cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite (no Node)
 cargo xtask gate --quick    # the fast tier: ten heavy suites skipped by name
-node tools/gate.mjs rust    # the same gate through the old entry point (forwards to cargo xtask gate)
-node tools/gate.mjs js      # the JavaScript suite and vendor hash check
-npm test
-node tools/test-fast.mjs   # quick iteration pass: the suite minus the heavy files
-npm run benchmark
-npm run test:differential
-npm run test:golden
-npm run test:invariants
-npm run test:vendor
-npm run vendor:verify
-npm run vendor:parity -- --from <upstream-checkout>
+cargo xtask gate --full     # plus the opt-in slow tier (PLANNERS_SLOW: sampled loadout/real-dps)
+cargo xtask bless --from rust          # re-record the CLI snapshots from this binary
+cargo xtask snapshots check --from rust  # the same pass, writing nothing
+cargo xtask frozen          # verify the committed golden sample against its MANIFEST
+cargo xtask data --check    # the generated tables match their lock
+cargo xtask dist --check    # the dist pin records and the citations that use them
+cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped
 ```
 
-The suite covers the combat model, the per-blow distribution, the seeded RNG,
-the differential/golden/vendor checks, and the Stage 3 distribution and fight
-oracles. The vendored tree is hash-checked; vendor parity compares the vendored
-subset with the full pinned checkout. The Rust differential tests spawn
-`node bin/dfo-dps.js` as the oracle, so `node` must be on PATH for
-`cargo test`/the Rust gate.
+`rust/gate-timings.json` is the gate's own input: it orders the test queue
+longest-first and `--record-timings` rewrites it.
 
-`node tools/test-fast.mjs` is a quick iteration pass only: it runs every test
-file except the heavy ones listed in `tools/test-fast.mjs` (about 20 s on the
-reference machine with the current HEAVY list). `npm test` is the gate and runs
+The suite covers the combat model, the per-blow distribution, the seeded RNG, the
+recorded differential/golden/vendor answers, and the distribution and fight
+oracles. Because the reference is committed rather than run, a change to an
+answer is a review decision: the gate fails, and only an explicit recorder run
+with a reason writes.
+
+`cargo xtask gate --quick` is a quick iteration pass only: it skips ten heavy
+suites by name (printed by the run). `cargo xtask gate` is the gate and runs
 everything.
 
 ## Documentation map
 
 - [`docs/USAGE.md`](docs/USAGE.md) — complete command workflows and examples.
-- [`rust/README.md`](rust/README.md) — the Rust port, its milestones and its
-  known differences from the JavaScript CLI.
+- [`rust/README.md`](rust/README.md) — the Rust port, its milestones, its
+  behaviour decisions and the evidence behind each stage.
 - [`METHOD.md`](METHOD.md) — combat formulas, cadence, planners and theory.
 - [`docs/SOURCES.md`](docs/SOURCES.md) — the upstream pin and provenance.
-- [`docs/LOADOUT-BENCHMARK.md`](docs/LOADOUT-BENCHMARK.md) — the reproducible
-  loadout benchmark, with charts in `docs/charts/` and machine-readable results
-  in `docs/benchmark/` (`npm run benchmark`).
+- [`docs/LOADOUT-BENCHMARK.md`](docs/LOADOUT-BENCHMARK.md) — the loadout
+  benchmark as it stood under the JavaScript. **Historical**: it is not ported,
+  and its result files and charts were deleted with the JavaScript at the
+  `last-js` tag; only the method and `docs/benchmark/HISTORICAL.md` remain.
 
 ## License and credits
 
-MIT. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). The combat model follows
-the open-source DFO Online client by Lattymoy and Daggerfall Unity's
+MIT. See [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and
+[`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES). The combat model follows the
+open-source DFO Online client by Lattymoy and Daggerfall Unity's
 `FormulaHelper` (MIT, Daggerfall Workshop). Installing the CLI from source needs
-nothing beyond Rust and the crate's MIT dependencies; if you redistribute a
-built `dfo-forge` binary, ship `LICENSE` and `NOTICE` with it.
+nothing beyond Rust and the crates in `rust/Cargo.lock`; if you redistribute a
+built `dfo-forge` binary, ship `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`
+with it; `THIRD-PARTY-NOTICES` also says how the statically linked Rust
+standard library's own notices are carried.

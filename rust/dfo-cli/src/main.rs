@@ -85,7 +85,7 @@
 //! reads), which this CLI also accepts and ignores so the shared command lines behave the same.
 //!
 //! Every rule lives in `dfo-core`; this file owns argument text, the two output formats and exit codes (a usage
-//! error is 2, as `bin/dfo-dps.js` does).
+//! error is 2, as the JavaScript CLI did at `last-js`).
 
 // The shared renderer is a whole port of `src/graph.js`: `probe` uses `lineChart`/`multiGraphPage`, `graph` uses
 // `lineChart`/`graphPage`, `firmament` and `imprints` use `multiGraphPage`, and `barChart` serves `imprints`.
@@ -295,7 +295,8 @@ ignored, as the JS `parseArgs`/`validateFlags` do; the flags BOTH CLIs share and
 ignored here too.";
 
 fn main() -> ExitCode {
-    // A JS crash is a message line and exit 1 (`bin/dfo-dps.js` prints `e.stack`; this CLI prints the line only). Two
+    // A JS crash is a message line and exit 1 (the JavaScript CLI, at `last-js`, printed `e.stack`; this CLI prints
+    // the line only). Two
     // paths reach here as a panic: the `JsRangeError` a JS `RangeError` raises, and the core's "not representable"
     // refusals (writing a property onto a primitive, which the JS would silently succeed at or throw a `TypeError` on).
     // Both print one line and exit 1 instead of a panic report.
@@ -3754,7 +3755,7 @@ fn nullish_to_null(v: &Value) -> Value {
 }
 
 /// `isUsageFailure` (`src/usageError.js`): only the library guards it names are bad input (exit 2). Anything else - a
-/// ranged build, a Pistolet pair, a fist schedule the sampler refuses - keeps its crash (exit 1 in `bin/dfo-dps.js`; the
+/// ranged build, a Pistolet pair, a fist schedule the sampler refuses - keeps its crash (exit 1 in the JavaScript CLI at `last-js`; the
 /// Rust front end prints the message without V8's stack).
 fn objective_error(message: String) -> CliError {
     const USAGE: [&str; 5] = [

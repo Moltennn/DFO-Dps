@@ -1,10 +1,10 @@
-//! The R8 `enchant` command, differentially against the real JS CLI.
+//! The R8 `enchant` command, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js enchant ...` and the Rust binary with the same arguments and compares stdout
-//! byte for byte, text and `--json`, over the theory character and over synthetic saves. The JS is the oracle: a port
-//! that drifts from `src/cli.js:1449-1477` fails here. The card and document themselves are pinned by
-//! `dfo-cli/tests/enchant.rs`; this file pins the command around them - the target remap, the scenario rebuild, the
-//! spellbook, the missing-weapon line and the flag refusals.
+//! Every success case compares the answer recorded for `bin/dfo-dps.js enchant ...` with the Rust binary's output for
+//! the same arguments: it must match stdout byte for byte, text and `--json`, over the theory character and over
+//! synthetic saves. The JS is the oracle: a port that drifts from `src/cli.js:1449-1477` fails here. The card and
+//! document themselves are pinned by `dfo-cli/tests/enchant.rs`; this file pins the command around them - the target
+//! remap, the scenario rebuild, the spellbook, the missing-weapon line and the flag refusals.
 //!
 //! Nothing reads a real save or a real `SPELLS.STD`: each case writes its own tiny fixture under a temp
 //! `DAGGER_USER_DATA` root. `cws_nonzero_procs_match_the_js` writes a two-spell book there too, so a nonzero Cast When

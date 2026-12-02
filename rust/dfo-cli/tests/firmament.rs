@@ -8,7 +8,7 @@
 //! The last cases rehydrate a plan whose build name carries HTML metacharacters (`planFromTree` takes any build record),
 //! which is where a hand-written renderer leaks markup into the SVG's aria label and the section title.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

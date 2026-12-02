@@ -5,9 +5,10 @@
 // pinned by that directory's MANIFEST (gzip sha256, raw sha256, size and line count). The answers are the record now:
 // `cargo xtask frozen --oracle` verifies them and `--update` re-derives the rows from the committed `.txt.gz`.
 //
-// `DFO_CORE_ORACLE=live` makes a test spawn the script again (the differential while the JS exists); the default reads
-// the frozen answer, so the suite needs no Node. A missing file, a corrupt gzip, a digest or count mismatch, or a short
-// answer is a hard failure, never a skip.
+//! `DFO_CORE_ORACLE=live` makes a test spawn the script again. That tier is dead since the JavaScript was deleted
+//! (`last-js`): the scripts and `node` are gone, so a live run fails loudly instead of answering. The default reads the
+//! frozen answer, so the suite needs no Node. A missing file, a corrupt gzip, a digest or count mismatch, or a short
+//! answer is a hard failure, never a skip.
 
 use std::fs;
 use std::io::Read;
@@ -230,9 +231,15 @@ pub fn frozen_oracle(name: &str) -> Vec<String> {
     })
 }
 
-/// The live script's answer (`DFO_CORE_ORACLE=live`): a missing `node` fails the test, never skips it.
+/// The live script's answer (`DFO_CORE_ORACLE=live`): a missing `node` fails the test, never skips it. That tier is dead
+/// since the JavaScript was deleted (`last-js`), so the failure names the missing script rather than looking like a bug.
 pub fn live_oracle(script: &str) -> Vec<String> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(script);
+    assert!(
+        path.exists(),
+        "DFO_CORE_ORACLE=live needs the JavaScript oracle script {path:?}, which was deleted at the `last-js` tag; \
+         unset DFO_CORE_ORACLE to replay the frozen answers"
+    );
     let out = Command::new("node")
         .arg(&path)
         .current_dir(repo_root())

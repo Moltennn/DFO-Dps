@@ -1,10 +1,10 @@
-//! The R8 `theory` command, end to end against the real JS CLI.
+//! The R8 `theory` command, end to end against the recorded JS CLI answers (`last-js`).
 //!
-//! Every case runs `bin/dfo-dps.js theory ...` and the Rust binary with the same arguments under one temp
-//! `DAGGER_USER_DATA` root, then compares stdout byte for byte (text and `--json`). The JS is the oracle: a port that
-//! drifts from `src/cli.js:1806-2054` fails here. The card's renderer is pure data in and strings out, so this file
-//! pins the whole card: the header, the push stages, the caps, both curves, the three Firmament tables, the frontier,
-//! the long-blade table, the result card and every `--json` row.
+//! Every case compares the answer recorded for `bin/dfo-dps.js theory ...` and the Rust binary with the same arguments
+//! under one temp `DAGGER_USER_DATA` root, then compares stdout byte for byte (text and `--json`). The JS is the
+//! oracle: a port that drifts from `src/cli.js:1806-2054` fails here. The card's renderer is pure data in and strings
+//! out, so this file pins the whole card: the header, the push stages, the caps, both curves, the three Firmament
+//! tables, the frontier, the long-blade table, the result card and every `--json` row.
 //!
 //! Nothing reads a real save or a real `SPELLS.STD` (the theory card reads neither): every case sets `DAGGER_USER_DATA`
 //! to its own empty temp root, so neither CLI can see the player's launcher config or game files.
@@ -17,7 +17,7 @@
 //!     `--gear-lines`/`--line-points` note is compared, stderr included, by its own test).
 //!   - `weapons`/`skills` (the same page family) remain unported and are not touched here.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

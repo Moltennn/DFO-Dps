@@ -3,11 +3,11 @@
 //!
 //! LOCAL INVARIANT (AGENTS.md rule 1, "pin first"): a `dist:<chunk>:<sha16>:<offset>@<version>` citation is valid only
 //! where a record under `rust/dist-pins/` lists that chunk, its sha256 and its version. The JS check read only its own
-//! file; this one reads every tracked text file outside `vendor/` - `test/` included while it exists - so a citation
-//! added to a doc, a Rust comment or a JS test is checked too. The pin record is the vendored file copied verbatim
+//! file; this one reads every tracked text file outside `vendor/` - `test/` included while it existed - so a citation
+//! added to a doc or a Rust comment is checked too. The pin record is the vendored file copied verbatim
 //! (`rust/BUILD-14631.md` says why), and the three citations that lived only in `test/build14631.test.js` are in that
-//! document now, so the floor of 6 still holds once `test/` is gone. It is by hand until tooling exists — this test
-//! *is* that tooling.
+//! document now. `test/` and `vendor/` were deleted with the JavaScript (`last-js`), so the scan simply skips them and
+//! the floor is met by the Rust and Markdown homes. It is by hand until tooling exists — this test *is* that tooling.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -28,8 +28,8 @@ fn is_text(path: &Path) -> bool {
 }
 
 /// Directories that are never scanned: the pinned build itself, build output, dependency trees, VCS data and a `dist/`
-/// payload. `test/` IS scanned while it exists (its citations must stay pinned too) and simply vanishes with it, so the
-/// floor below is met by the Rust and Markdown homes once it is gone.
+/// payload. `test/` was scanned while it existed (its citations had to stay pinned too) and simply vanished with the
+/// JavaScript, so the floor is met by the Rust and Markdown homes now.
 fn skip(name: &str) -> bool {
     matches!(name, "vendor" | "target" | "node_modules" | ".git" | "dist")
 }

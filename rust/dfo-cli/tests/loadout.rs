@@ -1,10 +1,12 @@
-//! The R8 `loadout` / `real-dps` `--shortlist` card and `--json` document, differentially against the real JS CLI.
+//! The R8 `loadout` / `real-dps` `--shortlist` card and `--json` document, against the recorded JS CLI answers
+//! (`last-js`).
 //!
-//! Each case runs `bin/dfo-dps.js loadout --shortlist ...` and feeds the same options to
-//! [`dfo_core::loadout_shortlist::shortlist_loadouts`], then compares [`loadout::shortlist_text`] byte for byte with the
-//! JS stdout and [`loadout::shortlist_document`] token for token with the JS `--json` document (same keys, same order,
-//! same numbers). The rankings themselves are the core's (pinned by `dfo_core/tests/real_build.rs`); this file pins the
-//! CLI presentation around them: the two header lines, the damage note, the column set and the `detail` pruning.
+//! Each case compares the answer recorded for `bin/dfo-dps.js loadout --shortlist ...` and feeds the same options to
+//! [`dfo_core::loadout_shortlist::shortlist_loadouts`], then compares [`loadout::shortlist_text`] byte for byte with
+//! the JS stdout and [`loadout::shortlist_document`] token for token with the JS `--json` document (same keys, same
+//! order, same numbers). The rankings themselves are the core's (pinned by `dfo_core/tests/real_build.rs`); this file
+//! pins the CLI presentation around them: the two header lines, the damage note, the column set and the `detail`
+//! pruning.
 //!
 //! No save and no `SPELLS.STD` are read: the JS `standardSpells()` default is an empty book when the temp
 //! `DAGGER_USER_DATA` root has no launcher `config.json`, and the Rust side uses `Spellbook::default()`. A missing

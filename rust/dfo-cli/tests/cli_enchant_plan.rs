@@ -1,14 +1,14 @@
-//! The R8 `enchant-plan` / `gear-plan` command, differentially against the real JS CLI.
+//! The R8 `enchant-plan` / `gear-plan` command, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js` and the Rust binary with the same arguments under a temp `DAGGER_USER_DATA`
-//! root, then compares stdout byte for byte and the written page byte for byte. The JS is the oracle: a port that
-//! drifts from `src/cli.js:1084-1217` fails here. The card, `--json` and page renderers themselves are pinned by
-//! `tests/enchant_plan.rs`; this file pins the command around them - the flag resolution, the mode select, the `--json`
-//! document, the output names, the create-only writer and the refusals.
+//! Every success case compares the answer recorded for `bin/dfo-dps.js` with the Rust binary's output for the same
+//! arguments under a temp `DAGGER_USER_DATA` root, then compares stdout byte for byte and the written page byte for
+//! byte. The JS is the oracle: a port that drifts from `src/cli.js:1084-1217` fails here. The card, `--json` and page
+//! renderers themselves are pinned by `tests/enchant_plan.rs`; this file pins the command around them - the flag
+//! resolution, the mode select, the `--json` document, the output names, the create-only writer and the refusals.
 //!
-//! Both programs are run in the same directory with an explicit `--out` except for the default-name cases, because the
-//! JS `writeFileSync` truncates an existing page while this CLI is create-only (the one deliberate difference, shared
-//! with `probe`/`graph`/`report`/`imprints`).
+//! Both sides run in the same directory (the JS side from its recorded answer) with an explicit `--out` except for the
+//! default-name cases, because the JS `writeFileSync` truncates an existing page while this CLI is create-only (the one
+//! deliberate difference, shared with `probe`/`graph`/`report`/`imprints`).
 //!
 //! Nothing reads a real save or a real `SPELLS.STD`: one fixture writes a two-record synthetic `SPELLS.STD` and the
 //! launcher's `config.json` under the temp root, so the strike procs and the imprint line price a real book. A missing

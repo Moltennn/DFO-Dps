@@ -1,9 +1,12 @@
 # Loadout benchmark — Stage 3.5 baseline (HISTORICAL)
 
-> **Historical.** The loadout benchmark was dropped by decision and is **not ported to the Rust CLI**. Everything
-> below — and every file in `docs/benchmark/` and `docs/charts/` — is the record of one run of the JavaScript engine.
-> It goes, with its harness (`npm run benchmark`, `tools/benchmark-loadouts.mjs`), when the JavaScript is removed. No
-> Rust command reads or regenerates these numbers; ask `dfo-forge loadout` for the current answer.
+> **Historical, and its artifacts are gone.** The loadout benchmark was dropped by decision and is **not ported to
+> the Rust CLI**. The numbers below are the record of one run of the JavaScript engine; the harness
+> (`npm run benchmark`, `tools/benchmark-loadouts.mjs`), its result files and every chart were deleted with the
+> JavaScript at the `last-js` tag. Only this document (the method and the interpretation) and
+> [`docs/benchmark/HISTORICAL.md`](benchmark/HISTORICAL.md) remain. No Rust command reads or regenerates these
+> numbers; ask `dfo-forge loadout` for the current answer. To read the charts, the CSVs or `results.json` themselves,
+> check out `last-js`.
 
 A reproducible snapshot of what the engine said about melee loadouts at that revision, so a later fidelity fix could
 be compared against it. This is reporting, not mechanics: every number came from the production optimizer chain
@@ -38,7 +41,7 @@ invented for it.
 7. **The top of the table is stable; the middle is not.** Over four disjoint 50-seed blocks the top two keep their
    ranks; ranks 3–8 shuffle, and block-to-block DPS moves by roughly 2–3%.
 
-## Reproduce (only while the JavaScript exists)
+## Reproduce (no longer possible from this tree)
 
 ```bash
 npm run benchmark                                  # ~4 min; rewrites every artifact below
@@ -46,8 +49,9 @@ node tools/benchmark-loadouts.mjs --check          # + determinism, immutability
 node tools/benchmark-loadouts.mjs --charts-only    # redraw charts/tables from the committed results.json
 ```
 
-These commands belong to the JavaScript tree. They cannot run once `tools/` is deleted, and the Rust CLI has no
-benchmark command.
+These commands belonged to the JavaScript tree, which was deleted at the `last-js` tag; they and the artifacts they
+wrote are gone from this tree. Run them on a `last-js` checkout to reproduce a figure. The Rust CLI has no benchmark
+command.
 
 `--check` re-runs one cell twice and asserts identical metrics and an unchanged character, then reads the written
 files back: the JSON digest must match its payload, the leaderboard chart must contain the leaderboard's rounded
@@ -133,22 +137,27 @@ Relay fights are not benchmarked either: relay CWS is not modelled (D3), and rel
 
 ## Charts
 
-All charts are standalone SVG in [`docs/charts/`](charts/), drawn from the same objects that write `results.json`.
-Each title states the metric and the pool.
+The eleven standalone SVGs were in `docs/charts/`, drawn from the same objects that write `results.json`. The
+directory was deleted with the JavaScript (`last-js`); this is the list of what it held, so the method record is
+complete. Each title states the metric and the pool.
 
-| File | What it shows |
-|---|---|
-| ![DPS leaderboard](charts/01-dps-leaderboard.svg) | **[01](charts/01-dps-leaderboard.svg) — DPS leaderboard.** Top 15 by mean fight DPS at 40k HP, durability off. Metric: mean `outputDps` over 200 shared seeds. |
-| ![Archetypes](charts/02-archetypes.svg) | **[02](charts/02-archetypes.svg) — Archetype comparison.** Best 1H, 2H and DW row per family at 40k HP, same metric. Short Blade has no two-handed weapon, so that bar is absent. |
-| ![Material](charts/02b-material.svg) | **[02b](charts/02b-material.svg) — Material sensitivity.** One fixed Katana / Dai-katana build, only the weapon's material changed (the `rank weapons` construction). Metric: mean DPS at 40k HP. |
-| ![DPS vs health](charts/03-dps-vs-health.svg) | **[03](charts/03-dps-vs-health.svg) — DPS vs target health.** The top eight by 40k HP across the three pools. Durability off. |
-| ![TTK vs health](charts/03b-ttk-vs-health.svg) | **[03b](charts/03b-ttk-vs-health.svg) — TTK vs target health.** Median TTK over kills for the same eight. |
-| ![Enchant contribution](charts/04-enchant-contribution.svg) | **[04](charts/04-enchant-contribution.svg) — Enchantment and power contribution.** Each family's best one-handed row staged: gear only → Firmament tree → enchant plan → imprint. Metric: mean DPS at 40k HP. |
-| ![Durability DPS](charts/05-durability-dps.svg) | **[05](charts/05-durability-dps.svg) — Durability impact on DPS.** 400k HP, durability off vs on, top twelve by 40k DPS. Every on-fight is censored by the break, so read this chart with the kill percentages in the table. |
-| ![Break probability](charts/05b-break-probability.svg) | **[05b](charts/05b-break-probability.svg) — Break probability by starting condition.** Top three builds at 400k HP, starting at the minted pool or a declared 4,000 / 1,600 / 800 points. |
-| ![Weapon lifetime](charts/05c-weapon-lifetime.svg) | **[05c](charts/05c-weapon-lifetime.svg) — Weapon lifetime.** Median time to first break against starting condition, same builds. |
-| ![Seed stability](charts/06-seed-stability.svg) | **[06](charts/06-seed-stability.svg) — Seed stability.** Mean DPS in four disjoint 50-seed blocks for the top eight at 40k HP. |
-| ![Rank vs health](charts/06b-rank-vs-health.svg) | **[06b](charts/06b-rank-vs-health.svg) — Rank vs target health.** Rank (1 = best) of the top eight across the three pools. |
+- **01 — DPS leaderboard.** Top 15 by mean fight DPS at 40k HP, durability off. Metric: mean `outputDps` over 200
+  shared seeds.
+- **02 — Archetype comparison.** Best 1H, 2H and DW row per family at 40k HP, same metric. Short Blade has no
+  two-handed weapon, so that bar is absent.
+- **02b — Material sensitivity.** One fixed Katana / Dai-katana build, only the weapon's material changed (the
+  `rank weapons` construction). Metric: mean DPS at 40k HP.
+- **03 — DPS vs target health.** The top eight by 40k HP across the three pools. Durability off.
+- **03b — TTK vs target health.** Median TTK over kills for the same eight.
+- **04 — Enchantment and power contribution.** Each family's best one-handed row staged: gear only → Firmament tree →
+  enchant plan → imprint. Metric: mean DPS at 40k HP.
+- **05 — Durability impact on DPS.** 400k HP, durability off vs on, top twelve by 40k DPS. Every on-fight is censored
+  by the break, so read this with the kill percentages in the table.
+- **05b — Break probability by starting condition.** Top three builds at 400k HP, starting at the minted pool or a
+  declared 4,000 / 1,600 / 800 points.
+- **05c — Weapon lifetime.** Median time to first break against starting condition, same builds.
+- **06 — Seed stability.** Mean DPS in four disjoint 50-seed blocks for the top eight at 40k HP.
+- **06b — Rank vs target health.** Rank (1 = best) of the top eight across the three pools.
 
 ## Reading the results
 
@@ -212,6 +221,9 @@ These are the engine's declared limits, not benchmark shortcuts:
 
 ## Files
 
+These were the benchmark's files. All were deleted with the JavaScript at the `last-js` tag; the paths are listed so a
+`last-js` checkout can be read without guessing what was there.
+
 | Path | Contents |
 |---|---|
 | `docs/charts/*.svg` | The eleven charts above. |
@@ -219,14 +231,15 @@ These are the engine's declared limits, not benchmark shortcuts:
 | `docs/benchmark/loadouts.csv` | One row per cell (loadout × pool × durability) with every reported metric. |
 | `docs/benchmark/durability.csv` | The durability table and the condition sweep. |
 | `docs/benchmark/materials.csv`, `docs/benchmark/stages.csv` | The two sensitivity tables. |
-| `docs/benchmark/RESULTS.md` | Generated tables (the authoritative numbers; do not edit by hand). |
-| `docs/benchmark/HISTORICAL.md` | The note that this directory is history, not a live claim. |
-| `tools/benchmark-loadouts.mjs` | The harness (goes with the JavaScript). |
-| `test/benchmark.test.js` | Harness contracts: one construction, validated options, condition semantics, determinism, no mutation (goes with the JavaScript suite). |
+| `docs/benchmark/RESULTS.md` | Generated tables (the authoritative numbers; not edited by hand). |
+| `docs/benchmark/HISTORICAL.md` | The note that this directory is history, not a live claim. **Kept**: it is the only file left in `docs/benchmark/`. |
+| `tools/benchmark-loadouts.mjs` | The harness. |
+| `test/benchmark.test.js` | Harness contracts: one construction, validated options, condition semantics, determinism, no mutation. |
 
 ## Verification record
 
-Run on the benchmark commit's tree, in this order:
+Run on the benchmark commit's tree, in this order. These commands needed the JavaScript and the artifacts they wrote;
+both were deleted at `last-js`, so this table is the record of a run, not a way to repeat it here.
 
 | Check | Command | Result |
 |---|---|---|
@@ -240,11 +253,11 @@ Run on the benchmark commit's tree, in this order:
 | Optimizer unchanged | `realWeaponLoadouts({ modes: ['uncapped','cap'] })` before and after the `realBuildStages` extraction | **byte-identical** (758,498 bytes) |
 | Chart/data agreement | `--check` reads the files back | leaderboard values present in the chart, CSV row count = cell count, `RESULTS.md` carries the top value |
 
-The suite's six new tests (`test/benchmark.test.js`) cover the harness contracts: the benchmark character chain is the
-optimizer chain, the melee universe and its refusals, unknown-option rejection, the condition-as-points semantics,
-same-seed reproducibility with no mutation, and the rank helper.
+The suite's six new tests (`test/benchmark.test.js`, at `last-js`) covered the harness contracts: the benchmark character
+chain is the optimizer chain, the melee universe and its refusals, unknown-option rejection, the condition-as-points
+semantics, same-seed reproducibility with no mutation, and the rank helper.
 
-Nothing under `vendor/` was modified; no combat formula, constant or option in `src/` changed. The two `src` edits are
+Nothing under `vendor/` was modified; no combat formula, constant or option in `src/` changed. The two `src/` edits were
 reporting-only: `realBuildStages` extracts the existing chain so the benchmark and `realTemplate` share one
 construction (output byte-identical), and `lineChart` gained optional `xTicks`/`yTicks`/`invertY` arguments that no
 existing caller passes.

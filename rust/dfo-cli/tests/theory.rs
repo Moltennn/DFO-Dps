@@ -1,6 +1,7 @@
 //! Local invariants for the theory card's two branch-specific pieces: the stage ladder and the cap sheet. The whole
-//! card and its `--json` document are checked end to end against the real JS CLI in `tests/cli_theory.rs`; these cases
-//! say what the stage overrides and the generated cap table must do on their own, without `node`.
+//! card and its `--json` document are checked end to end against the recorded JS CLI answers (`last-js`) in
+//! `tests/cli_theory.rs`; these cases say what the stage overrides and the generated cap table must do on their own,
+//! without `node`.
 //!
 //! `src/theory.rs` is not exported by `main.rs`, so it is included by path (as `tests/spells_report.rs` includes
 //! `src/spells_report.rs`).

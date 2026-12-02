@@ -1,10 +1,10 @@
 # dfo-core frozen golden vectors
 
-A **deterministic sample** of the golden vectors `node tools/rust-vectors.mjs` generates into `rust/tests/vectors/`.
-Those full files are 3.78 GB of text (3.58 GiB raw in the 2026-12-02 archive, 144 MB gzipped) and are not committed;
-they are archived outside the repository, under `~/.local/share/dfo-tools/vectors-archive/` (`DFO_ARCHIVE_DIR` moves
-it). The archive made from the generators these vectors match, with the `.hand` files and the `.spellbook` stamp beside
-the `.txt` ones, is:
+A **deterministic sample** of the golden vectors `node tools/rust-vectors.mjs` generated into `rust/tests/vectors/` at
+the `last-js` tag, where the JavaScript generators still existed. Those full files are 3.78 GB of text (3.58 GiB raw in
+the 2026-12-02 archive, 144 MB gzipped) and are not committed; they are archived outside the repository, under
+`~/.local/share/dfo-tools/vectors-archive/` (`DFO_ARCHIVE_DIR` moves it). The archive made from the generators these
+vectors match, with the `.hand` files and the `.spellbook` stamp beside the `.txt` ones, is:
 
 ```
 dfo-vectors-full-2026-12-02-01-19-53.tar.gz
@@ -70,10 +70,8 @@ byte-identical (`node tools/gate.mjs freeze`); both checks went with the generat
 
 ## Regenerate
 
-The generators (`tools/rust-vectors.mjs`, `tools/vector-freeze.mjs`) read the JavaScript source. They still run while
-`src/save.js` exists (`node tools/gate.mjs freeze` regenerates into a scratch dir and proves the sample byte-identical,
-and `node tools/vector-freeze.mjs --audit` checks hand cases, branch values and the size band); they go with the
-JavaScript. What survives that deletion is verification and the manifest recompute:
+The generators (`tools/rust-vectors.mjs`, `tools/vector-freeze.mjs`) read the JavaScript source and were deleted with it
+at the `last-js` tag; they no longer exist in this tree. What survives is verification and the manifest recompute:
 
 ```sh
 cargo xtask frozen                 # check the committed sample against its own MANIFEST
@@ -82,8 +80,12 @@ cargo xtask frozen --oracle        # the same pair for oracle/ (verify); --updat
 cargo test -p dfo-core --test frozen_sample    # the loader's own floors and digests
 ```
 
+To regenerate a sample case you need a `last-js` checkout, where `node tools/gate.mjs freeze` regenerates into a scratch
+dir and proves the sample byte-identical and `node tools/vector-freeze.mjs --audit` checks hand cases, branch values and
+the 20-30 MiB size band.
+
 `kind ... total` and every `branch` line are **history**: they describe the full generated set as it stood when the
-sample was frozen, and nothing can recompute them once the generators are gone. A sample change replaces a
+sample was frozen, and nothing can recompute them now that the generators are gone. A sample change replaces a
 `<module>.txt.gz`, runs `cargo xtask frozen --update --reason ID` (which rewrites `module` rows only, refuses a case
 count drop without `--allow-fewer`, and records the reason), reviews the diff, and runs the frozen tests.
 

@@ -4,9 +4,9 @@
 //! answers; each case is replayed here through `import_save` + `firmament_layer` + `vitals`, so a port that composes a
 //! term twice, in the wrong order, with the wrong base, or not at all fails. The answer is committed to
 //! `rust/tests/frozen/oracle/sidebar.txt.gz`: a missing, corrupt or short answer fails the test, never skips it.
-//! `DFO_CORE_ORACLE=live` spawns the script again while `vendor/` exists (`node tools/oracle-freeze.mjs --check` compares
-//! the two). What the oracle cannot drive (the stubbed `firmamentTree`, the C# paperdoll rating, `renownBonus`) is
-//! stated in its header and NOT pretended to be covered.
+//! `DFO_CORE_ORACLE=live` would spawn the script again, but that tier died with the JavaScript (`last-js`): the script
+//! and `node` are gone, so it fails loudly instead of answering. What the oracle cannot drive (the stubbed
+//! `firmamentTree`, the C# paperdoll rating, `renownBonus`) is stated in its header and NOT pretended to be covered.
 
 mod common;
 

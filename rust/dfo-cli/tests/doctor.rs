@@ -1,4 +1,4 @@
-//! The R8 `doctor` slice, differentially against the real JS CLI over synthetic fixtures.
+//! The R8 `doctor` slice, against the recorded JS CLI answers (`last-js`) over synthetic fixtures.
 //!
 //! Each case writes its own tiny save folder (never a real save) under a temp `DAGGER_USER_DATA` root and runs both
 //! `bin/dfo-dps.js` and the Rust binary with that root. Stdout must match byte for byte: the model pin, the `saves:`
@@ -8,7 +8,7 @@
 //! A missing, mistyped or malformed save is not an error: both print one `save: <message>` line and exit 0. For a
 //! malformed document the message is the parser's own text (V8 vs `serde_json`), so that one case compares the exit
 //! code, the `save: could not read <path>: ` prefix and a non-empty reason. A skipped differential proves nothing, so a
-//! missing `node` panics.
+//! missing snapshot panics.
 
 mod common;
 

@@ -1,12 +1,12 @@
-//! `loadout --shortlist --game-build 14631`, DIFFERENTIALLY against the real JS CLI - the one planner branch no test
-//! covered at a shipped build: `loadoutShortlist.js` ~32/~47 and `loadout_shortlist.rs` ~221/~250 forward and key on the
-//! build, and before this file nothing exercised either at `14631`.
+//! `loadout --shortlist --game-build 14631`, DIFFERENTIALLY against the recorded JS CLI answers (`last-js`) - the one
+//! planner branch no test covered at a shipped build: `loadoutShortlist.js` ~32/~47 and `loadout_shortlist.rs`
+//! ~221/~250 forward and key on the build, and before this file nothing exercised either at `14631`.
 //!
 //! The shortlist is the slowest planner (it samples 1,000 fights per row and re-plans each candidate's chain), so this is
 //! one case per build at the smallest legal settings: `--shortlist 1 --max-blows 1`. Both builds are compared byte for
 //! byte, and they must differ - a flag that is accepted but changes nothing would pass a plain parity case.
 //!
-//! A missing `node` panics rather than skips: a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 

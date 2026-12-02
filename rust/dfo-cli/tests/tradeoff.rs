@@ -1,11 +1,11 @@
 //! The R8 `tradeoff` card and `--json` document, differentially against the REAL JS CLI.
 //!
-//! The branch (`src/cli.js:2204-2252`) is not exported, so every case runs `bin/dfo-dps.js tradeoff --theory` (no save
-//! is read or written) and compares the output with [`tradeoff::text`] and [`tradeoff::document`]. The pools, the two
-//! top-weapon cards and the crossover are the shared core's own (`dfo_core::analyze`, `gate_target`, `boss_target`,
-//! `rank_weapons`), so this pins the presentation: the JS `fmt`/`fmt2`, the `toLocaleString` grouping, the verdict
-//! text, the table widths and the `--json` record's keys and numbers. Numbers move only if the core moves, which its own
-//! vectors pin.
+//! The branch (`src/cli.js:2204-2252`) is not exported, so every case compares the answer recorded for `bin/dfo-dps.js
+//! tradeoff --theory` (no save is read or written) and compares the output with [`tradeoff::text`] and
+//! [`tradeoff::document`]. The pools, the two top-weapon cards and the crossover are the shared core's own
+//! (`dfo_core::analyze`, `gate_target`, `boss_target`, `rank_weapons`), so this pins the presentation: the JS
+//! `fmt`/`fmt2`, the `toLocaleString` grouping, the verdict text, the table widths and the `--json` record's keys and
+//! numbers. Numbers move only if the core moves, which its own vectors pin.
 //!
 //! The text card is compared byte for byte. The `--json` document is compared as parsed JSON, member by member: the
 //! command's encoder (`JSON.stringify(v, null, 2)`) only adds whitespace, and it is `main.rs`'s, not this port's.
@@ -15,7 +15,7 @@
 //! mirrors its branch. `--players`, `--blow-x`, `--level` and `--core` reach the pools through the gate target, the
 //! character level and the scenario core, so the second case carries them.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

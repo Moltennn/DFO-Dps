@@ -1,17 +1,18 @@
-//! The R8 singular `spell` cards, differentially against the real JS CLI over a synthetic `SPELLS.STD`.
+//! The R8 singular `spell` cards, against the recorded JS CLI answers (`last-js`) over a synthetic `SPELLS.STD`.
 //!
-//! The branch (`src/cli.js:1516-1599`) is not exported, so each case runs `bin/dfo-dps.js spell ...` and compares stdout
-//! byte for byte with the renderer. The synthetic book is written under a temp root (never the machine's ARENA2) and
-//! read by the Rust side through `dfo_core::spells::read_spells_std`, so both sides see the same records. The pool is
-//! every standard record (the theory character has no spellbook), and the character, target, cost, damage and rotation
-//! are the shared core's; this pins only the presentation: the caption, the `index ?? '-'` / `String(name ?? '')` cells,
-//! the `--all-spells` table, the rotation card with its effects block, the numeric helpers and `table`.
+//! The branch (`src/cli.js:1516-1599`) is not exported, so each case compares the answer recorded for `bin/dfo-dps.js
+//! spell ...` and compares stdout byte for byte with the renderer. The synthetic book is written under a temp root
+//! (never the machine's ARENA2) and read by the Rust side through `dfo_core::spells::read_spells_std`, so both sides
+//! see the same records. The pool is every standard record (the theory character has no spellbook), and the character,
+//! target, cost, damage and rotation are the shared core's; this pins only the presentation: the caption, the `index ??
+//! '-'` / `String(name ?? '')` cells, the `--all-spells` table, the rotation card with its effects block, the numeric
+//! helpers and `table`.
 //!
 //! Pool resolution (`resolveSpells`/`values.standard`), the pricing/search split, the empty-book case, the selection and
 //! the `--json` document shapes are dispatch, not this module; `tests/cli_spell.rs` pins those end to end. The local
 //! invariants below (placeholder cells, the NaN comparator, the selection arms) are marked as such.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

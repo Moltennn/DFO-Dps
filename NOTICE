@@ -19,11 +19,15 @@ from Daggerfall Unity:
   License: MIT, Daggerfall Workshop
 
 The Firmament tree and law data (vendor/firmament) and the item templates
-(vendor/enchanting) come from the same MIT snapshot above. The tables in
-rust/dfo-core/src/generated are derived from it by tools/rust-data.mjs, apart
-from js_prototypes.rs (the JavaScript engine's own prototype names) and the
-values read from this project's own src/*.js modules, some of which restate
-Daggerfall Unity's formulas (attributed above).
+(vendor/enchanting) came from the same MIT snapshot above; those directories
+were removed with the JavaScript. The tables in rust/dfo-core/src/generated
+were derived from it by the generator that was removed with the JavaScript
+(tools/rust-data.mjs at the `last-js` tag); the committed files under
+rust/dfo-core/src/generated are the record. Two parts of that output are not
+straight table copies. js_prototypes.rs holds the JavaScript engine's own
+prototype names. Some values were read from this project's own src/*.js
+modules while those modules existed (`last-js`), and some of those values
+restate Daggerfall Unity's formulas (attributed above).
 
 The rules that the default game build (0.1.14631) changes relative to that
 snapshot were established by reading the shipped 0.1.14631 build, which that

@@ -7,11 +7,10 @@
 //! port's own wiring as local invariants; this file is what proves the numbers, so a dropped forwarding site fails here
 //! rather than passing an `assert_ne!`.
 //!
-//! The answer is frozen because the JS is being removed, and a missing, corrupt or short answer fails the test: a skipped
-//! differential proves nothing. Set `DFO_CORE_ORACLE=live` to spawn the script again while `src/` still exists (`node
-//! tools/gate.mjs rust --live` does that for the whole suite); `node tools/oracle-freeze.mjs --check` compares the
-//! committed answer with the live JS. `shortlistLoadouts` samples 1,000 fights per row and lives in
-//! `tests/planner_shortlist.rs`.
+//! The answer is frozen because the JavaScript was removed (`last-js`), and a missing, corrupt or short answer fails the
+//! test: a skipped differential proves nothing. `DFO_CORE_ORACLE=live` would spawn the script again, but that tier is
+//! dead: the script and `node` are gone, so it fails loudly instead of answering. `shortlistLoadouts` samples 1,000
+//! fights per row and lives in `tests/planner_shortlist.rs`.
 //!
 //! Sites this file is built to kill, one per `git show 311c991` hunk:
 //!   maxprofile.rs  `scenario`, `run_args`, `evaluated`'s cache key, `max_character`        (legal, frontier, max, run)

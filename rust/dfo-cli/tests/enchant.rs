@@ -1,4 +1,5 @@
-//! The R8 `enchant` card, differentially against the real JS CLI where it can be, and by local invariant elsewhere.
+//! The R8 `enchant` card, against the recorded JS CLI answers (`last-js`) where it can be, and by local invariant
+//! elsewhere.
 //!
 //! The branch (`src/cli.js:1449-1477`) is not exported, so the differential cases drive `bin/dfo-dps.js enchant --theory`
 //! (no save is read or written) and compare stdout byte for byte with [`enchant::text`], plus the `--json` document
@@ -10,7 +11,7 @@
 //! line). Those cases are a LOCAL INVARIANT - not an oracle check - pinning the branch's literal captions and the JS
 //! `fmt`/`table` arithmetic.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

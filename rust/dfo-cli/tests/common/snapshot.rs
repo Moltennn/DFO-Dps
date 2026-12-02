@@ -1,10 +1,12 @@
 //! Committed JS answers (`tests/snapshots/`), the replay of the differential tests without Node.
 //!
 //! With `DFO_ORACLE` unset EVERY JS call is answered from `<DFO_SNAPSHOT_DIR>/<test binary>.snap` and nothing spawns;
-//! `snapshot` forces that. `record` runs the real JS and writes one part file per test under `DFO_SNAPSHOT_STAGE`; the
-//! committed files are written only by `cargo xtask bless` (or `snapshots record`) from a run in which every test passed
-//! (so each stored answer agreed with the Rust binary, or with the test's own expectation of a deliberate difference).
-//! No test run ever writes `tests/snapshots/`.
+//! `snapshot` forces that. `record` runs the caller's `live` closure and writes one part file per test under
+//! `DFO_SNAPSHOT_STAGE`; for the committed CLI snapshots that closure was the JavaScript CLI, which is gone (`last-js`),
+//! and the live tier that would spawn it is refused by `common::oracle`'s `require_javascript`. The committed files are
+//! written only by `cargo xtask bless` (or `snapshots record`) from a run in which every test passed (so each stored
+//! answer agreed with the Rust binary, or with the test's own expectation of a deliberate difference). No test run ever
+//! writes `tests/snapshots/`.
 //!
 //! A call's identity is (test name, call number in that test); its argv, cwd, extra env, stdin and the fixture's file
 //! contents are stored beside the answer and must match on replay, so a stale answer cannot be used for new inputs.
@@ -313,7 +315,8 @@ fn block(out: &mut Vec<u8>, tag: &str, body: &[u8]) {
     out.push(b'\n');
 }
 
-/// Run the real JS and append its answer to this test's part file.
+/// Run `live` and append its answer to this test's part file. The store's record mode is generic: for the committed CLI
+/// snapshots `live` was the JavaScript CLI, and `tests/snapshot_replay.rs` drives the same mode with a `/bin/sh` oracle.
 pub fn record(call: &Call, live: &dyn Fn() -> Output) -> Output {
     let stage = PathBuf::from(
         std::env::var_os("DFO_SNAPSHOT_STAGE")

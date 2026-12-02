@@ -1,15 +1,15 @@
-//! The R8 `imprints` command, differentially against the real JS CLI.
+//! The R8 `imprints` command, against the recorded JS CLI answers (`last-js`).
 //!
-//! Each success case runs `bin/dfo-dps.js imprints ...` and the Rust binary with the same arguments, then compares
-//! stdout (the card plus its `imprints page written:` line, or the `--json` document) and the written page byte for
-//! byte. `tests/imprints.rs` pins the renderer over `rank_all` rows; this file pins the command around it: the
-//! `--family` lookup and filter, the `--uncapped`/`--cap-aware`/`--sort` precedence, the default output name, the
-//! refusals and the create-only write.
+//! Each success case compares the answer recorded for `bin/dfo-dps.js imprints ...` with the Rust binary's output for
+//! the same arguments, then compares stdout (the card plus its `imprints page written:` line, or the `--json` document)
+//! and the written page byte for byte. `tests/imprints.rs` pins the renderer over `rank_all` rows; this file pins the
+//! command around it: the `--family` lookup and filter, the `--uncapped`/`--cap-aware`/`--sort` precedence, the default
+//! output name, the refusals and the create-only write.
 //!
 //! The one deliberate difference is the create-only writer every page command of this slice pins: an existing output
 //! path is refused with exit 2 and left byte-identical, where the JS `writeFileSync` truncates it.
 //!
-//! A missing `node` panics rather than skips: a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 

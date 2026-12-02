@@ -191,10 +191,12 @@ pub fn verify() -> Result<String, String> {
     }
 }
 
-/// The recorder a `record` run drives (item 13): the JavaScript while it exists, or the Rust binary once it is gone.
+/// The recorder a `record` run drives (item 13): the JavaScript until the deletion, the Rust binary after it. The tree
+/// is past the deletion now (`last-js`), so `Javascript` exists only to refuse `--from js` with the reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recorder {
-    /// `DFO_ORACLE=record`: the real JS CLI answers, the committed snapshots' original source.
+    /// `DFO_ORACLE=record`: the real JS CLI answers, the committed snapshots' original source. Dead since the JavaScript
+    /// was deleted (`last-js`); kept so `--from js` refuses with its reason instead of vanishing.
     Javascript,
     /// `DFO_ORACLE=record-rust`: the Rust binary answers through the same store; usable with no `src/`.
     Rust,
@@ -706,7 +708,8 @@ pub fn check(args: &crate::Args) -> i32 {
 
 /// `record`: run every target, compare by test, refuse an undeclared move and an idle declaration, then write only the
 /// files whose payload changed (and their MANIFEST rows). `--stage DIR` keeps the raw `.part` files a proof run reads.
-/// `--from rust` records the Rust binary's answers (item 13); `--from js` (the default while `src/` exists) the JS's.
+/// `--from rust` records the Rust binary's answers (item 13). `--from js` was the default while `src/` existed; the
+/// JavaScript is gone (`last-js`), so it is refused by [`record`] with that reason and `--from rust` is the only recorder.
 pub fn record(args: &crate::Args, check_only: bool) -> i32 {
     if let Err(why) = args.validate("snapshots", &SNAPSHOTS_FLAGS, &SNAPSHOTS_OPTS, 1) {
         eprintln!("snapshots: {why}");

@@ -266,7 +266,8 @@ impl Args {
     }
 }
 
-/// Whether `src/save.js` still exists: the JavaScript tier. Its absence is the frozen-answer tier.
+/// Whether `src/save.js` still exists: the JavaScript tier. Its absence is the frozen-answer tier. It answers false in
+/// this tree (the JavaScript was deleted at the `last-js` tag); kept so `snapshots --from js` refuses with that reason.
 pub fn js_present() -> bool {
     repo_root().join("src").join("save.js").exists()
 }

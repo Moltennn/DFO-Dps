@@ -1,9 +1,10 @@
-//! The R8 `firmament` command, differentially against the real JS CLI.
+//! The R8 `firmament` command, against the recorded JS CLI answers (`last-js`).
 //!
-//! Each success case runs `bin/dfo-dps.js firmament ...` and the Rust binary with the same arguments, then compares the
-//! written page byte for byte, and the `--json` document byte for byte. `tests/firmament.rs` already pins the per-plan
-//! markup (`firmamentSvg`/`firmamentSection`) against `src/firmament.js`; this file pins the command around it: the
-//! `--build` split, the star purse, the default output name, the card, the refusals and the write.
+//! Each success case compares the answer recorded for `bin/dfo-dps.js firmament ...` with the Rust binary's output for
+//! the same arguments, then compares the written page byte for byte, and the `--json` document byte for byte.
+//! `tests/firmament.rs` already pins the per-plan markup (`firmamentSvg`/`firmamentSection`) against
+//! `src/firmament.js`; this file pins the command around it: the `--build` split, the star purse, the default output
+//! name, the card, the refusals and the write.
 //!
 //! Three deliberate differences, all documented in `src/main.rs`'s module doc:
 //! - the JS card starts `Firmament plans (N cached, M computed)` from its disk cache; this CLI keeps no cache and prints
@@ -15,7 +16,7 @@
 //!   so its cache is never read, and the plans must agree regardless. (The JS oracle still writes its own cache under
 //!   the checkout's gitignored `.cache/` at the end of a run; the Rust binary writes no cache at all.)
 //!
-//! A missing `node` panics rather than skips: a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 

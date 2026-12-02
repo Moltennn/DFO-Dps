@@ -1,3 +1,4 @@
 target/
-# Generated from the JS by `node tools/rust-vectors.mjs` (about 7 MB); `cargo test` fails with a clear message until they exist.
+# Generated from the JS while it existed (at the `last-js` tag) by `tools/rust-vectors.mjs` (about 7 MB); `cargo test`
+# fails with a clear message until they exist or `DFO_VECTORS_DIR` names an extracted archive.
 tests/vectors/

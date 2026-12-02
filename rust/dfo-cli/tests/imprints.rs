@@ -1,9 +1,9 @@
 //! The R8 `imprints` card and page, differentially against the REAL JS CLI.
 //!
-//! Each case runs `bin/dfo-dps.js imprints ...`, reads its stdout and its written page, and compares both byte for byte
-//! with [`imprints::text`] and [`imprints::page`] over the rows `dfo_core::imprints::rank_all` returns (already pinned
-//! by `dfo_core/tests/imprints.rs`). The real CLI computes every family per run (`rankAll`, then the `--family` filter),
-//! so each case is one `rank_all` call on the Rust side too.
+//! Each case compares the answer recorded for `bin/dfo-dps.js imprints ...`, reads its stdout and its written page, and
+//! compares both byte for byte with [`imprints::text`] and [`imprints::page`] over the rows
+//! `dfo_core::imprints::rank_all` returns (already pinned by `dfo_core/tests/imprints.rs`). The real CLI computes every
+//! family per run (`rankAll`, then the `--family` filter), so each case is one `rank_all` call on the Rust side too.
 //!
 //! The JS branch (`src/cli.js:1219-1263`) is not exported, so this pins the real rows' rendering (formats, table widths,
 //! bar charts and page shell), not hostile captions; `tests/cli_imprints.rs` pins the whole command around it,

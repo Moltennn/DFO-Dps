@@ -1,8 +1,8 @@
-//! The R8 `scale` command, differentially against the real JS CLI over theory and synthetic saves.
+//! The R8 `scale` command, against the recorded JS CLI answers (`last-js`) over theory and synthetic saves.
 //!
-//! Every case runs `bin/dfo-dps.js scale ...` and the Rust binary with the same arguments and compares stdout (and
-//! stderr for a refusal) byte for byte. The JS is the oracle: a port that drifts from `src/cli.js` `scaleRange`,
-//! `printScale`, the `--all` summary or the `--json` rows fails here.
+//! Every case compares the answer recorded for `bin/dfo-dps.js scale ...` with the Rust binary's output for the same
+//! arguments: it must match stdout (and stderr for a refusal) byte for byte. The JS is the oracle: a port that drifts
+//! from `src/cli.js` `scaleRange`, `printScale`, the `--all` summary or the `--json` rows fails here.
 //!
 //! Theory cases read no save. The save-backed cases write their own tiny fixtures under a temp `DAGGER_USER_DATA` root
 //! (never a real save), which also proves the read-only import feeds the curve. A missing `node` panics rather than

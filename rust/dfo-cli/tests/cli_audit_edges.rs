@@ -1,11 +1,12 @@
-//! CLI edge cases from the second/third fidelity audit: differences a code read found and the live JS settles.
+//! CLI edge cases from the second/third fidelity audit: differences a code read found and the live JS settled at
+//! `last-js`.
 //!
-//! Every case here is a differential against `node bin/dfo-dps.js`: stdout must match byte for byte (a page's program
+//! Every case here compares the Rust binary with the recorded `bin/dfo-dps.js` answer: stdout must match byte for byte (a page's program
 //! name normalised, as the other CLI tests do), and where the JS exits 2 for a `RangeError` this port must too. The
 //! one deliberate divergence is the escaped spell name (H1): the JS inserts it raw, this port escapes it, so that case
 //! compares a safe name byte for byte and pins the hostile name's escaped form here.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

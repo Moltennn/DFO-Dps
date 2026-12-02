@@ -1,4 +1,5 @@
-//! The cut-over audit's hardening cases, differentially against the real JS CLI where the JS has a verdict at all.
+//! The cut-over audit's hardening cases, against the recorded JS CLI answers (`last-js`) where the JS has a verdict at
+//! all.
 //!
 //! These are crash/limit paths, not numbers: a range the JS `for (v += step)` never advances (it appends forever), a
 //! player group the JS `Array(count - known.length)` cannot index (a `RangeError`, or an OOM), a closed stdout, an
@@ -6,7 +7,7 @@
 //! a primitive. The port must exit with a status, never with a panic report; where the JS itself crashes the port
 //! keeps the JS crash shape (one message line, exit 1), and where the JS answers, the answers are compared.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 
@@ -593,8 +594,9 @@ fn a_corrupt_save_is_an_error_not_a_panic() {
 
 #[test]
 fn a_closed_stdout_keeps_the_js_exit_status() {
-    // `| head -c1`: Node's `console.log` swallows the write error and keeps its status; a `print!` would panic on the
-    // broken pipe. Both CLIs answer 0 here.
+    // `| head -c1`: Node's `console.log` swallowed the write error and kept its status; a `print!` would panic on the
+    // broken pipe. Both CLIs answer 0 here. The JS command string is part of the call's identity, so the recorded
+    // answer still names the JavaScript CLI it came from, at `last-js`; nothing runs it here.
     let root = temp_root("pipe");
     let js = common::repo_root().join("bin").join("dfo-dps.js");
     let rust = env!("CARGO_BIN_EXE_dfo-forge");
@@ -602,7 +604,29 @@ fn a_closed_stdout_keeps_the_js_exit_status() {
         (true, format!("node {} rank", js.display())),
         (false, format!("{rust} rank")),
     ] {
-        let run = || {
+        let output = if js_side {
+            // The recorded answer replays by default. Under `DFO_ORACLE=record-rust` the Rust binary runs the same
+            // pipeline (this test's subject is the broken pipe, not the JS), so the recorder has an answer to store.
+            common::js_custom_rust(
+                &root,
+                &root,
+                &["| head -c1", "rank"],
+                &["rank", "--theory", "--top", "1000", "--json"],
+                &[],
+                &|| {
+                    std::process::Command::new("sh")
+                        .arg("-c")
+                        .arg(format!(
+                            "{command} --theory --top 1000 --json | head -c1 >/dev/null; exit ${{PIPESTATUS[0]}}"
+                        ))
+                        .current_dir(&root)
+                        .env("HOME", common::home_root())
+                        .env("DAGGER_USER_DATA", &root)
+                        .output()
+                        .expect("the pipeline runs")
+                },
+            )
+        } else {
             std::process::Command::new("sh")
                 .arg("-c")
                 .arg(format!(
@@ -613,11 +637,6 @@ fn a_closed_stdout_keeps_the_js_exit_status() {
                 .env("DAGGER_USER_DATA", &root)
                 .output()
                 .expect("the pipeline runs")
-        };
-        let output = if js_side {
-            common::js_custom(&root, &root, &["| head -c1", "rank"], &[], &run)
-        } else {
-            run()
         };
         assert_eq!(
             output.status.code(),
@@ -711,9 +730,14 @@ fn home_unset_is_the_os_user_database() {
             );
             continue;
         }
-        let want = common::js_custom(&root, &root, &["saves"], &[("HOME", "".as_ref())], &|| {
-            run(&root, true, home)
-        });
+        let want = common::js_custom_rust(
+            &root,
+            &root,
+            &["saves"],
+            &["saves"],
+            &[("HOME", "".as_ref())],
+            &|| run(&root, true, home),
+        );
         assert_eq!(
             want.status.code(),
             Some(0),

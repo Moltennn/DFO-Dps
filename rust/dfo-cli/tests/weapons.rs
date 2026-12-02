@@ -1,17 +1,17 @@
-//! The R8 `weapons`/`skills` command, end to end against the real JS CLI.
+//! The R8 `weapons`/`skills` command, end to end against the recorded JS CLI answers (`last-js`).
 //!
-//! Every case runs `bin/dfo-dps.js <cmd> ...` and the Rust binary with the same arguments under one temp
-//! `DAGGER_USER_DATA` root, then compares stdout byte for byte (the `weapons page written:` line, or the `--json`
-//! document) and the written page byte for byte. Both variants are covered: the default page (every row, one skill curve
-//! per family, the Critical Strike curve) and `--categories` (one winner per type per slot), for `weapons` and its alias
-//! `skills`, across `--firmament`, `--vampire`, `--race` and `--level`, text and `--json`.
+//! Every case compares the answer recorded for `bin/dfo-dps.js <cmd> ...` and the Rust binary with the same arguments
+//! under one temp `DAGGER_USER_DATA` root, then compares stdout byte for byte (the `weapons page written:` line, or the
+//! `--json` document) and the written page byte for byte. Both variants are covered: the default page (every row, one
+//! skill curve per family, the Critical Strike curve) and `--categories` (one winner per type per slot), for `weapons`
+//! and its alias `skills`, across `--firmament`, `--vampire`, `--race` and `--level`, text and `--json`.
 //!
 //! Nothing reads a real save or a real `SPELLS.STD` (the page reads neither): every case sets `DAGGER_USER_DATA` to its
 //! own empty temp root, so neither CLI can see the player's launcher config or game files. The page is create-only, so
 //! each case owns its own `--out` path (an existing file is refused, where the JS truncates - the deliberate deviation
 //! pinned here).
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

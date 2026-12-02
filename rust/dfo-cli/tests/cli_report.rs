@@ -1,9 +1,10 @@
-//! The R8 `report` command, differentially against the real JS CLI over synthetic fixtures.
+//! The R8 `report` command, against the recorded JS CLI answers (`last-js`) over synthetic fixtures.
 //!
-//! Each success case runs `bin/dfo-dps.js report ...` and the Rust binary with the same arguments in the same temp
-//! `DAGGER_USER_DATA` root, then compares stdout (the `report written:` line) and the written page byte for byte. The
-//! page itself is exact-differential in `tests/report.rs`; this file pins the command around it: flag plumbing, the
-//! scenario `src/cli.js:2263-2275` builds, the default output name, usage errors and the write.
+//! Each success case compares the answer recorded for `bin/dfo-dps.js report ...` and the Rust binary with the same
+//! arguments in the same temp `DAGGER_USER_DATA` root, then compares stdout (the `report written:` line) and the
+//! written page byte for byte. The page itself is exact-differential in `tests/report.rs`; this file pins the command
+//! around it: flag plumbing, the scenario `src/cli.js:2263-2275` builds, the default output name, usage errors and the
+//! write.
 //!
 //! The write is create-only (the deliberate deviation `probe`/`graph` pin): an existing output path is refused with
 //! exit 2 and left byte-identical - the report's own imported save, an unrelated save-shaped file, an older report, a

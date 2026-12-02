@@ -1,15 +1,16 @@
-//! The R8 `objective` slice, differentially against the real JS CLI.
+//! The R8 `objective` slice, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js objective ...` and the Rust binary with the same arguments and compares
-//! stdout byte for byte: the deterministic cards, the sampled cards and `--json` (with and without `--samples`). A
-//! usage case compares stderr and the exit code, exactly as `bin/dfo-dps.js` prints it.
+//! Every success case compares the answer recorded for `bin/dfo-dps.js objective ...` with the Rust binary's output for
+//! the same arguments: it must match stdout byte for byte: the deterministic cards, the sampled cards and `--json`
+//! (with and without `--samples`). A usage case compares stderr and the exit code, exactly as `bin/dfo-dps.js` prints
+//! it.
 //!
 //! The theory cases read no save, and the sampled ones keep the trial count at the audit's 1,000 minimum but shorten the
 //! horizon and the blow budget (`--max-blows 12`) so a full run stays a few seconds; the seeds and the tier tables are
 //! shared, so the recorded rows are still the real engine's. Every case sets `DAGGER_USER_DATA` to a fresh empty root, so
 //! neither CLI reads the player's launcher config: both take the empty spellbook, which is the JS's own fallback.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

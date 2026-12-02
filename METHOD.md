@@ -5,6 +5,14 @@ The source is the open-source DFO Online client at
 `Lattymoy/daggerfall-js-source` (MIT), snapshot `a3eb1605…` (2026-11-02),
 plus Daggerfall Unity's `FormulaHelper.cs` (MIT, Daggerfall Workshop).
 
+Source paths in this file name the JavaScript implementation and the vendored
+client copy as they were at that snapshot: `src/...` and `.../` paths were the
+project's own modules, and `vendor/upstream/a3eb1605/...` the pinned copy of the
+client. Both were removed from this repository with the JavaScript; the `last-js`
+tag still holds them, and a citation ending `@a3eb1605` is that same snapshot. The
+Rust code that carries each rule is named in `rust/README.md` and
+`rust/FORGE-API.md`.
+
 ## Per hit
 
 The model follows the game's own **Combat Stats** card:
@@ -65,8 +73,8 @@ whole fights and report distributions.
 | allowance-sustained TTK | `claimTotalTtk` | `allowance.ttk`: time to kill on the expected claim schedule; null without a run or kill inside the horizon |
 | opening burst | `allowance.burst5Dps` | the first 5 s while the relay purse is full |
 | carried sustained mean | `carriedDps`, `carriedCappedDps` | a held item's long-run mean of a percentage line (the exact share, not the card's per-blow floor); pricing reads this |
-| sampled fight | `stochastic-ttk`, `kill-probability` | seeded `simulateFight` trials: kill rate with a mean-TTK interval, or the share that kills inside the horizon (Wilson) |
-| sampled relay | `stochastic-relay` | the same over `simulateRelayFight` claims |
+| sampled fight | `stochastic-ttk`, `kill-probability` | seeded whole-fight trials: kill rate with a mean-TTK interval, or the share that kills inside the horizon (Wilson) |
+| sampled relay | `stochastic-relay` | the same over relay claims |
 
 The ceiling and the allowance-sustained run are different questions, so the CLI
 and the HTML report print both when the target has an allowance, each labelled
@@ -101,8 +109,8 @@ round, but sums their rates without the shared blow tokens or purse.
 model; `snapshot`, `fight`, `relay` and `relay-ceiling` are the four
 deterministic ranking objectives; these keep their own metrics. In particular
 `fightRelay` and the `relay`/`relay-ceiling` objectives use weapon-only claims,
-not the card's proc-inclusive totals. Pricing/loadout card baselines and the
-benchmark's `cardDps` selector keep the pre-budget ceiling. The separate
+not the card's proc-inclusive totals. Pricing/loadout card baselines keep the
+pre-budget ceiling. The separate
 loadout purse summary (including its weapon-TTK fallback) is unchanged.
 `dfo-forge objective` scores one build on any of these objectives or on
 `stochastic-ttk`, `kill-probability` or `stochastic-relay`. An explicit
@@ -158,9 +166,8 @@ targets separately. Flow, Serpent's Kiss, Potent Vs, bane, sanctified, moon,
 rage and the other same-hit modifiers share the main hit's cap. The imprint
 table prints each power's `Hit` class.
 
-`enchant-plan` imports the game's enchantment cost table
-(`enchantmentCatalogue.js`) and item `enchantmentPoints`
-(`ItemTemplates.json`, vendored). The budget is the template's points plus
+`enchant-plan` uses the game's enchantment cost table and item
+`enchantmentPoints`, both at the pin (`@a3eb1605`). The budget is the template's points plus
 5,000 per piece when `--soul-gem` is used. Powers are positive and side
 effects negative. The plan is a boss-first priority fill: the level-45 Breach and its 600
 per-hit cap price the skills and strike procs; Backstabbing is excluded
@@ -184,9 +191,11 @@ their next marginal DPS in cap-aware mode.
 
 ## Firmament planner
 
-`firmament` imports the game's own `firmamentTree.js` and `firmamentLaw.js`
-(vendored under `vendor/firmament/`), so the nodes, signs, adjacency, channel
-caps and `treeStats`/`blowPct` reads are the live ones. A build is a weighted
+`firmament` uses the game's own `firmamentTree.js` and `firmamentLaw.js` at the
+pin (`@a3eb1605`): the star table is generated into
+`dfo_core::generated::firmament` and the law is ported in
+`dfo_core::firmament_law`, so the nodes, signs, adjacency, channel caps and
+`treeStats`/`blowPct` reads are the game's. A build is a weighted
 set of channels; the planner walks the sky one connected path at a time,
 taking the path with the best channel gain per star, and stops when no
 remaining star adds to the build. The unused points are shown as free stars.
@@ -220,7 +229,7 @@ shared enchant template, imprint ratings and Firmament plans.
 
 `loadout --shortlist K` is a second pass, not a search over all builds or
 imprints. It caches the deterministic universe per setup, filters to the
-melee rows supported by the benchmark, and keeps the top K by `totalDps`.
+melee rows the sampler supports, and keeps the top K by `totalDps`.
 It reconstructs each enchanted character with `realBuildStages` and passes the
 same deterministic imprint as a scenario power. `rankBuilds` uses common
 random numbers on one target per ranking: the level-45 tough reference foe or
@@ -342,8 +351,9 @@ on load; this project rebuilds the channels the combat model reads:
 - Master Skills: online is always active; offline `masterSkills` decides
 - `masteredSkills` gates which skills may read past 100
 
-The verification oracle is the pinned upstream source, checked by the
-differential and golden suites. The in-game Combat
+The verification oracle is the pinned upstream source as it answered when the
+suites were recorded; those answers are committed and replayed without the
+JavaScript (see `rust/README.md`). The in-game Combat
 Stats card is a useful reference, not the oracle: it can include opening
 effects (First Blood) and a different live gear state, so a disagreement is a
 reason to check the import and the scenario, not proof that the model is

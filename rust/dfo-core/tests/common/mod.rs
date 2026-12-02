@@ -1,4 +1,4 @@
-//! Shared reader for the golden vector files written by `tools/rust-vectors.mjs`.
+//! Shared reader for the golden vector files written by `tools/rust-vectors.mjs` at the `last-js` tag.
 //!
 //! By default the tests read the committed **frozen sample**, `rust/tests/frozen/<module>.txt.gz` (gzip -9 text, the
 //! format documented in that generator: one case per line, `kind token token ...`; `#` lines are comments; f64 tokens
@@ -6,8 +6,9 @@
 //! `n:` + 4 hex digits per UTF-16 unit).
 //!
 //! Set `DFO_VECTORS_DIR=<dir>` to read the full generated set (`rust/tests/vectors/*.txt`) instead: that is the opt-in
-//! comparison tier, needed while the JavaScript that answers them still exists. The sample's `MANIFEST` is the one
-//! record of every family's case count, and every floor below is taken from it.
+//! comparison tier, which needed the JavaScript that answered them (gone at `last-js`; the set lives only in the archived
+//! tarball). The sample's `MANIFEST` is the one record of every family's case count, and every floor below is taken from
+//! it.
 //!
 //! A missing or corrupt module, a file without the generator header, or a case count that differs from `MANIFEST` is a
 //! hard failure, never a silent pass.

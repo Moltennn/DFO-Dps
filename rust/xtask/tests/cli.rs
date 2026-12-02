@@ -265,28 +265,35 @@ fn a_capped_mutation_sweep_on_one_file() {
     assert!(text.contains("0 survived"), "{text}");
 }
 
-/// The payload-identity proof (stage D step 3), run while the JavaScript still exists: re-record every CLI snapshot
+/// The payload-identity proof (stage D step 3), run while the JavaScript still existed: re-record every CLI snapshot
 /// from the Rust binary and compare it with the committed JavaScript-recorded file **by decoded payload**. No move and
-/// no add means every stored answer is the same text; the file bytes are not compared because a gzip container is not
+/// no add meant every stored answer is the same text; the file bytes were not compared because a gzip container is not
 /// portable between recorders (Node zlib writes one, `flate2` another), and the MANIFEST digests the container.
 ///
-/// Also asserts the tree is untouched: `check` writes nothing, and every `.snap` plus the MANIFEST keeps its bytes.
+/// The proof DIED with the JavaScript (`last-js`): `snapshots check` without `--from rust` refuses because `src/save.js`
+/// is gone, and `--from rust` cannot reproduce the reference's answers byte for byte (the program name alone differs,
+/// `dfo-forge` vs `dfo-dps`). What still holds, and is what this test now checks, is the deletion's own promise: the
+/// JavaScript recorder refuses with a reason naming `src/save.js`, instead of failing on a missing file or, worse,
+/// silently recording the Rust binary under the JS recorder's name. `#[ignore]`d because it spawns the `xtask` binary.
 #[test]
 #[ignore]
-fn the_rust_recorder_reproduces_the_javascript_payloads() {
+fn the_javascript_recorder_refuses_after_the_deletion() {
     let dir = snapshots_dir();
     let before = fingerprint(&dir);
     let (ok, text) = xtask(&["snapshots", "check"]);
     std::fs::write("/tmp/opencode/snapshots-check.log", &text).ok();
-    assert!(ok, "{text}");
     assert!(
-        text.contains("0 tests added, 0 moved"),
-        "a stored answer differs from the Rust re-record:\n{text}"
+        !ok,
+        "`snapshots check` must refuse without --from rust now that src/ is gone:\n{text}"
+    );
+    assert!(
+        text.contains("--from js needs src/save.js"),
+        "the refusal must name the missing JavaScript, not fail obscurely:\n{text}"
     );
     let after = fingerprint(&dir);
     assert_eq!(
         before, after,
-        "`snapshots check` wrote to the snapshot tree"
+        "a refused `snapshots check` wrote to the snapshot tree"
     );
 }
 

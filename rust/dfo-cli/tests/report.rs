@@ -6,7 +6,7 @@
 //! the character name, race and the target group, which is where a hand-written renderer leaks markup, and one case
 //! leaves the weapon hands bare so the empty captions are exercised too.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

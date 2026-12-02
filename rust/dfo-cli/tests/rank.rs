@@ -1,12 +1,13 @@
-//! The R8 `rank --theory` slice, differentially against the real JS CLI.
+//! The R8 `rank --theory` slice, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every case runs `bin/dfo-dps.js rank ...` and the Rust binary with the same arguments and compares stdout byte for
-//! byte (the text card and `--json`), then the usage errors compare stderr and the exit code. The JS is the oracle:
-//! a port that drifts from `src/cli.js`, `src/model.js` or `src/theory.js` fails here.
+//! Every case compares the answer recorded for `bin/dfo-dps.js rank ...` with the Rust binary's output for the same
+//! arguments: it must match stdout byte for byte (the text card and `--json`), then the usage errors compare stderr and
+//! the exit code. The JS is the oracle: a port that drifts from `src/cli.js`, `src/model.js` or `src/theory.js` fails
+//! here.
 //!
-//! The repo is a Node project and this test spawns `node`; if it cannot, the test panics rather than skips (a skipped
-//! differential proves nothing). Every case here passes `--theory`, so no save is read; `tests/saves.rs` covers the
-//! save-backed card over temp fixtures.
+//! The repo no longer carries the JavaScript (`last-js`); a case whose recorded answer is missing panics rather than
+//! skips (a skipped differential proves nothing). Every case here passes `--theory`, so no save is read;
+//! `tests/saves.rs` covers the save-backed card over temp fixtures.
 
 mod common;
 

@@ -1,17 +1,17 @@
-//! The R8 singular `spell` command, end to end against the real JS CLI.
+//! The R8 singular `spell` command, end to end against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js spell ...` and the Rust binary on the same arguments under one temp
-//! `DAGGER_USER_DATA` root, and compares stdout and the exit code byte for byte. The book comes from a synthetic
-//! `SPELLS.STD` written by the test (never the machine's ARENA2), either through an explicit `--data <dir>` or through
-//! the launcher's `config.json` -> `arena2Path` fallback, and the save pool comes from a synthetic save under
-//! `Saves/SAVE1/SaveData.txt` (stock indices plus one custom record), never a real save.
+//! Every success case compares the answer recorded for `bin/dfo-dps.js spell ...` with the Rust binary's output for the
+//! same arguments under one temp `DAGGER_USER_DATA` root, and compares stdout and the exit code byte for byte. The book
+//! comes from a synthetic `SPELLS.STD` written by the test (never the machine's ARENA2), either through an explicit
+//! `--data <dir>` or through the launcher's `config.json` -> `arena2Path` fallback, and the save pool comes from a
+//! synthetic save under `Saves/SAVE1/SaveData.txt` (stock indices plus one custom record), never a real save.
 //!
 //! `tests/spell.rs` pins the renderers over core rows; this file pins the command around them: the character and theory
 //! caster tweak, the two spellbook sources, `resolveSpells`/`--standard`, pool pricing and the JS sort, `--spell`
 //! selection, the rotation and `--all-spells` cards with their `--json` documents, the empty-book line, the JS crash on
 //! an unpriced `--standard` pool, and the refusals (`--json` with `--list`, `--out`, a spell flag on another command).
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

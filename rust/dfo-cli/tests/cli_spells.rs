@@ -1,10 +1,11 @@
-//! The R8 plural `spells` command, end to end against the real JS CLI over synthetic `SPELLS.STD` data.
+//! The R8 plural `spells` command, end to end against the recorded JS CLI answers (`last-js`) over synthetic
+//! `SPELLS.STD` data.
 //!
-//! Every success case runs `bin/dfo-dps.js spells ...` and the Rust binary on the same arguments under one temp
-//! `DAGGER_USER_DATA` root, then compares stdout, the exit code and the written page byte for byte. The book is a
-//! synthetic `SPELLS.STD` written here (never the machine's ARENA2), reached either through an explicit `--data <dir>`
-//! or the launcher's `config.json` -> `arena2Path` fallback, and the custom records come from a synthetic save under
-//! `Saves/SAVE1/SaveData.txt` (never a real save).
+//! Every success case compares the answer recorded for `bin/dfo-dps.js spells ...` with the Rust binary's output for
+//! the same arguments under one temp `DAGGER_USER_DATA` root, then compares stdout, the exit code and the written page
+//! byte for byte. The book is a synthetic `SPELLS.STD` written here (never the machine's ARENA2), reached either
+//! through an explicit `--data <dir>` or the launcher's `config.json` -> `arena2Path` fallback, and the custom records
+//! come from a synthetic save under `Saves/SAVE1/SaveData.txt` (never a real save).
 //!
 //! The pool is the branch's merge (`src/cli.js:1485`): every standard record in the book's order, then the save's custom
 //! records - the save's stock indices are dropped because the book already carries them. The cases pin that merge, the
@@ -12,7 +13,7 @@
 //! create-only writer's collision refusal, and the usage refusals.
 //!
 //! `tests/spells_report.rs` pins the renderer over the same synthetic book; this file pins the command around it. A
-//! missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

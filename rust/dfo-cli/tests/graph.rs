@@ -4,7 +4,7 @@
 //! JSON; each is compared byte for byte with the module's own rendering (`src/graph.js:4-113`). The cases carry HTML
 //! metacharacters in every caller-supplied string (titles, axis labels, tick labels, series names, bar labels, units,
 //! page headings) and `toFixed` ties (`0.125`, `2.675`, x-axis labels, bar values), which is where a hand-written
-//! renderer drifts. A skipped differential proves nothing, so a missing `node` panics.
+//! renderer drifts. A skipped differential proves nothing, so a missing snapshot panics.
 //!
 //! `src/graph.rs` is not wired into `main.rs` by this slice (the `graph` command owns that), so this test includes it
 //! by path and exercises its public API directly.

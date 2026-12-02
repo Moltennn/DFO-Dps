@@ -1,11 +1,12 @@
-//! The R8 `build` slice, differentially against the real JS CLI.
+//! The R8 `build` slice, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every case runs `bin/dfo-dps.js build ...` and the Rust binary with the same arguments and compares stdout byte for
-//! byte. The JS is the oracle: a port that drifts from `src/cli.js` `printBuild` or `summary()` fails here.
+//! Every case compares the answer recorded for `bin/dfo-dps.js build ...` with the Rust binary's output for the same
+//! arguments: it must match stdout byte for byte. The JS is the oracle: a port that drifts from `src/cli.js`
+//! `printBuild` or `summary()` fails here.
 //!
 //! The theory cases read no save. The save-backed cases write their own tiny fixture under a temp `DAGGER_USER_DATA`
-//! root (never a real save), which also proves the read-only import feeds the build card.
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! root (never a real save), which also proves the read-only import feeds the build card. A missing snapshot panics
+//! rather than skips, because a skipped differential proves nothing.
 //!
 //! LIMITATION: the JS prices Cast When Strikes rows (`enchantments[].type = 2`) through the game's `SPELLS.STD`, and
 //! `build` resolves it from the launcher's `config.json` -> `arena2Path`. This slice now does the same read-only lookup

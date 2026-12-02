@@ -8,7 +8,11 @@ so the GUI can hold the player's build and show the result without applying it.
 There are two halves. Firmament editing is sections (1)–(4); gear is section (5) ([`build_item`],
 [`preview_equip_main_hand`], [`can_wear_main_hand`]).
 
-The rules are the game's own, ported verbatim from `vendor/firmament/firmamentLaw.js` into
+Paths such as `vendor/upstream/a3eb1605/...` and `vendor/firmament/...` in this file name files of the JavaScript tree
+at the `last-js` tag, which is also the pinned client snapshot `@a3eb1605`. They are provenance citations, not files in
+this tree.
+
+The rules are the game's own, ported verbatim from `firmamentLaw.js` at `@a3eb1605` (the `last-js` tag) into
 `dfo_core::firmament_law` (`pathTo`, `treeFault`, `fits`, `pointsLeft`, `refundTakes`, `cleanKeys`, `treeDiff`,
 `totals`, `starsFor`, `craftPointsFor`, `refundSilver`). The GUI must not restate them: call these.
 
@@ -552,9 +556,10 @@ divergence is limited to that input:
 
 The order is observable: counting before the slot rule keeps a different piece, and counting before the sort picks the
 wrong copy of a Legendary worn on two slots. `armor_values` already applied the table's slot rule; this is the same
-order on the affix side. `tests/sidebar_oracle.mjs` now carries the review's three layouts (`[plain@18, warden@18,
-warden@26]` -> chest 12 / feet 20; `[warden@26, warden@18]` -> chest 15 / feet 0; a bare warden@18 before warden@26 ->
-chest 0 / feet 20), and `tests/sidebar.rs` replays them against the vendored `fillEquipTable` + `countedPieces`.
+order on the affix side. `tests/sidebar_oracle.mjs` (at the `last-js` tag) carries the review's three layouts
+(`[plain@18, warden@18, warden@26]` -> chest 12 / feet 20; `[warden@26, warden@18]` -> chest 15 / feet 0; a bare
+warden@18 before warden@26 -> chest 0 / feet 20), and `tests/sidebar.rs` replays the frozen answer against
+`fillEquipTable` + `countedPieces`.
 
 `tests/gui_boundaries.rs` and `tests/gui_faults.rs` and `tests/fault_hook.rs` pin every guard above (the hook's thread
 isolation, a `guard` from a `Drop` during unwinding, the work caps' messages, the batch cache's growth, the add-count
@@ -563,8 +568,9 @@ throws on most of them), so they pin the guard's shape and the cap's edge, not a
 
 ## How parity is checked
 
-`tools/rust-forge-vectors.mjs` writes `rust/tests/vectors/forge.txt` (**41,135** cases) from the **real** vendored law
-and `src/realBuild.js`/`src/model.js`, and `rust/dfo-core/tests/forge.rs` replays it:
+`tools/rust-forge-vectors.mjs` wrote `rust/tests/vectors/forge.txt` (**41,135** cases) from the **real** vendored law
+and `src/realBuild.js`/`src/model.js` while the JavaScript existed, and `rust/dfo-core/tests/forge.rs` replays the
+committed sample of it (`rust/tests/frozen/forge.txt.gz`):
 
 - `allocate` — 13,668 cases: every star of thirteen trees (three planned, ten hand-made shapes) at two purses, plus  budget edges; a case is the preview (path, cost, purses left, resulting tree) or its fault word, and the
   `OverBudget` arm, its own four numbers.
@@ -590,8 +596,8 @@ prices unreachable from the sky; the refund's clamp floor; `pathTo`'s fast path 
 
 ## The gear half: parity
 
-`tools/rust-forge-gear-vectors.mjs` writes `rust/tests/vectors/forge_gear.txt` (382 cases) from the **real** engine,
-and `rust/dfo-core/tests/forge_gear.rs` replays it:
+`tools/rust-forge-gear-vectors.mjs` wrote `rust/tests/vectors/forge_gear.txt` (382 cases) from the **real** engine, and
+`rust/dfo-core/tests/forge_gear.rs` replays the committed sample of it (`rust/tests/frozen/forge_gear.txt.gz`):
 
 - `gearbuild` — 90: legal Magic, Rare and Legendary specs across every group (weapons, armour, shields, jewellery,
   clothing, Hand Wraps), every Legendary record the long blade and every other probed template takes, and the band edges

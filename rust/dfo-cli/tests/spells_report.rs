@@ -1,6 +1,7 @@
-//! Local invariants for the plural `spells` renderer's two branch-specific pieces: the standard/custom pool merge and the
-//! window-DPS ranking. The page and `--json` bytes are checked end to end against the real JS CLI in
-//! `tests/cli_spells.rs`; these cases say what the merge and the filter must do on their own, without `node`.
+//! Local invariants for the plural `spells` renderer's two branch-specific pieces: the standard/custom pool merge and
+//! the window-DPS ranking. The page and `--json` bytes are checked end to end against the recorded JS CLI answers
+//! (`last-js`) in `tests/cli_spells.rs`; these cases say what the merge and the filter must do on their own, without
+//! `node`.
 //!
 //! `src/spells_report.rs` is not exported by `main.rs`, so it is included by path (as `tests/graph.rs` includes
 //! `src/graph.rs`); the debug-name filter it reuses is `src/spell.rs`'s.

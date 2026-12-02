@@ -1,13 +1,13 @@
 //! Flag coverage the earlier differential files left out: one table per command group, each row a flag the audit listed
-//! as untested. Every row runs `bin/dfo-dps.js <command> <base> --flag` and the Rust binary with the same arguments and
-//! compares stdout (and the written page where the command writes one) byte for byte.
+//! as untested. Every row compares the answer recorded for `bin/dfo-dps.js <command> <base> --flag` and the Rust binary
+//! with the same arguments and compares stdout (and the written page where the command writes one) byte for byte.
 //!
 //! A row whose flag leaves the JS output byte-identical to its own base proves nothing, so the helper asserts that too
 //! where the command prices the flag at all: the `changed` field says whether this row must move the JS output, and a
 //! `false` there is a deliberate pin for a flag the JS accepts, reads and that happens to leave this base's card alone.
 //!
 //! Theory cases read no save; save-backed rows write their own tiny fixture under a temp `DAGGER_USER_DATA` root. A
-//! missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 
@@ -16,7 +16,8 @@ use common::{js, rust, take_page, temp_root};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `bin/dfo-dps.js <args...> --out <page>` (the JS page goes through `writeFileSync`).
+/// `bin/dfo-dps.js <args...> --out <page>` (the JS page went through `writeFileSync`; this helper replays the recorded
+/// answer, so it only needs the argv for the store's identity).
 fn js_out(args: &[&str], page: &Path, root: &Path) -> std::process::Output {
     let mut argv = args.to_vec();
     argv.push("--out");

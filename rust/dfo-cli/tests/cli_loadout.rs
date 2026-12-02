@@ -1,9 +1,10 @@
-//! The R8 `loadout` / `real-dps` command, end to end against the real JS CLI.
+//! The R8 `loadout` / `real-dps` command, end to end against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js loadout ...` and the Rust binary on the same arguments under one temp
-//! `DAGGER_USER_DATA` root, then compares stdout, the exit code and (for the default report) the written page byte for
-//! byte. The theory domain reads no save and no `SPELLS.STD` (the temp root has no launcher `config.json`, so the JS
-//! `standardSpells()` default is an empty book, as `Spellbook::default()` is on the Rust side).
+//! Every success case compares the answer recorded for `bin/dfo-dps.js loadout ...` with the Rust binary's output for
+//! the same arguments under one temp `DAGGER_USER_DATA` root, then compares stdout, the exit code and (for the default
+//! report) the written page byte for byte. The theory domain reads no save and no `SPELLS.STD` (the temp root has no
+//! launcher `config.json`, so the JS `standardSpells()` default is an empty book, as `Spellbook::default()` is on the
+//! Rust side).
 //!
 //! Covered: both aliases, the shortlist card and its `--json` document (`stochastic-ttk`, `kill-probability`, a relay
 //! mode, `--seed`/`--max-seconds`), the default report (`--uncapped`, `--cap-aware`, `--all-encounters`, `--vampire`)
@@ -17,7 +18,7 @@
 //! - a positional extra is ignored by the JS and refused here.
 //! - an existing `--out` path is refused create-only here where the JS truncates it.
 //!
-//! A missing `node` panics rather than skips, because a skipped differential proves nothing.
+//! A missing snapshot panics rather than skips, because a skipped differential proves nothing.
 
 mod common;
 

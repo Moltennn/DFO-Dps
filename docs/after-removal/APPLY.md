@@ -1,24 +1,29 @@
-# Apply at deletion
+# Apply at deletion (APPLIED)
 
-Every file in this directory is the post-deletion version of a document. Nothing
-here is live yet: the JavaScript is still in the tree at stage E, so these files
-sit beside the originals and are copied over at the deletion commit.
+**This stage has been applied.** The deletions listed in [`DELETE.md`](DELETE.md) are staged in the working tree and the
+documents in this directory were copied over their originals; the tree below is the post-deletion one. Everything here is
+now the *record* of how the removal was carried out — it is kept so the change can be reviewed and, if ever needed,
+repeated from the `last-js` tag. Nothing in this directory is live documentation any more.
 
-Read [`DELETE.md`](DELETE.md) first. Do the moves below in the order given, then
-delete the list, then run `cd rust && cargo xtask gate`.
+The one live artifact kept here is [`pre-push.sample`](pre-push.sample): the hook the user installs by hand (it is not
+installed by this stage).
+
+Read [`DELETE.md`](DELETE.md) first. The order recorded below is the one that was followed, and it ended with
+`cd rust && cargo xtask gate`.
 
 ## Edited in place (true both before and after the deletion)
 
 These were changed in the repository directly, because the statement is correct
 with the JavaScript present and with it gone:
 
-- `docs/LOADOUT-BENCHMARK.md`, `docs/benchmark/RESULTS.md` — marked historical;
-  the benchmark is dropped and not ported.
-- `docs/benchmark/HISTORICAL.md` — new note saying the directory is history, not a live claim.
+- `docs/LOADOUT-BENCHMARK.md` — marked historical; the benchmark is dropped and
+  not ported. Its charts and result files were deleted with the JavaScript.
+- `docs/benchmark/HISTORICAL.md` — the note saying the directory is history, not
+  a live claim. **Kept**; it is the only file left in `docs/benchmark/`.
 - `README.md` — the development section already used `cargo xtask` (stage D).
-- `NOTICE` — unchanged; it still carries both upstream MIT texts. Its two
-  stale clauses (`tools/rust-data.mjs`, and this project's own `src/*.js`) are
-  item 5 in "Moves that are source edits", because both files still exist today.
+- `NOTICE` — its two stale clauses (`tools/rust-data.mjs`, and this project's own
+  `src/*.js`) were rewritten by item 5 in "Moves that are source edits"; both
+  files existed at stage E, so the edit landed with the deletion.
 - `THIRD-PARTY-NOTICES` (new), with
   `rust/dfo-cli/tests/third_party_notices.rs`.
 - `docs/after-removal/pre-push.sample` — the new hook, **not installed**.
@@ -40,12 +45,13 @@ with the JavaScript present and with it gone:
 |---|---|---|
 | `pre-push.sample` | *(offered for review; the user installs it)* | `.git/hooks/pre-push`, `chmod +x`. It gates the worktree being pushed (`git rev-parse --show-toplevel`), refuses a dirty tree or a pushed commit that is not HEAD, and runs `cargo xtask gate` with no tier knob but one loud `DFO_SKIP_PREPUSH=1` bypass. It is **not** installed by this stage. |
 
-The installed hook today is in the **primary checkout**, not this worktree
+The installed hook was in the **primary checkout**, not this worktree
 (`.git` here is a file pointing at the primary checkout's `.git/worktrees/<name>`;
 `git rev-parse --git-common-dir` prints the hooks' home).
-It runs `npm test` and `npm run -s vendor:verify`; both go with the JavaScript,
-so it must be replaced at deletion or every push fails. `git rev-parse
---git-path hooks/pre-push` prints the path to change.
+It ran `npm test` and `npm run -s vendor:verify`; both went with the JavaScript,
+so every push would fail until it is replaced. **Still the user's to do**:
+install `pre-push.sample` (or delete the old hook). `git rev-parse --git-path
+hooks/pre-push` prints the path to change.
 
 ## Moves that are source edits, not document copies
 
@@ -54,33 +60,37 @@ These cannot be done by copying a file; they belong to the deletion commit:
 1. **`tools/gate-timings.json` → `rust/gate-timings.json`. DONE in stage E.** The
    copy is at `rust/gate-timings.json` (byte-identical) and
    `rust/xtask/src/gate.rs`'s `recorded_timings` and `write_timings` both read
-   `crate::rust_dir().join("gate-timings.json")`. The deletion commit stages it
-   and deletes `tools/gate-timings.json`; no other source reads `tools/`'s copy.
+   `crate::rust_dir().join("gate-timings.json")`. The deletion commit staged it
+   and deleted `tools/gate-timings.json`; no other source reads `tools/`'s copy.
 2. **`rust/dfo-cli/tests/oracle_key.rs` is deleted**, not moved (DELETE.md §6).
-   It is the only test that copies `bin/`, `src/`, `vendor/` and
+   It was the only test that copied `bin/`, `src/`, `vendor/` and
    `package.json`.
 3. **`rust/dfo-cli/tests/common/oracle.rs`'s live tier.** Under the default
    replay it spawns nothing, but `code_fingerprint()` still hashes the deleted
    JavaScript tree and `js_batch()` still builds `Command::new("node")` (`:219`,
-   `:1483`). Deleting `oracle_key.rs` removes that file's users; the remaining
-   live-tier code is dead but fails loudly if selected. Decide in the deletion
-   commit: keep it as the documented live tier (smallest diff) or remove it (a
-   bigger Rust edit). `rust/dfo-core/tests/common/oracle.rs:236` is the same
-   shape for the three core scripts. `DELETE.md` §7 item 2 records both.
+   `:1483`). Deleting `oracle_key.rs` removed that file's users. **Decision,
+   taken:** kept as the documented live tier (smallest diff), with
+   `require_javascript()` refusing `DFO_ORACLE=live|off|use|fresh` up front with
+   the reason, so a selected live run fails loudly rather than on a missing file.
+   `rust/dfo-core/tests/common/oracle.rs` is the same shape for the three core
+   scripts, and its live runner now asserts the script exists first.
+   `DELETE.md` §7 item 2 records both.
 4. **`rust/dfo-core/tests/*_oracle.mjs`** are deleted while the Rust tests still
    pass their paths as strings to `oracle_lines(name, script)`. The string is
-   only used to name the answer and to run the live script, so keeping the call
-   is correct; dropping the parameter is optional and larger.
-5. **`NOTICE`'s two stale clauses.** Neither may be dropped; both are rewritten in the deletion commit:
-   a. the generator clause "derived from it by `tools/rust-data.mjs`" becomes "derived from it by the generator that
-      was removed with the JavaScript; the committed files under `rust/dfo-core/src/generated` are the record";
+   only used to name the answer and to run the live script (which now fails on the
+   missing script), so keeping the call is correct; dropping the parameter is
+   optional and larger.
+5. **`NOTICE`'s two stale clauses.** Neither may be dropped; both were rewritten in the deletion commit:
+   a. the generator clause "derived from it by `tools/rust-data.mjs`" became "derived from it by the generator that
+      was removed with the JavaScript (`tools/rust-data.mjs` at the `last-js` tag); the committed files under
+      `rust/dfo-core/src/generated` are the record";
    b. the derivation clause naming **this project's own `src/*.js` modules** ("the values read from this project's own
-      src/*.js modules, some of which restate Daggerfall Unity's formulas (attributed above)") must keep the
-      Daggerfall Unity attribution and say the values were read from those modules **while they existed** (`last-js`).
-      That sentence is the only place recording that part of the generated tables restates DFU formulas, so deleting
-      `src/` never justifies deleting it.
-   The generated-file headers themselves still say `tools/rust-data.mjs`; they are pinned by the data lock, so leave
-   them and let the README explain (`rust/dfo-core/src/generated/MANIFEST` records the provenance line).
+      src/*.js modules, some of which restate Daggerfall Unity's formulas (attributed above)") kept the
+      Daggerfall Unity attribution and now says the values were read from those modules **while they existed**
+      (`last-js`). That sentence is the only place recording that part of the generated tables restates DFU formulas,
+      so deleting `src/` never justified deleting it.
+   The generated-file headers themselves still say `tools/rust-data.mjs`; they are pinned by the data lock, so they
+   were left alone and the README explains (`rust/dfo-core/src/generated/MANIFEST` records the provenance line).
 6. **`TEXT-14631`'s output changes are already in the tree and its snapshots are
    already re-recorded.** The JavaScript was the recorder while it still
    existed: `cargo xtask bless --moved build,cli_audit_edges,cli_firmament,
@@ -111,25 +121,34 @@ These cannot be done by copying a file; they belong to the deletion commit:
    byte-identical) and gives the decoded proof; the `MANIFEST`'s
    `# moved TEXT-14631:` line carries the same scope.
 
-## Checks after applying
+## Checks after applying (results, as run)
 
 ```bash
 # the documents no longer promise a Node command
 grep -rn 'node tools/\|npm run\|node bin/dfo-dps.js\|DFO_ORACLE=live' README.md METHOD.md docs/*.md rust/README.md rust/FORGE-API.md
-# expect: only deliberate history/citation mentions (search and read each)
+# RESULT: 11 hits, all deliberate history, each read and confirmed:
+#   rust/README.md:442           "compares the answers recorded from `node bin/dfo-dps.js build ...`" (a citation)
+#   docs/SOURCES.md:101,128,130  the re-pin procedure, under "no longer possible from this tree"
+#   docs/LOADOUT-BENCHMARK.md:5,47-49,247-249  the historical benchmark's commands, labelled deleted/historical
+# No live doc tells a user to run Node.
 
 # every moved doc's citations keep their pinned form
 grep -rn '@a3eb1605' README.md METHOD.md docs/*.md rust/README.md rust/FORGE-API.md
-# expect: the same citations as before the move, no bare a3eb1605 line numbers invented
+# RESULT: 10 hits, every one a provenance citation; no bare line number invented.
 
 # NOTICE carries no un-openable path without a past-tense sentence around it
 grep -n 'rust-data.mjs\|src/\*\.js' NOTICE
+# RESULT: two hits, both inside the rewritten past-tense clauses:
+#   "...by the generator that was removed with the JavaScript (tools/rust-data.mjs at the `last-js` tag)"
+#   "...read from this project's own src/*.js modules while those modules existed (`last-js`)"
 
 cd rust && cargo xtask gate
+# RESULT: GATE PASSED, 1043 tests, the replay PATH holding only `sh` and `head` (no node)
 cargo test -p dfo-cli --test third_party_notices
+# RESULT: 7 passed
 ```
 
-The last two must pass with the JavaScript gone. If `cargo xtask gate` fails
+The last two pass with the JavaScript gone (`node` absent from the replay PATH). If `cargo xtask gate` ever fails
 because a test still reads `bin/`, `src/`, `vendor/` or `package.json`, the
 failure names the file; that is the gate doing its job, and the fix is the
 deletion list's, not a skipped test.

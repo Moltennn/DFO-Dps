@@ -1,47 +1,50 @@
-# What to delete when the JavaScript goes
+# What was deleted when the JavaScript went (APPLIED)
 
-Stage E prepares this list; **nothing here is deleted yet**. Every path is a
-tracked file or directory at `086cb09` (branch `rust-rewrite`, the stage-E
-head after the wear / safety / ported-test commits). The count next to a
-directory is its tracked file count from `git ls-files`.
+**This list has been applied.** The deletions below are staged in the working tree, the documents were copied over their
+originals, and `cargo xtask gate` passes with no JavaScript and no `node`. This file is now the record of what the removal
+did and why, not a to-do list. The pre-removal tree is the `last-js` tag (an annotated tag on the commit that last held
+the JavaScript), and `js-main-keep` keeps that same tree on a branch.
 
-Run the gate **before** deleting, so the red/green pair exists:
+The paths below are as they stood at `086cb09` (branch `rust-rewrite`, the stage-E head after the wear / safety /
+ported-test commits). The count next to a directory was its tracked file count from `git ls-files`.
+
+The gate was run **before** deleting, so the red/green pair exists:
 
 ```bash
 cd rust && cargo xtask gate
 ```
 
-Then delete this list in one commit and run it again. A green gate after the
-deletion is the proof the deletion was safe **only when section 7 is done too**:
-the Rust suite never reads these paths at run time, but eight places *name*,
-*hash* or *compare* them — the snapshot cache key (`tests/common/oracle.rs`),
-the `--from js` refusal (`xtask/src/snapshots.rs`), the cli-hardening paths, the
-gate's timings file (now `rust/gate-timings.json`, moved in stage E), the
-dist-pin comparison (`xtask/src/dist.rs`), the dist citation scan, an untracked
-hook, and the documents. Section 7 lists each with what breaks if it is
-skipped; section 8 is the licence side; section 9 lists what stage E already
-settled and what still needs the user.
+Then the list was deleted and it was run again. A green gate after the deletion is
+the proof the deletion was safe **only because section 7 was done too**: the Rust
+suite never reads these paths at run time, but eight places *name*, *hash* or
+*compare* them — the snapshot cache key (`tests/common/oracle.rs`), the `--from js`
+refusal (`xtask/src/snapshots.rs`), the cli-hardening paths, the gate's timings file
+(now `rust/gate-timings.json`, moved in stage E), the dist-pin comparison
+(`xtask/src/dist.rs`), the dist citation scan, an untracked hook, and the documents.
+Section 7 lists each with what breaks if it is skipped; section 8 is the licence
+side; section 9 lists what stage E settled and what still needed the user.
 
 ## 1. JavaScript source, CLI and package files
 
 | Path | Files | What it is |
 |---|---:|---|
-| `src/` | 38 | The JavaScript model, CLI and page writers (`save.js`, `cli.js`, `model.js`, …). |
-| `bin/dfo-dps.js` | 1 | The JavaScript CLI entry point (`package.json`'s `bin`). |
-| `package.json` | 1 | The npm package: `bin`, `scripts` (`test`, `benchmark`, `vendor:*`), `engines.node`. |
+| `src/` | 38 | The JavaScript model, CLI and page writers (`save.js`, `cli.js`, `model.js`, …). **Deleted.** |
+| `bin/dfo-dps.js` | 1 | The JavaScript CLI entry point (`package.json`'s `bin`). **Deleted.** |
+| `package.json` | 1 | The npm package: `bin`, `scripts` (`test`, `benchmark`, `vendor:*`), `engines.node`. **Deleted.** |
 
-References that must be gone from the tree first (or that die with the path):
+References that had to be gone from the tree first (or that died with the path):
 
-- `package.json` is read by `rust/dfo-cli/tests/common/oracle.rs` and
-  `rust/dfo-cli/tests/oracle_key.rs`; `oracle_key.rs` reads the JavaScript
+- `package.json` was read by `rust/dfo-cli/tests/common/oracle.rs` and
+  `rust/dfo-cli/tests/oracle_key.rs`; `oracle_key.rs` read the JavaScript
   tree's `bin/`, `src/`, `vendor/` and `package.json` (`:75-79`, `:142-149`).
-  Both files carry the JavaScript-oracle cache; `oracle_key.rs` goes in section
-  6.
-- `src/save.js`'s existence is a switch: `rust/xtask/src/lib.rs:270`
+  Both files carried the JavaScript-oracle cache; `oracle_key.rs` went in section
+  6, and `package.json` is now only hashed by the dead live tier, which
+  `require_javascript()` refuses before it gets there.
+- `src/save.js`'s existence was the switch: `rust/xtask/src/lib.rs:270`
   (`js_present()`), used by `rust/xtask/src/snapshots.rs:722` to refuse
-  `bless --from js`.
-- `bin/dfo-dps.js` is named in **41 tracked files** (`git grep -l bin/dfo-dps.js | wc -l`),
-  including `src/`, `bin/`, `test/` and `tools/`. Outside those four trees it is
+  `bless --from js`. It answers false, so the refusal fires with its reason.
+- `bin/dfo-dps.js` was named in **41 tracked files** (`git grep -l bin/dfo-dps.js | wc -l`),
+  including `src/`, `bin/`, `test/` and `tools/`. Outside those four trees it was
   named by `README.md`, `docs/USAGE.md`, `docs/after-removal/*`, `package.json`,
   `rust/README.md`, `rust/dfo-cli/src/main.rs` (comments only), the two pipe
   tests in `rust/dfo-cli/tests/cli_hardening.rs` (`:599`, `:649`) and the
@@ -60,12 +63,12 @@ References that must be gone from the tree first (or that die with the path):
 
 | Path | Files | What it is |
 |---|---:|---|
-| `docs/charts/` | 11 | The benchmark's SVG charts (historical). |
-| `docs/benchmark/` | 7 | `RESULTS.md`, `results.json`, `HISTORICAL.md` and four CSVs (historical: the benchmark is dropped, not ported). |
+| `docs/charts/` | 11 | The benchmark's SVG charts (historical). **Deleted.** |
+| `docs/benchmark/` | 7 | `RESULTS.md`, `results.json`, `HISTORICAL.md` and four CSVs (historical: the benchmark is dropped, not ported). **Six deleted, `HISTORICAL.md` kept.** |
 
-Do **not** delete `docs/LOADOUT-BENCHMARK.md` or `docs/benchmark/HISTORICAL.md`: they are the method's record and the
-pointer that says the directory is history. If the directory goes, the note goes with it and
-`docs/LOADOUT-BENCHMARK.md` is the only record left. Nothing under `rust/` reads any of these files.
+`docs/LOADOUT-BENCHMARK.md` and `docs/benchmark/HISTORICAL.md` were kept: they are the method's record and the pointer that
+says the directory is history. With the artifacts gone, they are the only record left. Nothing under `rust/` reads any of
+these files.
 
 ## 3. The JavaScript test suite
 
@@ -155,39 +158,41 @@ The Rust tests pass the script **path** as a string; `tests/common/oracle.rs`'s
 string — keep the call (a smaller change) or drop the parameter (a Rust edit);
 either way `oracle_key.rs` and the `.mjs` files must go.
 
-## 7. Files that must be edited before or in the deletion commit
+## 7. Files that had to be edited before or in the deletion commit
 
-These are **not** deleted, but their behaviour depends on what is deleted, so the deletion is not green until
-each is decided. Every path in sections 1-6 that something else names is one of these eight.
+These are **not** deleted, but their behaviour depended on what was deleted, so the deletion was not green until each was
+decided. Every path in sections 1-6 that something else names is one of these eight.
 
-1. **`rust/dfo-cli/tests/oracle_key.rs`** — deleted (section 6). It is the only test that copies `bin/`, `src/`,
-   `vendor/` and `package.json`, so nothing else loses its subject with it.
+1. **`rust/dfo-cli/tests/oracle_key.rs`** — deleted (section 6). It was the only test that copied `bin/`, `src/`,
+   `vendor/` and `package.json`, so nothing else lost its subject with it.
 2. **`rust/dfo-cli/tests/common/oracle.rs`** — its `js_tree()`, `code_fingerprint()` and `js_batch()` read `bin/`,
    `src/`, `vendor/`, `package.json` and spawn `node`. Under the default replay they never run (the snapshot
-   answers), but the code path is dead and `Command::new("node")` remains (`:219`, `:1483`). Either leave it as the
-   live tier's dormant code (it fails loudly if selected) or remove the live tier; that is a design decision for the
-   deletion commit. The same holds for `rust/dfo-core/tests/common/oracle.rs:236` (its own live oracle runner).
+   answers), but the live tier is dead code and `Command::new("node")` remains (`:219`, `:1483`). **Decision, taken:**
+   the live tier is kept as documented dead code, and `require_javascript()` now refuses `DFO_ORACLE=live|off|use|fresh`
+   up front with the reason, so a selected live run fails loudly instead of dying on a missing file. (`record` is not
+   refused there: the store's record mode is generic and a local test drives it with a `/bin/sh` oracle; `--from js` is
+   refused by `xtask` instead.) The same holds for `rust/dfo-core/tests/common/oracle.rs` (its own live oracle runner,
+   which now asserts the script exists before spawning).
 3. **`rust/dfo-cli/tests/cli_hardening.rs:599,649`** — `repo_root().join("bin").join("dfo-dps.js")` in two tests.
    Both sides go through `common::js_custom`, which under the default replay answers from the committed snapshot and
    spawns nothing, so the path is only used by the live tier; the `HOME` test guards its JS half with
-   `common::live_js()` (`:700`). Verify the two pipe tests still take the replay branch after the deletion and note it
-   in the commit message.
-4. **`rust/xtask/src/lib.rs:270`** — `js_present()`; harmless once `src/` is gone (it answers false), and
-   `snapshots.rs:722` then refuses `--from js`. Keep: it makes the refusal explicit.
+   `common::live_js()` (`:700`). Confirmed: both pipe tests take the replay branch, and the gate passes.
+4. **`rust/xtask/src/lib.rs`** — `js_present()`; harmless once `src/` is gone (it answers false), and
+   `snapshots.rs` refuses `--from js` with that reason. Kept: it makes the refusal explicit.
 5. **`rust/xtask/src/gate.rs`** — **done in stage E**: the file is `rust/gate-timings.json`, and `recorded_timings`
-   and `write_timings` both read `crate::rust_dir().join("gate-timings.json")`. `tools/gate-timings.json` may go with
-   its directory; the two copies stay byte-identical until then.
+   and `write_timings` both read `crate::rust_dir().join("gate-timings.json")`. `tools/gate-timings.json` went with its
+   directory; the two copies stayed byte-identical until then.
 6. **`rust/xtask/src/dist.rs:163-179`** — compares `rust/dist-pins/*` with `vendor/dist-pins/*`; already guarded by
-   `vendor.exists()`, so it skips once `vendor/` is gone. No edit needed, but the `rust/dfo-core/tests/ported_dist_pins.rs`
-   scan must still find its citations: its floor is met by `CHANGELOG-MECHANICS.md` and `rust/BUILD-14631.md` once
-   `test/` is gone (its own header says so). Run `cargo xtask dist` after the deletion.
-7. **The untracked pre-push hook** — `<primary checkout>/.git/hooks/pre-push` runs `npm test` and
-   `npm run -s vendor:verify`. Both go with the JavaScript. Replace it with `docs/after-removal/pre-push.sample`
+   `vendor.exists()`, so it skips now that `vendor/` is gone. No edit was needed, and the
+   `rust/dfo-core/tests/ported_dist_pins.rs` scan still finds its citations (`CHANGELOG-MECHANICS.md` and
+   `rust/BUILD-14631.md` carry them; that test's own header says so).
+7. **The untracked pre-push hook** — `<primary checkout>/.git/hooks/pre-push` ran `npm test` and
+   `npm run -s vendor:verify`. Both went with the JavaScript. Replace it with `docs/after-removal/pre-push.sample`
    (it gates the pushed worktree and runs `cargo xtask gate`) or delete it. It is not in `git ls-files`, so no other
-   list covers it.
+   list covers it. **Still the user's to do** (the sample is not installed).
 8. **The documents** — `README.md`, `docs/USAGE.md`, `rust/README.md`, `rust/FORGE-API.md`, `METHOD.md`,
-   `docs/SOURCES.md`, `docs/LOADOUT-BENCHMARK.md`: apply the versions under `docs/after-removal/` (`APPLY.md`).
-   `NOTICE` is edited in place instead (section 8).
+   `docs/SOURCES.md`, `docs/LOADOUT-BENCHMARK.md`: the versions under `docs/after-removal/` were copied over them
+   (`APPLY.md`). `NOTICE` was edited in place instead (section 8).
 
 ## 8. Licence and attribution that must survive
 
@@ -246,54 +251,50 @@ each is decided. Every path in sections 1-6 that something else names is one of 
   `test/build14631.test.js` mention becomes history, like every other `test/`
   citation, and that is acceptable for a changelog.
 
-## 9. What must still happen BEFORE deletion (state at the stage-E head `086cb09`)
+## 9. What still had to happen before deletion (state at the stage-E head `086cb09`)
 
-These are the prerequisites the deletion depends on. Each is a real block, with
-the evidence that makes it one. The status line says what stage E did (this
-worktree) and what it deliberately did not touch.
+These were the prerequisites the deletion depended on. Each is a real block, with the evidence that made it one, and the
+status line now says what was done. All were closed before the deletion was applied.
 
 1. **Create the `last-js` tag on the deletion's parent commit** — the commit that
    still holds `src/`, `test/`, `tools/` and `vendor/`. Several of the applied
-   documents say to read a cited file there. **The user does it** (no commit, tag
-   or push here): no tag exists today, so `git tag -l` prints nothing and
-   `<primary checkout>/.git/refs/tags` is empty. Without it the `last-js`
-   sentence sends a reader nowhere.
+   documents say to read a cited file there. **Done by the user**: the annotated
+   `last-js` tag points at `29a4df1`, and `js-main-keep` keeps the same tree on
+   a branch (neither is pushed).
 2. **Move `tools/gate-timings.json` to `rust/gate-timings.json`. DONE.** The
-   copy is committed-as-untracked here (`rust/gate-timings.json`, byte-identical
-   to `tools/gate-timings.json`) and `rust/xtask/src/gate.rs` reads it from
-   `rust/`. The deletion commit stages the copy and drops the `tools/` original;
-   nothing else reads `tools/`'s.
-3. **Decide the dormant live tier** in `rust/dfo-cli/tests/common/oracle.rs`:
-   keep it (documented, but it hashes a deleted tree and can spawn `node`) or
-   remove it. `Command::new("node")` is at `:219` and `:1483`;
-   `code_fingerprint()` walks `bin/`, `src/`, `vendor/` and `package.json`.
-   `oracle_key.rs` (deleted with the JS) is the only test that exercises it
-   directly. **Still a decision for the deletion commit.** Keeping it is the
-   smaller diff and it fails loudly if selected; `rust/dfo-core/tests/common/oracle.rs:236`
-   has the same shape for the three core scripts.
+   copy was committed-as-untracked before this change
+   (`rust/gate-timings.json`, byte-identical to `tools/gate-timings.json`) and
+   `rust/xtask/src/gate.rs` reads it from `rust/`. `tools/`'s original went with
+   the directory; nothing else read it.
+3. **Decide the dormant live tier** in `rust/dfo-cli/tests/common/oracle.rs`.
+   **Decision: keep it as documented dead code, and refuse it loudly.**
+   `Command::new("node")` is at `:219` and `:1483`;
+   `code_fingerprint()` walks `bin/`, `src/`, `vendor/` and `package.json`, all
+   gone. `require_javascript()` now refuses `DFO_ORACLE=live|off|use|fresh` and
+   `record` with the reason, so a selected live run fails up front.
+   `rust/dfo-core/tests/common/oracle.rs` has the same shape for the three core
+   scripts, and its live runner now asserts the script exists first.
 4. **A green pre-deletion run recorded.** Stage E ran `cargo xtask gate` at this
    head: **1043 passed, 0 failed**, 1 ignored, 138 suites, snapshot coverage
    1548 stored calls, `cargo test -p xtask` green, `cargo fmt`/`clippy` clean.
    (The JavaScript tier the stage-E note quoted — `npm test` 900 pass — is the
-   suite the deletion removes; it is not re-run here.) Re-run the gate on the
-   exact deletion parent and put the result in the deletion commit message, so the
-   before/after pair exists.
+   suite the deletion removed; it was not re-run here.) The post-deletion gate in
+   section 10 is the other half of that pair.
 5. **Apply the documents** in `docs/after-removal/` (`APPLY.md`) in the same
    commit as the deletion, and **replace the installed pre-push hook**. The live
-   hook is in the primary checkout's `.git/hooks/pre-push` (this worktree's
-   `.git` is a file) and runs `npm test` + `npm run -s vendor:verify`; both die
-   with the JavaScript, so every push would fail after the deletion. Use
-   `pre-push.sample` (it runs `cargo xtask gate`), or delete the hook. It is
-   installed and untracked, so **the user installs or removes it**; this stage
-   only offers the sample.
+   hook was in the primary checkout's `.git/hooks/pre-push` (this worktree's
+   `.git` is a file) and ran `npm test` + `npm run -s vendor:verify`; both died
+   with the JavaScript, so every push would have failed after the deletion. The
+   documents were applied; **installing `pre-push.sample` (or deleting the old
+   hook) is still the user's step**, because it is installed and untracked.
 6. **A release artifact carries `LICENSE`, `NOTICE` and
    `THIRD-PARTY-NOTICES`.** The test proves the list is complete, but nothing
-   yet builds a tarball or checksum; if a release is cut, the three files must
-   be in it.
+   builds a tarball or checksum; if a release is cut, the three files must be in
+   it.
 7. **The notices move with `rust/Cargo.lock`.** The test fails on a moved crate;
    after a dependency change, regenerate the notice lines and texts, not just
    the version number.
-8. **`NOTICE`'s stale generator sentence** (section 8) is edited in the deletion
+8. **`NOTICE`'s stale generator sentence** (section 8) was edited in the deletion
    commit; until then it names `tools/rust-data.mjs`, which still exists.
 9. **The text/output fixes (`TEXT-14631`) are in this tree already.** The gear
    law's labels, the build id in `build --json` / the report ruleset and the
@@ -349,13 +350,16 @@ worktree) and what it deliberately did not touch.
 
 ## 10. What must be true after the deletion
 
+All of these hold in the applied tree (the post-deletion gate below is the proof):
+
 - `git ls-files src bin test tools vendor package.json` lists nothing.
 - `cd rust && cargo xtask gate` passes with no `node` on PATH (the gate already
   builds such a PATH for the tests).
 - `grep -rn 'Command::new("node")\|bin/dfo-dps\.js\|tools/.*\.mjs' rust/ --include=*.rs`
   finds only comments and the dormant live tier in
-  `rust/dfo-cli/tests/common/oracle.rs` (decision in section 7, item 3). It also
-  names `rust/dfo-core/tests/common/oracle.rs:236`.
+  `rust/dfo-cli/tests/common/oracle.rs` (decision in section 7, item 2), which
+  `require_javascript()` refuses before it can spawn. It also names
+  `rust/dfo-core/tests/common/oracle.rs`.
 - `cargo test -p dfo-cli --test third_party_notices` passes, and
   `THIRD-PARTY-NOTICES` is in the release notes/artifacts.
 - `NOTICE` still carries both upstream MIT texts; `LICENSE` is unchanged.

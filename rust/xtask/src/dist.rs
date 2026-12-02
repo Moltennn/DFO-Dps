@@ -158,8 +158,8 @@ fn citations(file: &Path, text: &str) -> Vec<Cite> {
     out
 }
 
-/// `dist --check`: the records parse, the vendored copy (while `vendor/` exists) is byte-identical, and every citation
-/// resolves to a pinned chunk.
+/// `dist --check`: the records parse, the vendored copy (while `vendor/` exists — it does not in this tree; it went with
+/// the JavaScript at `last-js`) is byte-identical, and every citation resolves to a pinned chunk.
 pub fn check() -> Result<String, String> {
     let records = records()?;
     let mut bad = Vec::new();

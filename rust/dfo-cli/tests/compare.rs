@@ -1,7 +1,8 @@
-//! The R8 `compare` slice, differentially against the real JS CLI.
+//! The R8 `compare` slice, against the recorded JS CLI answers (`last-js`).
 //!
-//! Every success case runs `bin/dfo-dps.js compare ...` and the Rust binary with the same arguments and compares stdout
-//! byte for byte (the four-column card), then the usage errors compare stderr and the exit code. The JS is the oracle.
+//! Every success case compares the answer recorded for `bin/dfo-dps.js compare ...` with the Rust binary's output for
+//! the same arguments: it must match stdout byte for byte (the four-column card), then the usage errors compare stderr
+//! and the exit code. The JS is the oracle.
 //!
 //! The theory cases read no save. The save-backed cases write their own tiny fixture under a temp `DAGGER_USER_DATA`
 //! root (never a real save), which also proves the read-only import feeds the comparison. A missing `node` panics

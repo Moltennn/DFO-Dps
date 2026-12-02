@@ -1,16 +1,17 @@
 //! The JS side of the CLI differential tests, and the JS-oracle output cache (design: `oracle-cache/DESIGN.md`).
 //!
-//! Every CLI test asks for `node bin/dfo-dps.js` the same way: one locale, one `HOME`, and `DAGGER_USER_DATA` when the
-//! case reads or writes a user-data tree. Those calls live here, once, so a test file keeps only its own `same*()`
+//! Every CLI test used to ask for `node bin/dfo-dps.js` the same way: one locale, one `HOME`, and `DAGGER_USER_DATA` when
+//! the case reads or writes a user-data tree. Those calls live here, once, so a test file keeps only its own `same*()`
 //! assertions and the arguments it runs.
 //!
 //! With `DFO_ORACLE` unset the committed snapshots (`snapshot.rs`) answer every JS call and nothing spawns Node, so the
-//! suite runs on the frozen answers. `DFO_ORACLE=live` (the older spelling `off` still works) runs the real JS, either
-//! plain or through the output cache: `use` reads and writes the cache and `fresh` only writes it. With
-//! `DFO_ORACLE_STATS` set, every call appends one line there (see [`oracle_summary`] for the summary the gate prints). A
-//! cache hit is re-run live when the first 8 bytes of `sha256(salt || key)` fall under `DFO_ORACLE_SPOT`; a mismatch
-//! panics with a diff and deletes the entry, so the cache can never hide JS drift. The Rust binary always runs live;
-//! only the JS answer is cached.
+//! suite runs on the frozen answers. The JavaScript was deleted (`last-js`), so the tier that RUNS it (`DFO_ORACLE=live`,
+//! the older spelling `off`, and the cache modes `use`/`fresh`) is DEAD: it would spawn `node bin/dfo-dps.js`, which no
+//! longer exists, and `require_javascript` refuses each up front with that reason. Recording the committed CLI snapshots
+//! from the JavaScript is refused by `cargo xtask snapshots --from js`; `record-rust` (the Rust binary's answers) is the
+//! mode that survives, and the store's own `record` mode still drives any caller-supplied `live` closure (a test
+//! invariant). With `DFO_ORACLE_STATS` set, every call appends one line there (see [`oracle_summary`] for the summary the
+//! gate prints). The Rust binary always runs live; only the JS answer is cached.
 //!
 //! `DFO_ORACLE=record` writes a snapshot stage (`node tools/snapshots.mjs record`); `snapshot` forces the replay.
 
@@ -334,9 +335,11 @@ const PINNED_MTIME: Duration = Duration::from_secs(300);
 // The cache: `DFO_ORACLE=live|use|fresh`, one entry per key, atomic tmp+rename, corrupt entries fail open.
 
 /// What the environment asks of the cache. With `DFO_ORACLE` unset the committed snapshots answer every JS call, so
-/// the suite needs no Node. `live` (or the older `off`) is the plain spawn with no cache, for a run against the real JS
-/// while it exists; `use`/`fresh` add the output cache, `record` writes a snapshot stage from the JavaScript,
-/// `record-rust` writes one from the Rust binary (the mode that survives the JavaScript), `snapshot` forces the store.
+/// the suite needs no Node. `live` (or the older `off`) is the plain spawn with no cache; `use`/`fresh` add the output
+/// cache; `record` writes a snapshot stage from whatever the caller's `live` closure runs (the JavaScript CLI for the
+/// committed snapshots, a `/bin/sh` oracle in `tests/snapshot_replay.rs`); `record-rust` writes one from the Rust binary
+/// (the mode that survives the JavaScript); `snapshot` forces the store. The modes that would spawn the JavaScript
+/// (`live`/`off`/`use`/`fresh`) are refused by [`require_javascript`], because the tree is gone.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CacheMode {
     Off,
@@ -348,7 +351,7 @@ enum CacheMode {
 }
 
 fn cache_mode() -> CacheMode {
-    match std::env::var("DFO_ORACLE").ok().as_deref() {
+    let mode = match std::env::var("DFO_ORACLE").ok().as_deref() {
         Some("use") => CacheMode::Use,
         Some("fresh") => CacheMode::Fresh,
         Some("snapshot") => CacheMode::Snapshot,
@@ -361,7 +364,27 @@ fn cache_mode() -> CacheMode {
             )
         }
         None => CacheMode::Snapshot,
-    }
+    };
+    require_javascript(mode);
+    mode
+}
+
+/// The modes that would RUN the JavaScript refuse up front, with the reason, now that the tree is gone (`last-js`). A
+/// dead tier must say why, not die later on a missing `bin/dfo-dps.js` or a spawn error that reads like a bug.
+///
+/// `record` is deliberately NOT refused here: the store's record mode is generic and `tests/snapshot_replay.rs` drives it
+/// with a `/bin/sh` oracle to prove the store itself. Re-recording the committed CLI snapshots from the JavaScript is
+/// refused where it belongs, by `cargo xtask snapshots --from js` (`js_present()`).
+fn require_javascript(mode: CacheMode) {
+    let what = match mode {
+        CacheMode::Off => "DFO_ORACLE=live (the live tier)",
+        CacheMode::Use | CacheMode::Fresh => "DFO_ORACLE=use/fresh (the JS output cache)",
+        CacheMode::Snapshot | CacheMode::Record | CacheMode::RecordRust => return,
+    };
+    panic!(
+        "{what} needs the JavaScript (bin/dfo-dps.js, src/), which was deleted at the `last-js` tag. Unset DFO_ORACLE \
+         for the committed snapshots, or set DFO_ORACLE=record-rust to record from the Rust binary."
+    );
 }
 
 /// The JS answers come from the committed snapshots (the default): nothing spawns Node.
@@ -370,6 +393,7 @@ pub fn replaying() -> bool {
 }
 
 /// A run against the real JS, either plain (`live`) or through the output cache: the only modes that may read `src/`.
+/// All of them are dead since the JavaScript was deleted (`last-js`), and [`require_javascript`] refuses each by name.
 pub fn live_js() -> bool {
     matches!(
         cache_mode(),
@@ -383,7 +407,25 @@ pub fn recording() -> bool {
 }
 
 /// A JS call the helpers above do not cover (a shell pipeline, an unusual env): `args` and `env` are its identity for
-/// the snapshot and the cache, `live` runs it.
+/// the snapshot and the cache. `live` runs it, EXCEPT under `DFO_ORACLE=record-rust`, where the Rust binary's answer is
+/// recorded instead: after the deletion (`last-js`) the Rust recorder is the only one left, so a case that was replayed
+/// from the JavaScript would otherwise have no way to be recorded. `rust_args` is the Rust argv for that mode.
+pub fn js_custom_rust(
+    cwd: &Path,
+    root: &Path,
+    args: &[&str],
+    rust_args: &[&str],
+    env: &[(&str, &OsStr)],
+    live: &dyn Fn() -> Output,
+) -> Output {
+    if recording_rust() {
+        return rust_at(cwd, rust_args, env);
+    }
+    run_js(cwd, Some(root), args, env, None, live)
+}
+
+/// [`js_custom_rust`] for a call whose Rust argv is the same shape (no shell pipeline), so replaying is all that is
+/// possible: the closure is still the recorded answer's source.
 pub fn js_custom(
     cwd: &Path,
     root: &Path,

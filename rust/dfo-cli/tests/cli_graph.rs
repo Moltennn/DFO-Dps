@@ -1,8 +1,9 @@
-//! The R8 `graph` command, differentially against the real JS CLI over synthetic fixtures.
+//! The R8 `graph` command, against the recorded JS CLI answers (`last-js`) over synthetic fixtures.
 //!
-//! Each case runs `bin/dfo-dps.js graph ...` and the Rust binary with the same arguments, then compares stdout (the
-//! `graph written:` line or the `--json` series document) and the written page byte for byte. The page goes through the
-//! shared renderer (`src/graph.rs`), so this pins the whole command, not only the primitives `tests/graph.rs` covers.
+//! Each case compares the answer recorded for `bin/dfo-dps.js graph ...` with the Rust binary's output for the same
+//! arguments, then compares stdout (the `graph written:` line or the `--json` series document) and the written page
+//! byte for byte. The page goes through the shared renderer (`src/graph.rs`), so this pins the whole command, not only
+//! the primitives `tests/graph.rs` covers.
 //!
 //! The write is create-only (the deliberate deviation `probe` pinned): an existing output path is refused with exit 2
 //! and left byte-identical - the graph's own save, an unrelated save-shaped fixture, an earlier report, a hard link, a
@@ -10,7 +11,7 @@
 //! sides of that difference.
 //!
 //! Every fixture is built here (never a real save) and lives under a temp `DAGGER_USER_DATA` root, so neither CLI reads
-//! the player's data. A missing `node` panics rather than skips: a skipped differential proves nothing.
+//! the player's data. A missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 

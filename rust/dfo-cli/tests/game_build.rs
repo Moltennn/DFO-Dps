@@ -1,4 +1,4 @@
-//! The shipped-build selector `--game-build` (0.1.14631), differentially against the real JS CLI.
+//! The shipped-build selector `--game-build` (0.1.14631), against the recorded JS CLI answers (`last-js`).
 //!
 //! `src/cli.js:383-384` validates the value globally; `:899-904` refuses it on every command whose card does not go
 //! through `scenarioOf`; `:1918-1998,2063` move the theory cap sheet and its formula-cap row; `report.js:30,146-151`
@@ -6,7 +6,7 @@
 //! the vector files; this file pins the CLI around it, byte for byte against the JS.
 //!
 //! Every case here sets its own empty `DAGGER_USER_DATA` root, so no save, launcher config or `SPELLS.STD` is read. A
-//! missing `node` panics rather than skips: a skipped differential proves nothing.
+//! missing snapshot panics rather than skips: a skipped differential proves nothing.
 
 mod common;
 
