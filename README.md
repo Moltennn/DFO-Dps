@@ -36,11 +36,11 @@ Install the CLI:
 ```bash
 git clone https://github.com/Moltennn/DFO-Forge.git
 cd DFO-Forge
-cargo install --locked --path rust/dfo-cli
+cargo install --locked --path dfo-cli
 dfo-forge --help
 ```
 
-`cargo install --locked` reads the committed `rust/Cargo.lock`, so the build is
+`cargo install --locked` reads the committed `Cargo.lock`, so the build is
 reproducible; it compiles `dfo-core` and `dfo-cli` and puts `dfo-forge` in
 `~/.cargo/bin`. Nothing is downloaded at run time and no data files are read
 from the checkout: the tables are compiled into the binary. The build and its
@@ -50,7 +50,7 @@ binary you redistribute.
 
 From a checkout, `./dfo-forge` is a wrapper that runs
 `cargo build --release` when the binary is missing or stale, then executes
-`rust/target/release/dfo-forge` in your current directory (so a relative `--out`
+`target/release/dfo-forge` in your current directory (so a relative `--out`
 stays relative to where you ran it). Quiet unless it builds or fails; exit
 codes are the CLI's.
 
@@ -326,7 +326,6 @@ The Rust workspace is the product; the tooling is a workspace member too, so
 development needs Rust and nothing else.
 
 ```bash
-cd rust
 cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite (hermetic PATH)
 cargo xtask gate --quick    # the fast tier: ten heavy suites skipped by name
 cargo xtask gate --full     # plus the opt-in slow tier (PLANNERS_SLOW: sampled loadout/real-dps)
@@ -338,7 +337,7 @@ cargo xtask dist            # the dist pin records and the citations that use th
 cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped
 ```
 
-`rust/gate-timings.json` is the gate's own input: it orders the test queue
+`gate-timings.json` is the gate's own input: it orders the test queue
 longest-first and `--record-timings` rewrites it.
 
 The suite covers the combat model, the per-blow distribution, the seeded RNG, the
@@ -365,7 +364,7 @@ MIT. See [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and
 [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES). The combat model follows the
 open-source DFO Online client by Lattymoy and Daggerfall Unity's
 `FormulaHelper` (MIT, Daggerfall Workshop). Installing the CLI from source needs
-nothing beyond Rust and the crates in `rust/Cargo.lock`; if you redistribute a
+nothing beyond Rust and the crates in `Cargo.lock`; if you redistribute a
 built `dfo-forge` binary, ship `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`
 with it; `THIRD-PARTY-NOTICES` also says how the statically linked Rust
 standard library's own notices are carried.

@@ -6,7 +6,7 @@ fails and the entry must be removed (and the fix recorded in `CHANGELOG-MECHANIC
 to excuse a new divergence.
 
 This file is the Rust-side home of the waiver text that lived in `test/harness/waivers.mjs` while the JavaScript was
-present. `rust/dfo-core/tests/ported_waivers.rs` reads it and fails if an id, its title or a quoted piece of its evidence
+present. `dfo-core/tests/ported_waivers.rs` reads it and fails if an id, its title or a quoted piece of its evidence
 goes missing, so removing a waiver is noticed. The detail and evidence below are carried over from that file as it stood
 at the revision that still had it (2026-11-28, stage C), with the house punctuation (`'` for `’`) and the `->` arrows
 normalised; nothing else is edited. The tests are the ported pins in `ported_waivers.rs`.

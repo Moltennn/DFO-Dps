@@ -568,9 +568,9 @@ throws on most of them), so they pin the guard's shape and the cap's edge, not a
 
 ## How parity is checked
 
-`tools/rust-forge-vectors.mjs` wrote `rust/tests/vectors/forge.txt` (**41,135** cases) from the **real** vendored law
-and `src/realBuild.js`/`src/model.js` while the JavaScript existed, and `rust/dfo-core/tests/forge.rs` replays the
-committed sample of it (`rust/tests/frozen/forge.txt.gz`):
+`tools/rust-forge-vectors.mjs` wrote `tests/vectors/forge.txt` (**41,135** cases) from the **real** vendored law
+and `src/realBuild.js`/`src/model.js` while the JavaScript existed, and `dfo-core/tests/forge.rs` replays the
+committed sample of it (`tests/frozen/forge.txt.gz`):
 
 - `allocate` — 13,668 cases: every star of thirteen trees (three planned, ten hand-made shapes) at two purses, plus  budget edges; a case is the preview (path, cost, purses left, resulting tree) or its fault word, and the
   `OverBudget` arm, its own four numbers.
@@ -596,8 +596,8 @@ prices unreachable from the sky; the refund's clamp floor; `pathTo`'s fast path 
 
 ## The gear half: parity
 
-`tools/rust-forge-gear-vectors.mjs` wrote `rust/tests/vectors/forge_gear.txt` (382 cases) from the **real** engine, and
-`rust/dfo-core/tests/forge_gear.rs` replays the committed sample of it (`rust/tests/frozen/forge_gear.txt.gz`):
+`tools/rust-forge-gear-vectors.mjs` wrote `tests/vectors/forge_gear.txt` (382 cases) from the **real** engine, and
+`dfo-core/tests/forge_gear.rs` replays the committed sample of it (`tests/frozen/forge_gear.txt.gz`):
 
 - `gearbuild` — 90: legal Magic, Rare and Legendary specs across every group (weapons, armour, shields, jewellery,
   clothing, Hand Wraps), every Legendary record the long blade and every other probed template takes, and the band edges
@@ -621,7 +621,7 @@ the preview's refusal agree.
 Mutation gate (seed 1, count 400): `forge_gear.rs` 33 candidates, **33 killed, 0 survivors**. `gear.rs` (which gained
 the shared whole-item hand law, the worn-list table and `leavers_for`) has 241 of 300 killed; every new-code mutant is
 killed, and each of the 47 survivors sits on a line whose text is byte-identical in the pre-change file (verified by
-matching each survivor's line against `git show HEAD:rust/dfo-core/src/gear.rs`), so none is new code.
+matching each survivor's line against `git show HEAD:dfo-core/src/gear.rs`), so none is new code.
 
 ## Unverified inputs and waivers
 
@@ -631,7 +631,7 @@ described in sections [2](#2-preview-a-refund), [6](#6-a-saved-allocation) and
 
 **1. Paperdoll armour rating, `(100 - av) / 5`.** Returns: the `armor_display` figure per body part (`sidebar.rs:588-596`).
 Unverified: the term exists only as a C# cite in a vendored comment, `vendor/upstream/a3eb1605/src/systems/equip.js:422-423`,
-and the oracle lists it as not drivable (`rust/dfo-core/tests/sidebar_oracle.mjs:19`). Only the enchantment-and-fold term
+and the oracle lists it as not drivable (`dfo-core/tests/sidebar_oracle.mjs:19`). Only the enchantment-and-fold term
 (`entityArmorDisplayMod`, `entityMods.js:200-204`) is proven. GUI: show the proven part, or label the rating "unverified";
 do not present it as the game's paperdoll figure. Closes with: a paperdoll reading from the running game on a fixed build,
 added to `sidebar_oracle.mjs`.

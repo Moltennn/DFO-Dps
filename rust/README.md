@@ -1,10 +1,10 @@
 # dfo-core (Rust), milestones R1 and R2
 
-The everyday command is the Rust CLI: `cargo install --locked --path rust/dfo-cli` installs `dfo-forge` (the product is
+The everyday command is the Rust CLI: `cargo install --locked --path dfo-cli` installs `dfo-forge` (the product is
 DFO Forge; the crate is `dfo-cli`). `./dfo-forge` in the repository root builds it with `cargo build --release` when
 needed and runs it. The JavaScript CLI that was the differential test reference has been removed; the tests replay the
 answers it printed while it existed (one committed snapshot per differential target, and
-`rust/tests/frozen/oracle/` for the dfo-core oracles), so running the suite needs nothing beyond Rust. Section "R8"
+`tests/frozen/oracle/` for the dfo-core oracles), so running the suite needs nothing beyond Rust. Section "R8"
 below describes the CLI, and the JavaScript-side sections later in this file are the record of how each module was
 ported.
 
@@ -37,8 +37,8 @@ script's header lists what this repository cannot execute.
 
 ## R8: the CLI — `dfo-forge`
 
-The installed command is `dfo-forge` (`cargo install --locked --path rust/dfo-cli`); the crate is `dfo-cli` in
-`rust/dfo-cli`. It covers the JS `src/cli.js` `build` card, `saves` listing, `doctor` summary,
+The installed command is `dfo-forge` (`cargo install --locked --path dfo-cli`); the crate is `dfo-cli` in
+`dfo-cli`. It covers the JS `src/cli.js` `build` card, `saves` listing, `doctor` summary,
 `rank` path, `compare` table, Combat Probe `probe` page, `graph` page, `src/report.js` `report` page, the
 `src/firmament.js` `firmament` plans page, the `imprints` rankings page, the `enchant` weapon card, the
 `enchant-plan`/`gear-plan` per-piece plan (single and `--all`), the `tradeoff` speed-vs-damage card, the singular `spell`
@@ -235,7 +235,7 @@ the CLI's own contract.
 Rust suite is the authority now: `cargo xtask gate` runs it against the committed answers with no Node on the tests'
 PATH.
 
-- **Rust tests:** 333 at the audit. `cargo test` inside `rust/` (the gate's `cargo xtask gate`, 1043 passed at `086cb09`) is the count to quote.
+- **Rust tests:** 333 at the audit. `cargo test` at the repository root (the gate's `cargo xtask gate`, 1043 passed at `086cb09`) is the count to quote.
 - **Real-save and capture diff:** 259 cases, 0 numeric differences from the JS. Stage E re-ran the comparison on
   copies of the player's saves and captures at both game builds: **144 cases, 124 identical, 20 explained by named,
   documented differences, 0 unexplained.** The 20 are the program-name token (`dfo-forge` vs the reference's
@@ -499,7 +499,7 @@ PATH.
   A missing `node` fails the tests rather than skipping them.
 - **The `weapons`/`skills` ceiling page.** `dfo-forge weapons [--categories] [--firmament] [--vampire] [--race <name>]
   [--level <n>] [--json] [--out <file>]`, with `skills` as the same branch under its own default page name
-  (`src/cli.js:1601-1804`), is the level-45 weapon ceiling. [`weapons::render`] (`rust/dfo-cli/src/weapons.rs`, pure
+  (`src/cli.js:1601-1804`), is the level-45 weapon ceiling. [`weapons::render`] (`dfo-cli/src/weapons.rs`, pure
   data in and HTML/JSON out) prices every melee template and the ten dual pairs through `analyze` at the real Firmament
   trees (`dfo_core::real_build::apply_tree`), selects the rows, and writes `weapons.html` (`skills.html` for the alias,
   or `--out`, through the same create-only writer) and the `{ level, firmCharts, rows, cs }` document. `--categories`
@@ -897,14 +897,14 @@ order (JS `draws()` is an object, so integer-like names such as `"10"` would sor
 ## Run
 
 ```
-cd rust && cargo xtask gate        # fmt, clippy, generated lock, manifests, snapshots and the suite (no Node)
-cd rust && cargo xtask gate --quick
-cd rust && cargo test              # the suite alone, against the committed sample and snapshots
-cd rust && cargo fmt --check
-cd rust && cargo clippy --all-targets -- -D warnings
+cargo xtask gate        # fmt, clippy, generated lock, manifests, snapshots and the suite (no Node)
+cargo xtask gate --quick
+cargo test              # the suite alone, against the committed sample and snapshots
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 ```
 
-The whole sample is committed (`rust/tests/frozen`, one `<module>.txt.gz` per module plus its `MANIFEST`), so a fresh
+The whole sample is committed (`tests/frozen`, one `<module>.txt.gz` per module plus its `MANIFEST`), so a fresh
 checkout runs the suite with no generator. `cargo xtask frozen` verifies the sample against its `MANIFEST`.
 
 ## Vectors: what is proven
@@ -912,7 +912,7 @@ checkout runs the suite with no generator. `cargo xtask frozen` verifies the sam
 The vectors were written by `tools/rust-vectors.mjs` while the JavaScript existed: it imported the real modules and
 wrote one text file per module (`round`, `rng`, `damage`, `allowance`, `relay_claim`, and from R2 `swing`). Format: one
 case per line, `kind token...`, f64 as 16 hex digits of IEEE bits, integers decimal, `=>` between inputs and outputs.
-The committed sample in `rust/tests/frozen` is a deterministic subset of that set (its `README.md` says how it was
+The committed sample in `tests/frozen` is a deterministic subset of that set (its `README.md` says how it was
 chosen), and the full files were archived outside the repository.
 
 Proven, and only this: for the inputs in the committed sample (seeded sweeps plus hand-picked edge cases) the Rust
@@ -932,7 +932,7 @@ arguments (not representable).
 R2 adds the data the model reads and the first three functions that read it.
 
 - `tools/rust-data.mjs` imports the real JS modules (the data modules of `src/` and the vendored
-  tables that `src/*.js` import) and writes `rust/dfo-core/src/generated/*.rs`: one module per JS
+  tables that `src/*.js` import) and writes `dfo-core/src/generated/*.rs`: one module per JS
   source, plus `mod.rs`, plus `mod_settings.rs`. Every file starts with `// generated by
   tools/rust-data.mjs - do not edit`. The generated files are committed; the generator is the only
   writer.
@@ -943,11 +943,11 @@ R2 adds the data the model reads and the first three functions that read it.
 ### Regenerate, and the lock
 
 ```
-cd rust && cargo xtask data --check   # rust/dfo-core/src/generated matches its MANIFEST (sha256 per file)
-cd rust && cargo xtask data --lock --hand-edited --reason <why>   # record a reviewed hand edit
+cargo xtask data --check   # dfo-core/src/generated matches its MANIFEST (sha256 per file)
+cargo xtask data --lock --hand-edited --reason <why>   # record a reviewed hand edit
 ```
 
-The generated tables are committed with `rust/dfo-core/src/generated/MANIFEST` (a sha256 per file and the provenance
+The generated tables are committed with `dfo-core/src/generated/MANIFEST` (a sha256 per file and the provenance
 line). `cargo xtask data --check` fails on a missing, extra or changed `.rs` file, and `dfo-core` has its own test over
 the same manifest, so `cargo test` alone notices a stale table.
 
@@ -1166,12 +1166,12 @@ and a `weights` value that is `null`.
 ### Run (R3a)
 
 ```
-cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
-cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
+cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
 The generated modules are committed, so the crate compiles on a fresh checkout; `cargo xtask data --check` proves they
-match the lock. The `target.txt` vector family is part of the committed sample (`rust/tests/frozen`).
+match the lock. The `target.txt` vector family is part of the committed sample (`tests/frozen`).
 
 ## R3b: the builders, gearEnemy and the enemy equipment (written; the lead runs the gates)
 
@@ -1426,8 +1426,8 @@ Every threshold the arms test a roll against (JS line and the Rust function that
 ### Run (R3b)
 
 ```
-cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
-cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
+cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
 The generated modules are committed, so the crate compiles on a fresh checkout. The `maketarget` family is part of the
@@ -1658,8 +1658,8 @@ template, a Map keyed by a string) are not proven.
 ### Run (R4a)
 
 ```
-cd rust && cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
-cd rust && cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo xtask gate         # the gate: generated lock, manifests, snapshots and the suite
+cargo test && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 
 The generated modules are committed (`save_tables.rs`, `gem_grades.rs`, `item_facts.rs`, the extended
@@ -1871,7 +1871,7 @@ with local proofs in `analyze.rs`. The mutation gate reports `FAIL` for equivale
 
 ## Frozen oracles: the dfo-core differentials without Node
 
-`rust/tests/frozen/oracle/` holds the stdout of the three dfo-core scripts (`tests/planner_oracle.mjs`,
+`tests/frozen/oracle/` holds the stdout of the three dfo-core scripts (`tests/planner_oracle.mjs`,
 `tests/probe_oracle.mjs`, `tests/sidebar_oracle.mjs`) as they answered at the `last-js` tag, gzip -9, with a `MANIFEST`
 pinning each answer's gzip sha256, decoded sha256, size and case count. `tests/common/oracle.rs` replays them. A missing,
 corrupt or short answer fails the test, never skips it.
@@ -1890,7 +1890,7 @@ only `sh` and `head`, so a stray spawn fails instead of passing, and the frozen 
 
 ## CLI snapshots: the differential tests without Node
 
-`rust/dfo-cli/tests/snapshots/` holds the reference answers of the CLI differential tests, one `<test binary>.snap` per
+`dfo-cli/tests/snapshots/` holds the reference answers of the CLI differential tests, one `<test binary>.snap` per
 target (gzip -9, read transparently by the harness) and a `MANIFEST` with each file's SHA-256 over those compressed bytes.
 The test code is unchanged: where it asks the reference CLI, the harness (`tests/common/snapshot.rs`) answers from the
 file. This is the DEFAULT: `DFO_ORACLE` unset replays the snapshots and the gate's default run keeps `node` off the
@@ -1909,7 +1909,7 @@ behaviour change. It proves the store's contents, not parity with the reference 
 needs `--moved` and a reason. `--from rust` is accepted as a no-op spelling.
 
 - A run writes only a changed decoded payload, so an undeclared move keeps its committed bytes and a run over an
-  unchanged tree changes no file (the proof in `rust/xtask/tests/cli.rs`).
+  unchanged tree changes no file (the proof in `xtask/tests/cli.rs`).
 - `record` writes only after every test of every selected target passed, so a stored answer agreed with the Rust binary
   (or with the test's own expectation of a deliberate difference). No test run writes the committed files.
 - A declared changed or removed answer is rewritten; a `--moved` name under which nothing moved is refused. New tests
@@ -1929,7 +1929,7 @@ needs `--moved` and a reason. `--from rust` is accepted as a no-op spelling.
 - No game data: `record` runs with an empty `XDG_CONFIG_HOME`, no `DAGGER_USER_DATA`, and a synthetic `SPELLS.STD`; a
   recorded answer naming the home directory aborts the run. The snapshots carry only made-up fixture names and spell
   names.
-- Not covered: the golden vectors; the `dfo-core` probes have their own frozen answers (`rust/tests/frozen/oracle/`,
+- Not covered: the golden vectors; the `dfo-core` probes have their own frozen answers (`tests/frozen/oracle/`,
   replayed by `tests/common/oracle.rs`; `cargo xtask frozen --oracle` checks them against their MANIFEST). The
   `HOME`-unset save listing is a host-dependent answer: the replay asserts the frozen relation instead (unset reads the
   OS user database's home, never the working directory).
@@ -1955,7 +1955,7 @@ generators and the JavaScript source are gone; this list is the record of how th
 1. **R2, data tables (done, see above).** It was the main blocker: the model read `src/data.js` and the pinned client's
    tables (`vendor/upstream/a3eb1605/src/...`), which are JS modules. Recommended: generate Rust
    `const` tables with a generator in the same style as `tools/rust-vectors.mjs` (import the real
-   JS, emit `rust/dfo-core/src/generated/*.rs`, with a header and a `--check` mode that fails if
+   JS, emit `dfo-core/src/generated/*.rs`, with a header and a `--check` mode that fails if
    the committed output is stale). Why: no JS runtime and no parser at run time, tables are
    reviewable, and the vendor hash check already pinned the source. Reading the JS at run time would
    need a JS interpreter or an ad-hoc parser; a second hand-copy would break "one source of truth".
@@ -1976,5 +1976,5 @@ generators and the JavaScript source are gone; this list is the record of how th
 Steps 2-7 are done; the sections above are the record of each, and the top of this file is the current `dfo-forge` state.
 
 Open choices for the maintainer: whether the (6.8 MB) vector files are committed or regenerated in
-CI, and whether `rust/` gets its own CI job (`cargo test`, `fmt --check`, `clippy -D warnings`). The sample under
-`rust/tests/frozen` is committed, so the suite runs on a fresh checkout with no generator.
+CI, and whether the workspace gets its own CI job (`cargo test`, `fmt --check`, `clippy -D warnings`). The sample under
+`tests/frozen` is committed, so the suite runs on a fresh checkout with no generator.

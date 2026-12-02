@@ -3,9 +3,9 @@
 # cwd (so a relative --out path lands where you are).
 set -uo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-bin="$root/rust/target/release/dfo-forge"
+bin="$root/target/release/dfo-forge"
 if command -v cargo >/dev/null 2>&1; then
-  if ! cargo build --release --quiet --manifest-path "$root/rust/Cargo.toml"; then
+  if ! cargo build --release --quiet --manifest-path "$root/Cargo.toml"; then
     echo "dfo-forge: cargo build --release failed; the CLI was not run" >&2
     exit 1
   fi

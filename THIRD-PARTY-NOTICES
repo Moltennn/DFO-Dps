@@ -1,10 +1,10 @@
 DFO Forge - third-party notices for the Rust binary
 ====================================================
 
-The `dfo-forge` binary is `rust/dfo-cli` and `rust/dfo-core` compiled
+The `dfo-forge` binary is `dfo-cli` and `dfo-core` compiled
 together. Every crate listed below is in the dependency closure of that binary
-in `rust/Cargo.lock`, which is what `cargo install --locked` builds.
-`rust/dfo-cli/tests/third_party_notices.rs` recomputes that closure (normal
+in `Cargo.lock`, which is what `cargo install --locked` builds.
+`dfo-cli/tests/third_party_notices.rs` recomputes that closure (normal
 edges only) and fails when a crate is missing here, when a name here is not
 linked, or when a crate's own licence text or copyright line is absent.
 
@@ -17,7 +17,7 @@ listed.
 
 **The Rust standard library.** A Rust binary statically links the standard
 library (and `core`/`alloc`) from the toolchain it was built with; that code is
-not a crate in `rust/Cargo.lock` and carries its own notices. It is distributed
+not a crate in `Cargo.lock` and carries its own notices. It is distributed
 under the MIT licence with the Apache-2.0 option, plus the notices of the code
 it embeds (LLVM's and other runtime components' permissive licences). It is
 part of the toolchain, not of this repository: a redistributor should ship the
@@ -29,7 +29,7 @@ The DFO Online client and Daggerfall Unity notices are in `NOTICE`, and DFO
 Forge's own MIT licence is in `LICENSE`. This file is only about the Rust
 crates and the standard library.
 
-The rows below are machine-read by `rust/dfo-cli/tests/third_party_notices.rs`:
+The rows below are machine-read by `dfo-cli/tests/third_party_notices.rs`:
 `name version - licence` for each linked crate, `copyright name version <line>`
 for its own notice, and a `crates: name version | ...` line above each licence
 text naming every crate whose own licence file is that exact text.

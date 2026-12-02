@@ -27,10 +27,10 @@ committed Rust before they went, and a citation still names them:
 - a path such as `systems/loot/lootRarity.js:2085-2088` is relative to
   `vendor/upstream/a3eb1605/src/` as it was, and a citation ending `@a3eb1605`
   is the same snapshot in the short form;
-- the committed records are `rust/dfo-core/src/generated/*` (the data tables,
-  each header naming its `// source: vendor/...` path), `rust/dist-pins/` (the
-  shipped-build pin records), `rust/tests/frozen/` (the sampled answers) and
-  `rust/dfo-cli/tests/snapshots/` (the CLI answers);
+- the committed records are `dfo-core/src/generated/*` (the data tables,
+  each header naming its `// source: vendor/...` path), `dist-pins/` (the
+  shipped-build pin records), `tests/frozen/` (the sampled answers) and
+  `dfo-cli/tests/snapshots/` (the CLI answers);
 - the `last-js` tag is the last revision that still carried `src/`, `test/`,
   `tools/` and `vendor/`. Check the tag out to read any cited file.
 
@@ -64,7 +64,7 @@ The Firmament tree and law (`vendor/firmament/`) and the item templates
 (`vendor/enchanting/`) came from the same snapshot; the tree is generated into
 `dfo_core::generated::firmament` and the law is ported in
 `dfo_core::firmament_law`. `vendor/dist-pins/0.1.14631.json` is copied verbatim
-at `rust/dist-pins/0.1.14631.json`.
+at `dist-pins/0.1.14631.json`.
 
 ## Stubbed edges (168 files)
 
@@ -112,7 +112,7 @@ Potent Vs payload) and failed on any difference.
 
 Final result: **1855 checks, 1855 identical, 0 diverged**. The tool went with
 the JavaScript at `last-js`; the Rust suite now replays the answers it recorded
-(`rust/tests/frozen/` and `rust/dfo-cli/tests/snapshots/`), and
+(`tests/frozen/` and `dfo-cli/tests/snapshots/`), and
 `cargo xtask gate` proves no test reads the JavaScript.
 
 ## Re-pinning upstream (no longer possible from this tree)
@@ -135,8 +135,8 @@ and bring the regenerated tables, sample and citations back as their own change.
 
 ## Source mapping (simulator → game)
 
-The left column names the module that implements the rule now (`rust/dfo-core` or
-`rust/dfo-cli`); the right column names the JavaScript as it was at `@a3eb1605`.
+The left column names the module that implements the rule now (`dfo-core` or
+`dfo-cli`); the right column names the JavaScript as it was at `@a3eb1605`.
 A path without a crate prefix is under `vendor/upstream/a3eb1605/src/`.
 
 | Simulator | Game | Notes |

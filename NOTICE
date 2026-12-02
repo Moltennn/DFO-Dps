@@ -20,10 +20,10 @@ from Daggerfall Unity:
 
 The Firmament tree and law data (vendor/firmament) and the item templates
 (vendor/enchanting) came from the same MIT snapshot above; those directories
-were removed with the JavaScript. The tables in rust/dfo-core/src/generated
+were removed with the JavaScript. The tables in dfo-core/src/generated
 were derived from it by the generator that was removed with the JavaScript
 (tools/rust-data.mjs at the `last-js` tag); the committed files under
-rust/dfo-core/src/generated are the record. Two parts of that output are not
+dfo-core/src/generated are the record. Two parts of that output are not
 straight table copies. js_prototypes.rs holds the JavaScript engine's own
 prototype names. Some values were read from this project's own src/*.js
 modules while those modules existed (`last-js`), and some of those values

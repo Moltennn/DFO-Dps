@@ -6,7 +6,7 @@ start; `--help` is the complete flag list.
 Install once with Rust 1.88+ (nothing else is needed):
 
 ```bash
-cargo install --locked --path rust/dfo-cli
+cargo install --locked --path dfo-cli
 dfo-forge --help
 ```
 
