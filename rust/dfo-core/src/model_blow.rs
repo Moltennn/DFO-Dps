@@ -799,10 +799,10 @@ pub fn martial_blow_pct(ch: &Value, t: Option<&target::Target>, opts: &Value) ->
     }
 }
 
-/// The shipped builds a card can be priced under (`model.js:63-70`): `14631` is the live game (a drift finding vs
+/// The shipped builds a card can be priced under (`model.js:63-70`): `14631` is the audited build (a drift finding vs
 /// the vendored cut, CHANGELOG-MECHANICS.md GEAR-14631 / BRAND-14631), `14512` the vendored cut (`a3eb1605`). The
-/// default is the live game; only an explicit `14512` selects the cut, so a caller with no scenario key (a GUI's
-/// `..Default::default()`, an old caller) prices the live game.
+/// default is the audited build; only an explicit `14512` selects the cut, so a caller with no scenario key (a GUI's
+/// `..Default::default()`, an old caller) prices the audited build.
 pub const GAME_BUILDS: [&str; 2] = ["14512", "14631"];
 pub const DEFAULT_GAME_BUILD: &str = "14631";
 /// The vendored cut, by name: the pre-flip signature wrappers and the vector replay select it explicitly, so their
@@ -867,14 +867,15 @@ pub fn mastery_pct(ch: &Value, w: &Value, opts: &Value) -> f64 {
     pct
 }
 
-/// 0.1.14631 (drift finding GEAR-14631, `model.js:646-674`): the weapon gear is a FLAT add on the damage roll,
+/// 0.1.14631 (drift finding GEAR-14631, `model.js:726-750`): the weapon gear is a FLAT add on the damage roll,
 /// not a mastery percent. One blow adds an integer uniform on `[floor(s/10), floor(s/5)]`, `s` = the attacker's
 /// gear points for the weapon's skill. The card enumerates every integer, so its mean and full support are exact.
 /// The guards are the target's (`!isPlayer && !warded`) and the attacker's (online, not a peer, not a mentor, not
 /// the beast, a real weapon skill that is not Hand-to-Hand). The same seam's ratio
 /// `s = a > 0 ? max(0, raw)/max(1, raw + a) : 1` is `Sy`'s own answer and is what the weapon's wear is scaled by
 /// ([`gear_wear_ratios`]); only the wear path reads it. `ASSUMPTION:` the `duelGearAdd` peer copy and the
-/// `sigilDueling()` gate are unmodelled: there is no duel state here.
+/// `sigilDueling()` gate are unmodelled: there is no duel state here. The gear's set bonuses (the D4 defender
+/// set) are not modelled either.
 pub fn gear_blow_add(
     ch: &Value,
     w: &Value,
@@ -1324,10 +1325,13 @@ pub fn damage_model(
         )
     };
     let mut rolls = Vec::new();
-    // 0.1.14631 (`model.js:1022-1041`): the gear's flat add enters the weapon ROLL inside the damage formula,
-    // before Strength and the material, so the strength/material/enemy-type/blow/crit terms all see it and no
-    // percent scales it. The add is an integer uniform, so every (roll, add) pair is enumerated: the joint support
-    // carries the widened band and a cap, a fight tier, a bow pull or the off hand's share reads the true spread.
+    // 0.1.14631 (`model.js:1092-1100`): the gear's flat add enters the weapon ROLL inside the damage formula,
+    // before Strength and the material, so the strength/material/enemy-type terms and the blow channels
+    // (mastery/loot/martial/Firmament) and the crit all see it: the weapon's own damage percent wraps the roll WITH
+    // the add (`Ob`'s `wy(r, Sy(...))`, `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:234707@0.1.14631`), and each
+    // later percentage takes its share of the running blow, so percentages do scale the add. The add is an integer
+    // uniform, so every (roll, add) pair is enumerated: the joint support carries the widened band and a cap, a fight
+    // tier, a bow pull or the off hand's share reads the true spread.
     let gear = if has_weapon {
         gear_blow_add(ch, w, t, opts)
     } else {

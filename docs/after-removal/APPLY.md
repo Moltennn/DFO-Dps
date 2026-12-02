@@ -51,20 +51,22 @@ so it must be replaced at deletion or every push fails. `git rev-parse
 
 These cannot be done by copying a file; they belong to the deletion commit:
 
-1. **`tools/gate-timings.json` → `rust/gate-timings.json`.** Update the two
-   `repo_root().join("tools/gate-timings.json")` sites in
-   `rust/xtask/src/gate.rs` (`:249`, `:260`). Until then the gate reads the file
-   from `tools/`, which is deleted in the same commit.
+1. **`tools/gate-timings.json` → `rust/gate-timings.json`. DONE in stage E.** The
+   copy is at `rust/gate-timings.json` (byte-identical) and
+   `rust/xtask/src/gate.rs`'s `recorded_timings` and `write_timings` both read
+   `crate::rust_dir().join("gate-timings.json")`. The deletion commit stages it
+   and deletes `tools/gate-timings.json`; no other source reads `tools/`'s copy.
 2. **`rust/dfo-cli/tests/oracle_key.rs` is deleted**, not moved (DELETE.md §6).
    It is the only test that copies `bin/`, `src/`, `vendor/` and
    `package.json`.
 3. **`rust/dfo-cli/tests/common/oracle.rs`'s live tier.** Under the default
    replay it spawns nothing, but `code_fingerprint()` still hashes the deleted
-   JavaScript tree and `js_batch()` still builds `Command::new("node")`.
-   Deleting `oracle_key.rs` removes that file's users; the remaining live-tier
-   code is dead but fails loudly if selected. Decide in the deletion commit:
-   keep it as the documented live tier (smallest diff) or remove it (a bigger
-   Rust edit). `DELETE.md` §7 item 2 records both.
+   JavaScript tree and `js_batch()` still builds `Command::new("node")` (`:219`,
+   `:1483`). Deleting `oracle_key.rs` removes that file's users; the remaining
+   live-tier code is dead but fails loudly if selected. Decide in the deletion
+   commit: keep it as the documented live tier (smallest diff) or remove it (a
+   bigger Rust edit). `rust/dfo-core/tests/common/oracle.rs:236` is the same
+   shape for the three core scripts. `DELETE.md` §7 item 2 records both.
 4. **`rust/dfo-core/tests/*_oracle.mjs`** are deleted while the Rust tests still
    pass their paths as strings to `oracle_lines(name, script)`. The string is
    only used to name the answer and to run the live script, so keeping the call
@@ -79,6 +81,35 @@ These cannot be done by copying a file; they belong to the deletion commit:
       `src/` never justifies deleting it.
    The generated-file headers themselves still say `tools/rust-data.mjs`; they are pinned by the data lock, so leave
    them and let the README explain (`rust/dfo-core/src/generated/MANIFEST` records the provenance line).
+6. **`TEXT-14631`'s output changes are already in the tree and its snapshots are
+   already re-recorded.** The JavaScript was the recorder while it still
+   existed: `cargo xtask bless --moved build,cli_audit_edges,cli_firmament,
+   cli_flag_matrix,cli_graph,cli_imprints,cli_report,cli_scale,cli_theory,doctor,
+   game_build,report,save_text_edges,weapons --reason TEXT-14631` is the final
+   state: 14 targets, 55 changed test cases, 396 changed calls. (The earlier run
+   also declared `cli_hardening`, `cli_spell`, `objective` and `probe`; their
+   printed answers were identical — only the gzip container differed — so those
+   four files were restored to their HEAD bytes and do not appear here.)
+   `MANIFEST` keeps one `# moved TEXT-14631:` line stating the exact scope. The
+   14512 digest in `rust/dfo-cli/tests/ported_cli_usage.rs` moved for the label
+   alone (`271f99f4…489c` -> `a95ba758…a9b7`) and its value is the JS's own bytes.
+   After the deletion these same labels are the Rust's own and no JavaScript
+   compares them.
+7. **The root launcher `dfo-forge` is edited, not copied.** Stage E reworded its
+   header comment and its "cargo not found" message so neither names
+   `bin/dfo-dps.js`; the script itself is kept (it is the documented `./dfo-forge`
+   entry point, and it runs `rust/target/release/dfo-forge`). No other tracked
+   file names the JavaScript path on its behalf, so nothing else changes for it.
+8. **14512 output moved too, and that is the owner's decision: cosmetic or
+   additive only.** Three keys/labels a **14512** card or page now carries where
+   HEAD did not: `build --json`'s `ruleset.build` (ADDED), the report ruleset's
+   ` / build N` suffix (ADDED), and the breakdown row label `mastery / gear` ->
+   `Mastery` (RENAMED for both builds). `doctor`'s ` | build 14631` suffix and
+   the `--game-build` help line are build-independent and only reworded. No
+   number, and no 14512 field that existed before, changed. DELETE.md §9 item 9
+   names every recorded target that holds a 14512 call (and the three that hold
+   one and did not move at all) and gives the decoded proof; the `MANIFEST`'s
+   `# moved TEXT-14631:` line carries the same scope.
 
 ## Checks after applying
 

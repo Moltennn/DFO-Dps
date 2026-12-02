@@ -1,14 +1,22 @@
 # dfo-core frozen golden vectors
 
 A **deterministic sample** of the golden vectors `node tools/rust-vectors.mjs` generates into `rust/tests/vectors/`.
-Those full files are 3.78 GB of text (3.52 GiB, 144 MB gzipped) and are not committed; they are archived outside the
-repository, under `~/.local/share/dfo-tools/vectors-archive/` (`DFO_ARCHIVE_DIR` moves it). The archive made from the
-generators these vectors match, with the `.hand` files and the `.spellbook` stamp beside the `.txt` ones, is:
+Those full files are 3.78 GB of text (3.58 GiB raw in the 2026-12-02 archive, 144 MB gzipped) and are not committed;
+they are archived outside the repository, under `~/.local/share/dfo-tools/vectors-archive/` (`DFO_ARCHIVE_DIR` moves
+it). The archive made from the generators these vectors match, with the `.hand` files and the `.spellbook` stamp beside
+the `.txt` ones, is:
 
 ```
-dfo-vectors-full-2026-11-28-09-35-58.tar.gz
-sha256 b2fd893c4716ca6c8a138ca26f69ecfd14058cecb0b3b3205d98ddcd0d197c93
+dfo-vectors-full-2026-12-02-01-19-53.tar.gz
+sha256 95dd1c21bc29f7b4af6c22c42cc564d95cc16ecb2abb8c2a8c2abbadc9d8f47b
 ```
+
+A byte-identical second copy sits beside it (`dfo-vectors-full-2026-12-02-01-19-53-copy.tar.gz`, same sha256). The
+2026-11-28 archives are kept too, but they are **stale**: `blow_outcomes.txt` there predates the `wearSplit` tier and
+`simulate_fight.txt`/`blow_outcomes.txt` predate WEAR-14631, so the opt-in full tier fails on them. A `--archive` run
+never overwrites an earlier file, so a new one is a fresh name, not a rewrite. Extracting the current archive and
+running `DFO_VECTORS_DIR=<extract>/vectors cargo test -p dfo-core` is how the full tier was last proven (all suites
+green, 2026-12-02).
 
 `rust/dfo-core/tests/common/mod.rs` reads this directory. Set `DFO_VECTORS_DIR` to read the full generated set instead
 (the opt-in comparison tier), or `DFO_FROZEN_DIR` to read another copy of a sample.

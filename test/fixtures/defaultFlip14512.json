@@ -1,16 +1,16 @@
 {
   "version": "pre-flip default (0.1.14512)",
-  "note": "frozen from a capture of the pre-flip commit (c621ad3) default CLI output; an absolute *.html path in stdout is <OUT>",
+  "note": "frozen from a capture of the pre-flip commit (c621ad3) default CLI output; an absolute *.html path in stdout is <OUT>. TEXT-14631 cosmetically changed the 14512 output of the cases re-captured below (Mastery label, ruleset.build key, report \" / build N\"); no number moved, so those entries are captured from the TEXT-14631 tree.",
   "cases": [
     {
       "name": "build",
-      "sha256": "49ae4cecb8c66a3022605b0e971d864ce3ba95a82d109689377baded6097a513",
-      "bytes": 16190
+      "sha256": "96e2d56d7b186c97bf54dacd1811b82269f9dec019c5d994ce028f04ede5818b",
+      "bytes": 16212
     },
     {
       "name": "build-text",
-      "sha256": "2cba1a17b0b0c7b1514be2bb81a458567f5bc49796f1271aa938ac1762a8cf7d",
-      "bytes": 3918
+      "sha256": "1f344b4b9b3fbadb6c08c7673911447851a2f17515d3d3fcdddfcd1b007ed6a4",
+      "bytes": 3882
     },
     {
       "name": "objective",
@@ -44,8 +44,8 @@
     },
     {
       "name": "theory-text",
-      "sha256": "8bc9a88f240647218c9d520ede24fe73d63084e88fa0a46c5793769214760f0b",
-      "bytes": 16349
+      "sha256": "9b9faa6b091b03c2eb764b5fd539b072c8a5367320952e625c2b25550493eee0",
+      "bytes": 16397
     },
     {
       "name": "imprints",
@@ -69,8 +69,8 @@
     },
     {
       "name": "report",
-      "sha256": "2bbd7c0c551c13dc840494af4bb752dde9c3885be6212ec993b12e074baf4619",
-      "bytes": 24083
+      "sha256": "0bd93cb850a54a57fcf2453677ed2ab0f6c327b0b1d922bf4468372d1bc1e5ef",
+      "bytes": 24136
     },
     {
       "name": "graph",

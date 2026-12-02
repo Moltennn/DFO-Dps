@@ -112,6 +112,8 @@ test('existing build text is unchanged', () => {
   // re-prices the gear and its text moves (CHANGELOG-MECHANICS.md, the default-flip entry).
   const result = cli('build', '--theory', '--target', 'soft', '--game-build', '14512');
   assert.equal(result.status, 0, result.stderr);
-  // SHA-256 of the complete stdout captured before adding the objective command.
-  assert.equal(createHash('sha256').update(result.stdout).digest('hex'), '271f99f448303a74ee9230743ca1684caa4a657598aa27f896e453359da8489c');
+  // SHA-256 of the complete stdout. It moved once, for TEXT-14631's cosmetic label/key/suffix only (`mastery / gear` ->
+  // `Mastery`, `ruleset.build`, ` / build N`); every number in the text is the vendored cut's. See
+  // CHANGELOG-MECHANICS.md's TEXT-14631 entry and DELETE.md section 9.
+  assert.equal(createHash('sha256').update(result.stdout).digest('hex'), 'a95ba7586582b02bfbd48e2f460f4a1fb0fb1a21b33f41911b98ca755857a9b7');
 });

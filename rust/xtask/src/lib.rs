@@ -356,6 +356,16 @@ pub mod live {
     }
 }
 
+/// SIGKILL one process group, by `kill(2)` (never a `kill` program: the gate's PATH has none). Shared by the timeout and
+/// the signal handler, so there is one way a group dies.
+#[allow(unsafe_code)]
+fn kill_group(pgid: u32) {
+    // `kill(2)` is async-signal-safe and needs no program on PATH.
+    unsafe {
+        libc::kill(-(pgid as libc::pid_t), libc::SIGKILL);
+    }
+}
+
 /// SIGINT/SIGTERM: kill every live child process group, then exit 130. A handler is the only way to reap children the
 /// moment the user interrupts, so the comment on [`run_in`] ("the caller's signal handler reaps its children too") is
 /// true rather than aspirational.
@@ -366,9 +376,7 @@ mod signal {
     extern "C" fn handle(sig: i32) {
         // `kill(2)` is async-signal-safe; nothing here allocates or locks.
         for pgid in super::live::groups() {
-            unsafe {
-                libc::kill(-pgid, libc::SIGKILL);
-            }
+            super::kill_group(pgid as u32);
         }
         unsafe { libc::_exit(128 + sig) }
     }
@@ -426,14 +434,21 @@ pub fn run_in(
     };
     let pgid = child.id();
     let slot = live::add(pgid);
-    let mut readers = Vec::new();
+    // Each reader sends its bytes back over a channel, so the wait can be bounded: a grandchild that called
+    // `setsid`/`setpgid` leaves the group, keeps the pipe open, and would block a plain `join()` forever. The threads are
+    // detached instead (a detached thread does not stop the process from exiting), so a bound costs nothing else.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut readers: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    let mut reader_count = 0usize;
     let mut take = |name: &'static str, pipe: Option<Box<dyn Read + Send>>| {
         if let Some(mut pipe) = pipe {
+            let tx = tx.clone();
             readers.push(std::thread::spawn(move || {
                 let mut out = Vec::new();
                 let _ = pipe.read_to_end(&mut out);
-                (name, out)
+                let _ = tx.send((name, out));
             }));
+            reader_count += 1;
         }
     };
     take(
@@ -458,9 +473,9 @@ pub fn run_in(
             Ok(None) => {
                 if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
                     timed_out = true;
-                    let _ = Command::new("kill")
-                        .args(["-s", "KILL", "--", &format!("-{pgid}")])
-                        .status();
+                    // Kill BEFORE waiting: `wait()` on a live group leader never returns.
+                    kill_group(pgid);
+                    let _ = child.kill();
                     break child.wait().ok();
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -468,13 +483,30 @@ pub fn run_in(
             Err(_) => break None,
         }
     };
-    // The readers finish at EOF, which the child's exit (or the kill) guarantees.
+    // Kill the group on EVERY path, not only on a timeout: a grandchild that outlived a leader which exited normally
+    // still holds this process's stdout/stderr pipes, and a plain `join()` would wait for an EOF nobody sends.
+    // `kill(2)` needs no program (the gate's PATH has no `kill`); ESRCH is fine, the group is already gone.
+    kill_group(pgid);
+    let _ = child.kill();
+    drop(tx);
+    // Bounded join: every reader either sends its bytes or is still blocked on a pipe that left this process group. Wait a
+    // short grace after the kill (enough for the group's pipes to drain), then take whatever arrived.
     let mut parts = std::collections::BTreeMap::new();
-    for reader in readers {
-        if let Ok((name, bytes)) = reader.join() {
-            parts.insert(name, bytes);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    for _ in 0..reader_count {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((name, bytes)) => {
+                parts.insert(name, bytes);
+            }
+            Err(_) => break,
         }
     }
+    // A reader still blocked here belongs to a process that left the group; detaching its thread is the only safe stop.
+    // shortcut: a `setsid` grandchild escapes the group kill and its reader thread stays blocked until that process exits
+    // (one leaked thread per escaped process, no data loss); upgrade to per-reader nonblocking pipes if a real command
+    // ever needs to outlive the gate.
+    drop(readers);
     if let Some(slot) = slot {
         live::remove(slot);
     }
@@ -615,8 +647,62 @@ mod tests {
         );
     }
 
+    /// RED-FIRST (gate-hang, 2026-12-02): a grandchild that outlives a leader which exited NORMALLY still holds the
+    /// pipes, so the reader threads would block forever on `join()` waiting for an EOF nobody sends. The kill must run on
+    /// every exit path, not only on a timeout. `sh` leaves a background `while :` loop in the SAME process group; the
+    /// function must return in about a second, and the loop must be dead afterwards.
+    #[test]
+    fn a_background_grandchild_is_killed_when_the_leader_exits() {
+        let marker = format!("xtask-bg-{}", std::process::id());
+        let started = std::time::Instant::now();
+        let finished = run(
+            "sh",
+            &[
+                "-c".to_owned(),
+                format!("( while :; do :; done ) & echo {marker}; exit 0"),
+            ],
+            Some(std::time::Duration::from_secs(30)),
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(15),
+            "the reader must not wait on a background grandchild's pipe: took {:?}",
+            started.elapsed()
+        );
+        assert!(finished.out.contains(&marker), "{finished:?}");
+        // Nothing of this run's group may be left spinning. `ps` is not on the gate's PATH, so read /proc ourselves.
+        let mut alive = Vec::new();
+        for entry in std::fs::read_dir("/proc").expect("/proc") {
+            let Ok(entry) = entry else { continue };
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&cmdline);
+            if text.contains(&marker) {
+                alive.push(pid);
+            }
+        }
+        assert!(
+            alive.is_empty(),
+            "a background grandchild survived: {alive:?}"
+        );
+        // And a batch of runs must not leak a spinning child each: this one leaves the group from its own `sh`.
+        assert!(!finished.out.contains("panicked"));
+    }
+
     /// Item 2: a timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH
     /// carries no coreutils, so the test must not need `sleep`.
+    ///
+    /// RED-FIRST (gate-hang, 2026-12-02): this must pass when the WHOLE xtask process runs with a restricted PATH. The
+    /// timeout used to shell out to `kill(1)`, so under the gate's replay PATH (only `sh` and `head`) the kill was
+    /// ENOENT, its error was discarded, and `child.wait()` blocked forever: this test's loop burned a core for hours.
+    /// The kill is now `libc::kill(-pgid, SIGKILL)`, which needs no program. A per-call `PATH` cannot reproduce that
+    /// hazard (the external `kill` would inherit this process's PATH, not the child's), so the red run is the whole
+    /// gate under a PATH with no `kill`. This `sh` runs the loop in its own process (no grandchild), so the SIGKILL
+    /// below only shows the leader was killed; `a_background_grandchild_is_killed_when_the_leader_exits` is the test
+    /// that a grandchild in the group dies too.
     #[test]
     fn a_timeout_kills_the_group() {
         let started = std::time::Instant::now();
@@ -627,6 +713,7 @@ mod tests {
         );
         assert!(finished.timed_out, "{finished:?}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(finished.signal, Some(libc::SIGKILL), "{finished:?}");
     }
 
     /// Item 6: an unknown flag, a missing value and an extra positional are all refused, by name.

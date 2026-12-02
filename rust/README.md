@@ -174,15 +174,18 @@ bullets below and in the per-command notes.
   rows price through the launcher's `SPELLS.STD` (`src/cws.js`), as in the JS.
 - **Read-only saves.** There is no game-save writer. `import` is read-only and keeps no copy of the save bytes after
   the character is built.
-- **The model is the live game, with the vendored cut selectable.** The default is build 0.1.14631 (the live game);
+- **The model targets build 0.1.14631, with the vendored cut selectable.** The default is build 0.1.14631 (the
+  build the drift findings were audited against; that is not a claim of live-client parity);
   `--game-build 14512` is the vendored upstream `vendor/upstream/a3eb1605`, kept byte for byte. 0.1.14631 changed:
   - the weapon gear law: a flat add with uniform range `[floor(g/10), floor(g/5)]`, replacing `min(320, gear*0.44)%`;
   - the axe/blunt half line, which is removed;
-  - a brand loot power and a defender sigil set, which are added.
+  - a brand loot-power formula and a defender sigil set, which are added (the `brand` arm is modelled, the Gilded item
+    that carries it and the defender set bonuses are not).
   Both the JS and the Rust port now default to 14631 and reach the cut only through an explicit `14512`.
 
 - **`--game-build` (the shipped-build selector).** `--game-build <14512|14631>` selects the shipped build a weapon
-  card or a planner's numbers are priced under; the default is `14631` (the live game), and `14512` is the vendored
+  card or a planner's numbers are priced under; the default is `14631` (the audited build, not a live-parity claim),
+  and `14512` is the vendored
   cut. It is refused by name on
   every command that prices neither a card nor a plan (`firmament`, `probe`, `spells`, `spell`, `saves`, `doctor`);
   the per-card commands (`build`, `objective`, `rank`, `report`, `compare`, `scale`, `tradeoff`, `theory`, `graph`,
@@ -231,7 +234,8 @@ bullets below and in the per-command notes.
 
 Figures as reported at the 23 Nov audit. The docs edit that adds this section ran no tests.
 
-- **Rust tests:** 333.
+- **Rust tests:** 333 at the audit. `cargo xtask gate` is the count to quote: **1043 tests passed, 0 failed** (1
+  ignored) over 138 suites at `086cb09`, with 1548 stored snapshot calls replayed and the frozen sample's 356,290 cases.
 - **Real-save and capture diff:** 259 cases, 0 numeric differences from the JS.
 - **Mutation backlog:**
   - `allowance`: 1 survivor, proven.

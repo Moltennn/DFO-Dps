@@ -98,7 +98,7 @@ Common options:
   --blow-x <n>                        gate relayBlowX (Elite/Vestiges cap multiplier; default 1)
   --categories                        condense the weapons page to the best of each type, sorted by DPS
   --build <id,...>                    firmament build(s): longblade, shortblade, axe, blunt, bow, fists, destruction, tank
-  --game-build <14512|14631>          shipped build a card or plan is priced under (default: 14631, the live game)
+  --game-build <14512|14631>          shipped build a card or plan is priced under (default: 14631, the audited build)
   --stars <n>                         firmament stars to spend (default 98)
   --refresh                           recompute firmament plans instead of using the cache
   --all                               enchant-plan: both matrices (--uncapped or --cap-aware picks one instead)
@@ -696,7 +696,7 @@ function summary(ch, r, extra = {}) {
       skill: r.weapon.skill, twoHanded: r.weapon.twoHanded, condition: r.weapon.conditionPct,
       min: r.weapon.min, max: r.weapon.max,
     } : null,
-    ruleset: { core: r.core, online: ch.online, mentor: false },
+    ruleset: extra.ruleset ?? { core: r.core, online: ch.online, mentor: false },
     target: {
       preset: extra.preset ?? null, isClass: r.target.isClass, level: r.target.level,
       group: r.target.group, armor: r.target.armorValues?.[0] ?? 0,
@@ -792,7 +792,7 @@ function printBuild(ch, r, targetPreset, values) {
     ['strength', `${p.strMod >= 0 ? '+' : ''}${p.strMod}${p.twoHanded ? ' (two-handed x2)' : ''}`],
     ['proficiency', `${p.prof >= 0 ? '+' : ''}${p.prof}`],
     ['race', `${p.racial >= 0 ? '+' : ''}${p.racial}`],
-    ['mastery / gear', `${fmt(p.mastery)}%`],
+    ['Mastery', `${fmt(p.mastery)}%`],
     ...(p.gearAdd ? [['gear add (flat)', `${fmt(p.gearAdd.mean)}`, `integer uniform ${p.gearAdd.lo}..${p.gearAdd.hi} on the roll, enumerated per blow; the mean is the reported figure (0.1.14631 only)`]] : []),
     ['martial', `${fmt(p.martial)}%`],
     ['slayer', `${fmt(p.slayer)}%`],
@@ -964,7 +964,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (cmd === 'doctor') {
-    console.log(`dfo-dps  |  model ${SOURCE.repo} @ ${SOURCE.commit.slice(0, 7)} (${SOURCE.date})  |  live-checked ${SOURCE.verified}`);
+    console.log(`dfo-dps  |  model ${SOURCE.repo} @ ${SOURCE.commit.slice(0, 7)} (${SOURCE.date})  |  live-checked ${SOURCE.verified}  |  build ${DEFAULT_GAME_BUILD}`);
     const saves = listSaves();
     console.log(`saves: ${saves.length ? saves.map((s) => s.slot).join(', ') : '(none)'}`);
     try {
@@ -1964,7 +1964,7 @@ Enchant plans by weapon type  |  ${r.label}  |  ${values['soul-gem'] ? `soul gem
       ['Damage affix', `${damage}%`, `a weapon's damage line: a Rare tops at ${AFFIX_DAMAGE_TOP.rare}%, a Legendary record's is fixed (the best in the game is 38%)`],
       ['Sockets', `${perfectSockets(blade).length} x perfect diamond`, `+${12 * perfectSockets(blade).length}% damage; a two-hander has 3, a one-hander 2, a short blade 1`],
       ['Firmament blow', `${starDamage}%`, 'general weapon-blow channel, cap +30% (+50% with conditions)'],
-      ['Mastery / gear', `${fmt(p.mastery)}%`, `raw climb + gear channel`],
+      ['Mastery', `${fmt(p.mastery)}%`, `past-100 climb plus the gear channel: a percent at 14512, a flat roll add at 14631`],
       ['Hit / crit', `${pc(r.hit.hit)} / ${pc(r.hit.crit.chance)} x${fmt2(r.hit.crit.damageMult)}`, `critical damage multiplier`],
     ], ['Term', 'Value', 'Notes']));
 
@@ -1979,7 +1979,7 @@ Enchant plans by weapon type  |  ${r.label}  |  ${values['soul-gem'] ? `soul gem
 
     console.log('\nSkill and gear scaling');
     console.log(table(skillRows.map((x) => [x.label, x.value, fmt(x.dps), fmt(x.cappedDps), fmt(x.behind), fmt(x.perSwing), x.ttk ? `${fmt(x.ttk)} s` : '-']), ['Channel', 'Value', 'DPS', 'Capped', 'Behind', 'Per swing', 'TTK'], ['left', 'right', 'right', 'right', 'right', 'right', 'right']));
-    console.log(`The "formula cap" row is hypothetical: the legal single-skill maximum is 535 points (the weapon record + 17 Exalted slots); ${values['game-build'] !== '14512' ? 'the live build drops the 320% cap (the gear is flat, no percent)' : `the 320% mastery cap would need ${GEAR_MASTERY_POINTS} points`}.`);
+    console.log(`The "formula cap" row is hypothetical: the legal single-skill maximum is 535 points (the weapon record + 17 Exalted slots); ${values['game-build'] !== '14512' ? 'the 14631 build has no 320% cap, so the row is omitted' : `the 320% mastery cap would need ${GEAR_MASTERY_POINTS} points`}.`);
 
     // Firmament: the star tree's channels, 0..+15. The tree's stat gain also lifts the live
     // ceiling; its skill gain sits on top of effectiveSkill(raw).
@@ -2006,7 +2006,7 @@ Enchant plans by weapon type  |  ${r.label}  |  ${values['soul-gem'] ? `soul gem
     console.log('Speed is clamped to 98/100 by the swing law, so Speed past 100 does nothing for cadence. Luck\'s critical divisor steps at 125, so +15 Luck from 100 is dead for critical chance. Strength is the one that keeps paying: it adds damage and RRI swing speed.');
     console.log('\nFirmament skills (the +15 sits on top of effectiveSkill(raw); the sheet prints raw + mods)');
     console.log(table(skillFirmRows.map((x) => [x.name, ...x.cells.map((c) => fmt(c.r.dps)), ...x.cells.map((c) => fmt(c.r.cappedDps)), x.cells[x.cells.length - 1].sheet, x.cells[x.cells.length - 1].formula]), ['Skill', '+0 DPS', '+5 DPS', '+10 DPS', '+15 DPS', '+0 cap', '+5 cap', '+10 cap', '+15 cap', 'Sheet +15', 'Formula +15'], ['left', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right']));
-    console.log(`The sheet showing 215 is raw 200 + 15; the formula reads 155 (effectiveSkill(200)=140 + 15). Gear skill adds on top of both, and for Long Blade it converts at 0.44% per point${values['game-build'] !== '14512' ? ', and on the live build that percent is gone: the gear is a flat add on the roll, no cap' : ', capped at +320%'}.`);
+    console.log(`The sheet showing 215 is raw 200 + 15; the formula reads 155 (effectiveSkill(200)=140 + 15). Gear skill adds on top of both;${values['game-build'] !== '14512' ? ' the 14631 gear is a flat add on the roll, not a percent (no cap)' : ' for Long Blade it converts at 0.44% per point, cap +320%'}.`);
 
     const firmDmgValues = [0, 10, 20, 30];
     const firmDmgCells = firmDmgValues.map((v) => run(make({ ...firmBase, starDamage: v })));
@@ -2334,6 +2334,7 @@ Enchant plans by weapon type  |  ${r.label}  |  ${values['soul-gem'] ? `soul gem
   if (values.json) {
     console.log(JSON.stringify(summary(ch, r, {
       preset: values.target,
+      ruleset: { core: r.core, online: ch.online, mentor: false, build: String(values['game-build'] ?? DEFAULT_GAME_BUILD) },
       marginals: marginals(ch, r, scenario),
       topWeapons: rankWeapons(ch, scenario, { top: n(values.top, 10) }),
     }), null, 2));

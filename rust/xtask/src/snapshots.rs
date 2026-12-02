@@ -395,6 +395,10 @@ pub const EXPECTED_RUST_DIFFERENCES: &[(&str, &[&str])] = &[
     ),
     ("report", &["renders_the_report_page_like_the_js"]),
     (
+        "save_text_edges",
+        &["a_non_number_mod_channel_is_refused_by_name"],
+    ),
+    (
         "weapons",
         &["the_refusals_are_explicit", "weapons_refuses_to_overwrite"],
     ),

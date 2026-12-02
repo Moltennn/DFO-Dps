@@ -11,7 +11,7 @@
  *   systems/weaponMastery.js  (online skill past 100)
  *   systems/loot/lootRarity.js (affixes)
  *
- * `gameBuild` (scenario option, default the live build) selects the shipped build a card is priced under. '14631'
+ * `gameBuild` (scenario option, default the audited build) selects the shipped build a card is priced under. '14631'
  * is the live game: the weapon gear is a flat add on the roll, not a mastery percent, and the brand loot power adds
  * flat elemental damage (CHANGELOG-MECHANICS.md, GEAR-14631 / BRAND-14631; a drift finding vs the vendored cut).
  * '14512' is the vendored cut above and reproduces its numbers exactly; only that explicit value selects it.
@@ -112,11 +112,11 @@ function weaponRolls(w, gear) {
 }
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 
-/** The shipped builds a card can be priced under. '14631' is the live game (a drift finding vs the vendored cut);
+/** The shipped builds a card can be priced under. '14631' is the audited build (a drift finding vs the vendored cut);
  *  '14512' is the vendored cut (a3eb1605), kept so `--game-build 14512` reproduces the old numbers exactly. */
 export const GAME_BUILDS = Object.freeze(['14512', '14631']);
 /** The default build. The one-line flip: `buildOf`/`gameBuildOf` resolve only an explicit `14512` to the cut, so an
- *  absent key (and any string the CLI would refuse) prices the live game. */
+ *  absent key (and any string the CLI would refuse) prices the audited build. */
 export const DEFAULT_GAME_BUILD = '14631';
 const buildOf = (opts) => (opts?.gameBuild === '14512' ? '14512' : DEFAULT_GAME_BUILD);
 

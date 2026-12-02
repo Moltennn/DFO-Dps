@@ -244,9 +244,10 @@ fn snapshot_calls() -> Result<BTreeMap<String, usize>, String> {
     Ok(calls)
 }
 
-/// The recorded timings, keyed by test file path.
+/// The recorded timings, keyed by test file path. It lives under `rust/` beside the gate that reads it, not in the
+/// JavaScript `tools/` tree that the deletion removes.
 fn recorded_timings() -> HashMap<String, f64> {
-    let path = crate::repo_root().join("tools/gate-timings.json");
+    let path = crate::rust_dir().join("gate-timings.json");
     fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<HashMap<String, f64>>(&text).ok())
@@ -257,7 +258,7 @@ fn write_timings(timings: &HashMap<String, f64>) -> Result<(), String> {
     // The committed file's own keys, values and order are kept; a re-record replaces only the numbers it measured (the
     // old recorder never dropped a binary a narrowed run did not execute). Its order is not byte order (the JS recorder
     // sorted with `localeCompare`), so it is preserved rather than recomputed.
-    let path = crate::repo_root().join("tools/gate-timings.json");
+    let path = crate::rust_dir().join("gate-timings.json");
     let original = fs::read_to_string(&path).unwrap_or_default();
     // serde_json without `preserve_order` sorts a Map, so the order is read from the committed text itself: one key per
     // line, in file order.

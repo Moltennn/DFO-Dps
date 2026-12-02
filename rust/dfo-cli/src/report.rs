@@ -248,9 +248,10 @@ fn breakdown(r: &Value) -> String {
             "racial weapon bonus".to_owned(),
         ),
         (
-            "Mastery / gear".to_owned(),
+            "Mastery".to_owned(),
             format!("{}%", n1(p.get("mastery").to_number())),
-            "online skill past 100 and gear skill".to_owned(),
+            "past-100 climb plus the gear channel: a percent at 14512, a flat roll add at 14631"
+                .to_owned(),
         ),
     ];
     // `report.js:30`: `...(p.gearAdd ? [...] : [])`, the 14631 flat add, after the mastery/gear row.
@@ -997,7 +998,7 @@ pub fn build_report(ch: &Value, opts: &Value, book: &Spellbook) -> String {
     };
     let path = ch.get("martialPath");
     let ruleset = format!(
-        "{}{}{}",
+        "{}{}{} / build {}",
         core.to_js_string(),
         if ch.get("online").truthy() {
             " / online"
@@ -1008,7 +1009,8 @@ pub fn build_report(ch: &Value, opts: &Value, book: &Spellbook) -> String {
             format!(" / {}", martial_path_name(path))
         } else {
             String::new()
-        }
+        },
+        scenario.get("gameBuild").to_js_string()
     );
     let cap = card_r.get("cap").to_number();
     let cap_line = if cap != 0.0 {

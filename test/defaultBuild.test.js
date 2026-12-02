@@ -4,8 +4,10 @@
  *
  * Three things are proved, none of them vacuous:
  *   1. no flag == an explicit `--game-build 14631`, for EVERY command that reads the flag (`GAME_BUILD_READERS`);
- *   2. an explicit `--game-build 14512` == the bytes this repository printed BEFORE the flip. The pre-flip output is
- *      frozen into `test/fixtures/defaultFlip14512.json` (sha256 of stdout+page per case) by
+ *   2. an explicit `--game-build 14512` == the bytes this repository printed BEFORE the flip, except for TEXT-14631's
+ *      cosmetic label/key/suffix (`mastery / gear` -> `Mastery`, `ruleset.build`, ` / build N`), which re-captured
+ *      `build`, `build-text`, `theory-text` and `report` with no number changed. The pre-flip output is frozen into
+ *      `test/fixtures/defaultFlip14512.json` (sha256 of stdout+page per case) by
  *      `node tools/capture-default-build.mjs` run on the commit before the flip;
  *   3. a direct LIBRARY call with no `gameBuild` key (`report.buildReport`, `maxprofile.maxCharacter`/`maxRun`,
  *      `enchantPlan.planEnchants`, the theory cap sheet) is the live build, and an explicit `'14512'` is the cut.
@@ -91,7 +93,7 @@ test('no --game-build is an explicit 14631 run, for every command that reads the
   }
 });
 
-test('an explicit 14512 reproduces the pre-flip output byte for byte', () => {
+test('an explicit 14512 reproduces the recorded cut output (TEXT-14631 label only)', () => {
   assert.ok(fs.existsSync(fixture), `the pre-flip capture is committed (${fixture})`);
   const want = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   assert.equal(want.version, 'pre-flip default (0.1.14512)');

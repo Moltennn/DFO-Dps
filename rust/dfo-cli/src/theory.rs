@@ -1097,9 +1097,9 @@ fn text(c: &Computed) -> String {
             "general weapon-blow channel, cap +30% (+50% with conditions)".to_owned(),
         ],
         vec![
-            "Mastery / gear".to_owned(),
+            "Mastery".to_owned(),
             format!("{}%", fmt(parts.get("mastery").to_number())),
-            "raw climb + gear channel".to_owned(),
+            "past-100 climb plus the gear channel: a percent at 14512, a flat roll add at 14631".to_owned(),
         ],
         vec![
             "Hit / crit".to_owned(),
@@ -1235,7 +1235,7 @@ fn text(c: &Computed) -> String {
         if c.input.game_build == "14512" {
             format!("the 320% mastery cap would need {} points", n(GEAR_MASTERY_POINTS))
         } else {
-            "the live build drops the 320% cap (the gear is flat, no percent)".to_owned()
+            "the 14631 build has no 320% cap, so the row is omitted".to_owned()
         }
     ));
 
@@ -1301,11 +1301,11 @@ fn text(c: &Computed) -> String {
     ));
     out.push('\n');
     out.push_str(&format!(
-        "The sheet showing 215 is raw 200 + 15; the formula reads 155 (effectiveSkill(200)=140 + 15). Gear skill adds on top of both, and for Long Blade it converts at 0.44% per point{}.\n",
+        "The sheet showing 215 is raw 200 + 15; the formula reads 155 (effectiveSkill(200)=140 + 15). Gear skill adds on top of both;{}.\n",
         if c.input.game_build == "14512" {
-            ", capped at +320%"
+            " for Long Blade it converts at 0.44% per point, cap +320%"
         } else {
-            ", and on the live build that percent is gone: the gear is a flat add on the roll, no cap"
+            " the 14631 gear is a flat add on the roll, not a percent (no cap)"
         }
     ));
 

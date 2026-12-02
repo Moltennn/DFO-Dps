@@ -1,8 +1,9 @@
 # What to delete when the JavaScript goes
 
 Stage E prepares this list; **nothing here is deleted yet**. Every path is a
-tracked file or directory at `866e8f4` (branch `rust-rewrite`). The count next
-to a directory is its tracked file count from `git ls-files`.
+tracked file or directory at `086cb09` (branch `rust-rewrite`, the stage-E
+head after the wear / safety / ported-test commits). The count next to a
+directory is its tracked file count from `git ls-files`.
 
 Run the gate **before** deleting, so the red/green pair exists:
 
@@ -15,40 +16,52 @@ deletion is the proof the deletion was safe **only when section 7 is done too**:
 the Rust suite never reads these paths at run time, but eight places *name*,
 *hash* or *compare* them — the snapshot cache key (`tests/common/oracle.rs`),
 the `--from js` refusal (`xtask/src/snapshots.rs`), the cli-hardening paths, the
-gate's timings file, the dist-pin comparison (`xtask/src/dist.rs`), the dist
-citation scan, an untracked hook, and the documents. Section 7 lists each with
-what breaks if it is skipped; section 8 is the licence side.
+gate's timings file (now `rust/gate-timings.json`, moved in stage E), the
+dist-pin comparison (`xtask/src/dist.rs`), the dist citation scan, an untracked
+hook, and the documents. Section 7 lists each with what breaks if it is
+skipped; section 8 is the licence side; section 9 lists what stage E already
+settled and what still needs the user.
 
 ## 1. JavaScript source, CLI and package files
 
 | Path | Files | What it is |
 |---|---:|---|
-| `src/` | 37 | The JavaScript model, CLI and page writers (`save.js`, `cli.js`, `model.js`, …). |
+| `src/` | 38 | The JavaScript model, CLI and page writers (`save.js`, `cli.js`, `model.js`, …). |
 | `bin/dfo-dps.js` | 1 | The JavaScript CLI entry point (`package.json`'s `bin`). |
 | `package.json` | 1 | The npm package: `bin`, `scripts` (`test`, `benchmark`, `vendor:*`), `engines.node`. |
 
 References that must be gone from the tree first (or that die with the path):
 
-- `package.json` is read by `rust/dfo-cli/tests/common/oracle.rs:1432` and
-  `rust/dfo-cli/tests/oracle_key.rs:78,144,152`: those read the JavaScript
-  tree's `bin/`, `src/`, `vendor/` and `package.json`. Both files carry the
-  JavaScript-oracle cache and go in section 7.
-- `src/save.js`'s existence is a switch: `rust/xtask/src/lib.rs:271`
+- `package.json` is read by `rust/dfo-cli/tests/common/oracle.rs` and
+  `rust/dfo-cli/tests/oracle_key.rs`; `oracle_key.rs` reads the JavaScript
+  tree's `bin/`, `src/`, `vendor/` and `package.json` (`:75-79`, `:142-149`).
+  Both files carry the JavaScript-oracle cache; `oracle_key.rs` goes in section
+  6.
+- `src/save.js`'s existence is a switch: `rust/xtask/src/lib.rs:270`
   (`js_present()`), used by `rust/xtask/src/snapshots.rs:722` to refuse
   `bless --from js`.
-- `bin/dfo-dps.js` is named in **33** tracked files outside `src/`, `bin/`,
-  `test/`, `tools/`, `vendor/`: `README.md`, `docs/USAGE.md`, `package.json`,
-  `rust/README.md`, `rust/dfo-cli/src/main.rs` (comments only), and 28
-  `rust/dfo-cli/tests/*.rs` differential headers. The test headers are comments
-  and stay accurate only if the snapshot harness keeps answering the same calls;
-  see APPLY.md's note.
+- `bin/dfo-dps.js` is named in **41 tracked files** (`git grep -l bin/dfo-dps.js | wc -l`),
+  including `src/`, `bin/`, `test/` and `tools/`. Outside those four trees it is
+  named by `README.md`, `docs/USAGE.md`, `docs/after-removal/*`, `package.json`,
+  `rust/README.md`, `rust/dfo-cli/src/main.rs` (comments only), the two pipe
+  tests in `rust/dfo-cli/tests/cli_hardening.rs` (`:599`, `:649`) and the
+  differential headers of 27 `rust/dfo-cli/tests/*.rs` files. The test headers
+  are comments and stay accurate only if the snapshot harness keeps answering
+  the same calls; see APPLY.md's note.
+- **`dfo-forge`** (the tracked root launcher script, not the binary) named
+  `node bin/dfo-dps.js` in its header comment and in its "cargo not found"
+  message. **Stage E reworded both** (the comment drops the reference; the
+  message now says "install Rust … and run this script again"), so the script no
+  longer points at a path the deletion removes. Keep the file: it is the
+  `./dfo-forge` entry point the README documents. No other tracked file needs an
+  edit for it.
 
 ## 2. The historical benchmark artifacts
 
 | Path | Files | What it is |
 |---|---:|---|
 | `docs/charts/` | 11 | The benchmark's SVG charts (historical). |
-| `docs/benchmark/` | 6 | `RESULTS.md`, `results.json` and four CSVs (historical: the benchmark is dropped, not ported). |
+| `docs/benchmark/` | 7 | `RESULTS.md`, `results.json`, `HISTORICAL.md` and four CSVs (historical: the benchmark is dropped, not ported). |
 
 Do **not** delete `docs/LOADOUT-BENCHMARK.md` or `docs/benchmark/HISTORICAL.md`: they are the method's record and the
 pointer that says the directory is history. If the directory goes, the note goes with it and
@@ -58,16 +71,18 @@ pointer that says the directory is history. If the directory goes, the note goes
 
 | Path | Files | What it is |
 |---|---:|---|
-| `test/` | 110 | 93 `test/*.test.js` files, the `test/harness/*` oracle harness, and `test/fixtures/defaultFlip14512.json`. |
+| `test/` | 111 | 94 `test/*.test.js` files, the 16 `test/harness/*` oracle harness files, and `test/fixtures/defaultFlip14512.json`. |
 
-- 124 tracked files mention a `test/...js`/`.mjs` path; 79 of them are under `test/`
-  itself. Outside it, the mentions are history and citations: `README.md`,
-  `docs/SOURCES.md`, `docs/LOADOUT-BENCHMARK.md`, `CHANGELOG-MECHANICS.md`,
-  `package.json`, `rust/PORTED-TESTS.md`, `rust/WAIVERS.md`, `rust/FORGE-API.md`,
-  `rust/README.md`, `rust/BUILD-14631.md`, the 24 `rust/dfo-core/tests/ported_*`
-  and `gear_14631` headers that say what each ported test replaced, and (inside
-  the trees being deleted) `src/`, `tools/` and `vendor/`. Those are prose, not
-  reads.
+- 71 tracked files outside `test/`, `src/` and `vendor/` mention a `test/...js`
+  path (`git grep -l 'test/.*\.js' -- ':!test' ':!src' ':!vendor'`).
+  They are history and citations: `README.md`, `docs/SOURCES.md`,
+  `docs/LOADOUT-BENCHMARK.md`, `CHANGELOG-MECHANICS.md`, `package.json`,
+  `docs/after-removal/*`, `rust/PORTED-TESTS.md`, `rust/WAIVERS.md`,
+  `rust/FORGE-API.md`, `rust/README.md`, `rust/BUILD-14631.md`, the 47
+  `rust/dfo-core/tests/ported_*` and `gear_14631` headers that say what each
+  ported test replaced, `rust/dfo-cli/tests/oracle_key.rs` and
+  `ported_cli_usage.rs`, and `rust/dfo-core/tests/probe_oracle.mjs`. Those are
+  prose, not reads.
 - `test/vendor-manifest.test.js` and `test/harness/*` are the only readers of
   `vendor/` (the section above) besides the Rust `dist` pin check.
 - `test/benchmark.test.js` and `tools/benchmark-loadouts.mjs` go with the
@@ -113,16 +128,11 @@ Detail and what replaces each:
 | File | Replacement |
 |---|---|
 | `tools/gate.mjs` | `cargo xtask gate` (already the real gate; `gate.mjs` only wraps it and runs the JS tier). |
-| `tools/gate-timings.json` | **Keep**, but move to `rust/gate-timings.json` (see APPLY.md); `rust/xtask/src/gate.rs:249,260` reads it from `tools/`. |
+| `tools/gate-timings.json` | **Already copied** to `rust/gate-timings.json` in stage E, and `rust/xtask/src/gate.rs` reads `rust/gate-timings.json` now (`recorded_timings`, `write_timings`); deleting `tools/gate-timings.json` is safe, but the two files must stay byte-identical until it goes (see APPLY.md). |
 | `tools/js-isolation-check.mjs` | Deleted. Its proof lives in the gate's PATH (only `sh` and `head`), and it must not outlive the JS. |
 | `tools/oracle-freeze.mjs`, `tools/snapshots.mjs` | The committed answers and `cargo xtask frozen --oracle` / `cargo xtask bless --from rust` replace them. |
 | `tools/rust-*.mjs`, `tools/vector-*.mjs`, `tools/vendor-*.mjs`, `tools/benchmark-loadouts.mjs`, `tools/capture-default-build.mjs`, `tools/body-accounting.mjs`, `tools/test-fast.mjs` | Deleted; no Rust equivalent and none needed (the generators read `src/` and `vendor/`). |
 | `tools/mem-cap.mjs`, `tools/rust-mutate.mjs` | Already replaced by `cargo xtask mutate` (the memory cap is inside it; `cargo xtask --print-limits` is its own probe). |
-
-**Before deleting `tools/gate-timings.json`'s directory:** move the file to
-`rust/gate-timings.json`, and update `rust/xtask/src/gate.rs` (two `repo_root().join("tools/gate-timings.json")`
-sites) and this repo's docs. That is a source change, so it belongs to the
-deletion commit, not to stage E.
 
 ## 6. Obsolete Rust test files
 
@@ -131,11 +141,14 @@ deletion commit, not to stage E.
 | `rust/dfo-cli/tests/oracle_key.rs` | It copies `bin/`, `src/`, `vendor/` and `package.json` and spawns `node -e`; it is the JavaScript output cache's own test. It cannot run once those trees are gone (`copied_js_tree`, lines 71-79; `package.json` at 78/144/152). |
 | `rust/dfo-core/tests/planner_oracle.mjs`, `rust/dfo-core/tests/probe_oracle.mjs`, `rust/dfo-core/tests/sidebar_oracle.mjs` | The three dfo-core JS oracle scripts. Their stdout is committed in `rust/tests/frozen/oracle/`; the scripts themselves only matter for `DFO_CORE_ORACLE=live`. |
 
-`rust/dfo-core/tests/*_oracle.mjs` are named in **11** tracked files: the three
+`rust/dfo-core/tests/*_oracle.mjs` are named in **16** tracked files
+(`git grep -l '_oracle\.mjs' | wc -l`): the three
 scripts themselves, `rust/dfo-core/src/probe.rs` (comments),
 `rust/dfo-core/tests/{common/oracle.rs,planner_mutants.rs,probe.rs,sidebar.rs}`
 (the `oracle_lines("…", "tests/…_oracle.mjs")` argument), `rust/tests/frozen/README.md`,
-`rust/tests/frozen/oracle/README.md`, `tools/gate.mjs`, `tools/oracle-freeze.mjs`.
+`rust/tests/frozen/oracle/README.md`, `rust/tests/frozen/oracle/MANIFEST`,
+`rust/README.md`, `rust/FORGE-API.md`, `docs/after-removal/APPLY.md`,
+`docs/after-removal/DELETE.md`, `tools/gate.mjs`, `tools/oracle-freeze.mjs`.
 The Rust tests pass the script **path** as a string; `tests/common/oracle.rs`'s
 `oracle_lines` uses it only to name the answer in a failure message and, with
 `DFO_CORE_ORACLE=live`, to run it. After the deletion the path is a dead
@@ -151,18 +164,20 @@ each is decided. Every path in sections 1-6 that something else names is one of 
    `vendor/` and `package.json`, so nothing else loses its subject with it.
 2. **`rust/dfo-cli/tests/common/oracle.rs`** — its `js_tree()`, `code_fingerprint()` and `js_batch()` read `bin/`,
    `src/`, `vendor/`, `package.json` and spawn `node`. Under the default replay they never run (the snapshot
-   answers), but the code path is dead and `Command::new("node")` remains. Either leave it as the live tier's dormant
-   code (it fails loudly if selected) or remove the live tier; that is a design decision for the deletion commit.
-3. **`rust/dfo-cli/tests/cli_hardening.rs:309,359`** — `repo_root().join("bin").join("dfo-dps.js")` in two tests.
+   answers), but the code path is dead and `Command::new("node")` remains (`:219`, `:1483`). Either leave it as the
+   live tier's dormant code (it fails loudly if selected) or remove the live tier; that is a design decision for the
+   deletion commit. The same holds for `rust/dfo-core/tests/common/oracle.rs:236` (its own live oracle runner).
+3. **`rust/dfo-cli/tests/cli_hardening.rs:599,649`** — `repo_root().join("bin").join("dfo-dps.js")` in two tests.
    Both sides go through `common::js_custom`, which under the default replay answers from the committed snapshot and
    spawns nothing, so the path is only used by the live tier; the `HOME` test guards its JS half with
-   `common::live_js()` (`:410`). Verify the two pipe tests still take the replay branch after the deletion and note it
+   `common::live_js()` (`:700`). Verify the two pipe tests still take the replay branch after the deletion and note it
    in the commit message.
-4. **`rust/xtask/src/lib.rs:271`** — `js_present()`; harmless once `src/` is gone (it answers false), and
+4. **`rust/xtask/src/lib.rs:270`** — `js_present()`; harmless once `src/` is gone (it answers false), and
    `snapshots.rs:722` then refuses `--from js`. Keep: it makes the refusal explicit.
-5. **`rust/xtask/src/gate.rs:249,260`** — `tools/gate-timings.json`. **Move** the file to `rust/gate-timings.json`
-   and update these two paths, or the gate silently loses its queue ordering.
-6. **`rust/xtask/src/dist.rs:164-179`** — compares `rust/dist-pins/*` with `vendor/dist-pins/*`; already guarded by
+5. **`rust/xtask/src/gate.rs`** — **done in stage E**: the file is `rust/gate-timings.json`, and `recorded_timings`
+   and `write_timings` both read `crate::rust_dir().join("gate-timings.json")`. `tools/gate-timings.json` may go with
+   its directory; the two copies stay byte-identical until then.
+6. **`rust/xtask/src/dist.rs:163-179`** — compares `rust/dist-pins/*` with `vendor/dist-pins/*`; already guarded by
    `vendor.exists()`, so it skips once `vendor/` is gone. No edit needed, but the `rust/dfo-core/tests/ported_dist_pins.rs`
    scan must still find its citations: its floor is met by `CHANGELOG-MECHANICS.md` and `rust/BUILD-14631.md` once
    `test/` is gone (its own header says so). Run `cargo xtask dist` after the deletion.
@@ -231,36 +246,46 @@ each is decided. Every path in sections 1-6 that something else names is one of 
   `test/build14631.test.js` mention becomes history, like every other `test/`
   citation, and that is acceptable for a changelog.
 
-## 9. What must still happen BEFORE deletion (found in stage E, not done)
+## 9. What must still happen BEFORE deletion (state at the stage-E head `086cb09`)
 
-These are prerequisites the deletion depends on. Each is a real block, with the
-evidence that makes it one:
+These are the prerequisites the deletion depends on. Each is a real block, with
+the evidence that makes it one. The status line says what stage E did (this
+worktree) and what it deliberately did not touch.
 
 1. **Create the `last-js` tag on the deletion's parent commit** — the commit that
    still holds `src/`, `test/`, `tools/` and `vendor/`. Several of the applied
-   documents say to read a cited file there. **No tag exists today:**
-   `git tag -l` prints nothing and `<primary checkout>/.git/refs/tags` is
-   empty. Without it the `last-js` sentence sends a reader nowhere.
-2. **Move `tools/gate-timings.json` to `rust/gate-timings.json`** and update
-   `rust/xtask/src/gate.rs:249,260`. The gate reads it from the directory the
-   deletion removes; deleting the file silently costs the queue ordering.
+   documents say to read a cited file there. **The user does it** (no commit, tag
+   or push here): no tag exists today, so `git tag -l` prints nothing and
+   `<primary checkout>/.git/refs/tags` is empty. Without it the `last-js`
+   sentence sends a reader nowhere.
+2. **Move `tools/gate-timings.json` to `rust/gate-timings.json`. DONE.** The
+   copy is committed-as-untracked here (`rust/gate-timings.json`, byte-identical
+   to `tools/gate-timings.json`) and `rust/xtask/src/gate.rs` reads it from
+   `rust/`. The deletion commit stages the copy and drops the `tools/` original;
+   nothing else reads `tools/`'s.
 3. **Decide the dormant live tier** in `rust/dfo-cli/tests/common/oracle.rs`:
    keep it (documented, but it hashes a deleted tree and can spawn `node`) or
    remove it. `Command::new("node")` is at `:219` and `:1483`;
    `code_fingerprint()` walks `bin/`, `src/`, `vendor/` and `package.json`.
    `oracle_key.rs` (deleted with the JS) is the only test that exercises it
-   directly.
-4. **A green pre-deletion run recorded.** Stage E ran
-   `node tools/gate.mjs rust --quick` (cargo test 614 passed, 0 failed),
-   `node tools/gate.mjs isolated` (789 tests, no Node spawn) and `npm test`
-   (900 pass). Re-run all three on the exact deletion parent and put the result
-   in the deletion commit message, so the before/after pair exists.
+   directly. **Still a decision for the deletion commit.** Keeping it is the
+   smaller diff and it fails loudly if selected; `rust/dfo-core/tests/common/oracle.rs:236`
+   has the same shape for the three core scripts.
+4. **A green pre-deletion run recorded.** Stage E ran `cargo xtask gate` at this
+   head: **1043 passed, 0 failed**, 1 ignored, 138 suites, snapshot coverage
+   1548 stored calls, `cargo test -p xtask` green, `cargo fmt`/`clippy` clean.
+   (The JavaScript tier the stage-E note quoted — `npm test` 900 pass — is the
+   suite the deletion removes; it is not re-run here.) Re-run the gate on the
+   exact deletion parent and put the result in the deletion commit message, so the
+   before/after pair exists.
 5. **Apply the documents** in `docs/after-removal/` (`APPLY.md`) in the same
    commit as the deletion, and **replace the installed pre-push hook**. The live
    hook is in the primary checkout's `.git/hooks/pre-push` (this worktree's
    `.git` is a file) and runs `npm test` + `npm run -s vendor:verify`; both die
    with the JavaScript, so every push would fail after the deletion. Use
-   `pre-push.sample` (it runs `cargo xtask gate`), or delete the hook.
+   `pre-push.sample` (it runs `cargo xtask gate`), or delete the hook. It is
+   installed and untracked, so **the user installs or removes it**; this stage
+   only offers the sample.
 6. **A release artifact carries `LICENSE`, `NOTICE` and
    `THIRD-PARTY-NOTICES`.** The test proves the list is complete, but nothing
    yet builds a tarball or checksum; if a release is cut, the three files must
@@ -270,6 +295,57 @@ evidence that makes it one:
    the version number.
 8. **`NOTICE`'s stale generator sentence** (section 8) is edited in the deletion
    commit; until then it names `tools/rust-data.mjs`, which still exists.
+9. **The text/output fixes (`TEXT-14631`) are in this tree already.** The gear
+   law's labels, the build id in `build --json` / the report ruleset and the
+   doctor pin line, the Axe/Blunt and Short Blade citations, the set-bonus note
+   and the "live game" wording are applied in both the JavaScript and the Rust,
+   and the CLI snapshots were re-recorded from the JavaScript with
+   `--moved`/`--reason TEXT-14631` (see `rust/dfo-cli/tests/snapshots/MANIFEST`).
+   After the deletion those same labels live only in the Rust and the committed
+   snapshots.
+
+   **14512 output moved too, and that is the owner's decision: cosmetic or
+   additive only.** Three things a 14512 card or page now carries where HEAD did
+   not: `build --json`'s `ruleset.build` (ADDED), the report ruleset's ` / build N`
+   suffix (ADDED), and the breakdown row label `mastery / gear` -> `Mastery`
+   (RENAMED for both builds; the label had to be one wording, or the JS and the
+   Rust disagreed in one of the two cases). `doctor`'s ` | build 14631` suffix is
+   build-independent: it reads no `--game-build`. No measured value changed.
+
+   **Proof** (decoded answers at HEAD vs this tree; the snapshots were recorded
+   from JS with `cargo xtask bless --from js`: 14 targets, 55 test cases, 396
+   changed calls): every changed call was normalised for the declared cosmetic
+   changes only — the `Mastery` label and its note, the `ruleset.build` key, the
+   ` / build N` and ` | build N` suffixes, the `--game-build` help wording, the two
+   reworded theory sentences, and table column padding (a wider label re-pads every
+   row). After that normalisation **all 396 calls are byte-identical**, so nothing
+   else moved. The reworded sentences only DROP figures they no longer need (HEAD's
+   14631 gear sentence quoted the 0.44 conversion that build does not do); they
+   invent no number. The HTML pages differ by exactly the inserted ` / build N`
+   (a common-prefix/suffix trim shows nothing else).
+
+   The JavaScript's own 14512 evidence moved with it, for the same reason:
+   `test/fixtures/defaultFlip14512.json` re-captured `build`, `build-text`,
+   `theory-text` and `report` (the four cases that print the label or a page),
+   `test/defaultBuild.test.js`'s title, and
+   `rust/dfo-cli/tests/ported_cli_usage.rs`'s frozen digest (which is the JS's
+   bytes). Each is the JS's own output, not a hand edit.
+
+   **Which recorded targets contain a 14512 case** (a stored call whose argv has
+   `--game-build 14512`): `build`
+   (`build_theory_text_matches_the_js_cli`, `build_theory_json_matches_the_js_cli`),
+   `cli_theory` (`the_shipped_build_moves_the_cap_sheet_and_the_formula_cap_row`),
+   `cli_report` (`report_threads_the_shipped_build_into_the_page`), `game_build`
+   (`the_commands_that_price_a_card_read_it`,
+   `the_gear_heavy_card_moves_and_carries_the_add`,
+   `the_theory_card_moves_with_the_build`) and `objective`
+   (`the_shipped_build_reaches_the_objective_scenarios`). Those five moved, and
+   their 14512 calls differ only by the label/key/suffix above.
+   `planner_shortlist`, `planners` and `planners_slow` also hold 14512 calls and
+   are byte-identical at HEAD and now, so the 14512 numbers are provably
+   untouched there; the other 29 recorded targets read no 14512 call. The 14512
+   text digest in `rust/dfo-cli/tests/ported_cli_usage.rs` is the JS's own bytes
+   and moved for the label alone (`271f99f4…489c` -> `a95ba758…a9b7`).
 
 ## 10. What must be true after the deletion
 
@@ -278,7 +354,8 @@ evidence that makes it one:
   builds such a PATH for the tests).
 - `grep -rn 'Command::new("node")\|bin/dfo-dps\.js\|tools/.*\.mjs' rust/ --include=*.rs`
   finds only comments and the dormant live tier in
-  `rust/dfo-cli/tests/common/oracle.rs` (decision in section 7, item 3).
+  `rust/dfo-cli/tests/common/oracle.rs` (decision in section 7, item 3). It also
+  names `rust/dfo-core/tests/common/oracle.rs:236`.
 - `cargo test -p dfo-cli --test third_party_notices` passes, and
   `THIRD-PARTY-NOTICES` is in the release notes/artifacts.
 - `NOTICE` still carries both upstream MIT texts; `LICENSE` is unchanged.

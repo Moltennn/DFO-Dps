@@ -26,7 +26,7 @@ function breakdown(r) {
     ['Strength', `${p.strMod >= 0 ? '+' : ''}${p.strMod}`, `${r.damage.parts.twoHanded ? 'two-handed x2' : 'one-handed'}`],
     ['Proficiency', `${p.prof >= 0 ? '+' : ''}${p.prof}`, 'career Expertise'],
     ['Race', `${p.racial >= 0 ? '+' : ''}${p.racial}`, 'racial weapon bonus'],
-    ['Mastery / gear', `${n1(p.mastery)}%`, 'online skill past 100 and gear skill'],
+    ['Mastery', `${n1(p.mastery)}%`, `past-100 climb plus the gear channel: a percent at 14512, a flat roll add at 14631`],
     ...(p.gearAdd ? [['Gear add (flat)', `${n1(p.gearAdd.mean)}`, `integer uniform ${p.gearAdd.lo}..${p.gearAdd.hi} on the roll, enumerated per blow (0.1.14631 only)`]] : []),
     ['Martial passive', `${n1(p.martial)}%`, 'path passive'],
     ['Slayer affix', `${n1(p.slayer)}%`, ''],
@@ -156,7 +156,7 @@ export function buildReport(ch, {
   const weapons = rankWeapons(baseCh, scenario, { top: 15 });
   const cur = currentWeaponRow(baseCh, scenario);
   const targetLabel = target?.isClass ? 'Human foe' : `Monster, armor ${target?.armorValues?.[0] ?? 0}`;
-  const ruleset = `${core}${ch.online ? ' / online' : ' / offline'}${ch.martialPath ? ` / ${MARTIAL_PATHS[ch.martialPath]?.name ?? ch.martialPath}` : ''}`;
+  const ruleset = `${core}${ch.online ? ' / online' : ' / offline'}${ch.martialPath ? ` / ${MARTIAL_PATHS[ch.martialPath]?.name ?? ch.martialPath}` : ''} / build ${gameBuild}`;
   const capLine = r.cap
     ? `${r.capSource === 'hit cap' ? 'Hit cap' : 'Curbing cap'}: ${r.cap} per hit${r.capSource === 'curbing' ? ` (5% of ${health.toLocaleString()} HP)` : ''}`
     : 'No per-hit cap active';

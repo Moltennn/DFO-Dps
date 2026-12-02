@@ -6,6 +6,46 @@ reference), what changed, which test proves it, and which outputs moved.
 Format: newest first. A change that only refactors code without moving a number
 does not belong here (use the commit message).
 
+## TEXT-14631: the gear-law labels and the build id a card shows (2026-12-02)
+
+**No number moved.** This entry records user-facing TEXT, because the audit found the notes describing the shipped
+gear law were wrong. The formulas were right; the labels were not.
+
+- **The gear add IS scaled by percentages.** `dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:234707@0.1.14631` is
+  `wy(r,Sy(s+Math.floor(i()*(c+1-s)),e,r,t,i))+n`: the weapon damage percent wraps roll+add
+  (`Math.trunc(t*(1+n/100))`, `dist:lootRarity-B3D_-YTh.js:153d9b8d3930c25d:87545@0.1.14631`), and mastery
+  (`dist:weaponMastery-AR4ipaqT.js:9f201d8ae37fa0b8:1760@0.1.14631`) and loot
+  (`dist:lootPowers-Dm823tWJ.js:f7eb7a0c6af4da01:3835@0.1.14631`) each take their percent of the running blow. The old
+  "no percent scales it" note was wrong about the game AND about this model, which always applied them.
+- **`Sy` has two call sites, one per core** (`Ob` classic, `wSt` PCAAO via its import `Eee`), not one. The old "only
+  call site" note was wrong; the behaviour (per blow, both cores) is unchanged.
+- **The breakdown row is `Mastery`, for both builds.** It was `mastery / gear`; at 14512 it is the mastery percent
+  including the gear channel, at 14631 the past-100 climb alone (the gear is its own flat-add row). One wording, or the
+  JS and the Rust labels disagreed in one of the two cases.
+- **`build --json` carries `ruleset.build`**, the report ruleset ends ` / build N`, and `doctor`'s pin line ends
+  ` | build N`, so a number's build is visible without re-running with `--game-build`.
+- **Theory text**: the "formula cap" sentence now says the 14631 build has no 320% cap (the row is omitted) instead of
+  the old phrasing, and the gear-skill sentence no longer claims a percent is "gone" on one build while converting on
+  the other; `live build` became `14631 build`/`audited build` everywhere a user reads it.
+- **Set bonuses are not modelled** (the D4 defender set), now said in `rust/BUILD-14631.md`, `model_blow.rs` and
+  `docs/USAGE.md`.
+
+**Outputs moved.** The CLI snapshots were re-recorded from the JavaScript with
+`cargo xtask bless --moved build,cli_audit_edges,cli_firmament,cli_flag_matrix,cli_graph,cli_imprints,cli_report,cli_scale,cli_theory,doctor,game_build,report,save_text_edges,weapons --reason TEXT-14631`:
+14 targets, 55 test cases (396 calls). Decoded comparison against the previous commits shows the only changes
+are the `Mastery` label, the `ruleset.build` key, the report ` / build N` suffix, the doctor ` | build N` suffix, the
+`--game-build` help line and the two theory sentences (the formula-cap one, and the gear-skill one which has a variant
+per build); every number is identical. 14512 output moved COSMETICALLY
+only (the label, the new keys/suffixes and the help line), by the owner's decision; the 14512 text digest moved for the
+label alone (`271f99f4…489c` -> `a95ba758…a9b7`, the JS's own bytes), and the JS's own
+`test/fixtures/defaultFlip14512.json` re-captured its four label/page cases. The recorded targets that hold a 14512 call
+are `build` (the two `--game-build 14512` theory tests),
+`cli_theory::the_shipped_build_moves_the_cap_sheet_and_the_formula_cap_row`,
+`cli_report::report_threads_the_shipped_build_into_the_page`, three `game_build` cases and
+`objective::the_shipped_build_reaches_the_objective_scenarios`; all five moved only by those labels/keys.
+`planner_shortlist`, `planners` and `planners_slow` hold 14512 calls and are byte-identical, so their numbers are
+provably untouched; the other 29 recorded targets read no 14512 call.
+
 ## WEAR-14631: the weapon wears on `trunc(T * s)`, and Retribution's Call resolves to its brand (2026-11-30)
 
 **Source.** Readable only in the shipped 0.1.14631 build, so cited `dist:` (the weaker class; `AGENTS.md` rule 1) and a
@@ -421,8 +461,11 @@ rule 1 makes them valid for local-invariant tests only and they never close an a
   damage roll**, not a mastery percent: one blow adds an integer uniform on `[floor(s/10), floor(s/5)]`, `s` =
   `skillModOf(attacker, weaponSkill)`. `masteryPct` keeps only the past-100 climb (no `min(320, gear x 0.44)`), the
   axe/blunt half-line branch is gone (all four families take one climb term), and nothing is capped at 320. The
+  climb is `_` (`dist:weaponMastery-AR4ipaqT.js:9f201d8ae37fa0b8:1070@0.1.14631`), whose one `d*100*i` arm covers Long
+  Blade, Archery, Axe and Blunt; the Short Blade pace is `S`
+  (`dist:weaponMastery-AR4ipaqT.js:9f201d8ae37fa0b8:1854@0.1.14631`). The
   guard is the **target** (`!isPlayer && !warded`), with the attacker online and not on fists/`_mentor`/beast. The
-  `duelGearAdd` peer copy is unmodelled.
+  `duelGearAdd` peer copy is unmodelled, and so are gear set bonuses.
 - **BRAND-14631** (`dist:lootPowers-Dm823tWJ.js:f7eb7a0c6af4da01:3482@0.1.14631`). `case\`brand\`` adds
   `floor(flat x elementShare(target, power.element))` to the flat accumulator, after venom, no doubling. Only the
   loot power is modelled; the Gilded item `retributions-call` itself is not. This is a **future-facing** path: the
@@ -437,13 +480,17 @@ rule 1 makes them valid for local-invariant tests only and they never close an a
 
 **Placement.** The flat add enters the ROLL inside the weapon damage formula (`Ob`: `wy(r, Sy(min + floor(rand x
 (max+1-min)), ...)) + n`), so it sits before Strength, the material, the enemy-type term, the blow modifiers
-(mastery/loot/martial/Firmament) and the crit - a critical multiplies it and no percent scales it. Because the add
-is a uniform INTEGER, the card enumerates every `(roll, add)` pair: `plainRolls`/`critRolls` carry the whole joint
-support, so a per-hit cap, a fight tier, a bow pull and the off hand's share each see the true distribution (a
+(mastery/loot/martial/Firmament) and the crit - a critical multiplies it, and the weapon's own damage percent wraps the
+roll (and so the add) and each later percentage takes its share of the running blow, so percentages DO scale it. Because
+the add is a uniform INTEGER, the card enumerates every `(roll, add)` pair: `plainRolls`/`critRolls` carry the whole
+joint support, so a per-hit cap, a fight tier, a bow pull and the off hand's share each see the true distribution (a
 mean-add card read `cappedPerSwing` up to 6.7% high, narrowed the tier's support and lost the bow/off-hand band).
 `ASSUMPTION:` the carried-chain ratio `e/(1+e+a)` a later blow of a chain reads is not traced; this model applies no
-chain ratio, so only the flat add is used, and `duelGearAdd` is unmodelled. `Sy` has the only call site (`Ob`), so
-the add is per blow; each dual-wield hand is its own card and so gets its own add.
+chain ratio, so only the flat add is used, and `duelGearAdd` is unmodelled. The seam `Sy` has TWO call sites, one per
+combat core: classic `Ob` (`dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:234707@0.1.14631`, `...:234782` calls `Sy`)
+and the PCAAO path `wSt` (`dist:worldTick-BQ30mT63.js:2c6e1abc9d3d4e8c:5947223@0.1.14631`, via its import `Eee`),
+while the fist functions have none, so the add is per blow in both cores; each dual-wield hand is its own card and so
+gets its own add.
 
 **Red → green.** `node --test test/build14631.test.js` first failed 11 of 15 with `buildOf` stubbed to `'14512'`
 (the changelog's red check), and passes 15/15 with the switch live. The mean-add card this replaces fails the

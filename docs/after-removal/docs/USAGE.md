@@ -81,22 +81,27 @@ Common combat switches:
 `--swing` defaults to the game's six-way click/hold draw; a single direction
 can still be pinned for an experiment. `--behind` is 100% back-facing uptime;
 `--backstab <0..1>` is a fractional uptime. `--health-share` is the foe's
-share for Axe/Blunt mastery and venom/execute; `--self-health-share` is the
-wielder's share for Berserker/Orc Rage.
+share for venom/execute and the 14512 Axe/Blunt half line; on the default
+`14631` build Axe/Blunt share the sword's single climb term, so it changes
+neither. `--self-health-share` is the wielder's share for Berserker/Orc Rage.
 
 `--game-build <14512|14631>` selects the shipped build a weapon card or plan
-is priced under (default `14631`, the live game). It is read by `build`,
+is priced under (default `14631`, the 0.1.14631 build the model was audited
+against; nothing here claims live-client parity). It is read by `build`,
 `objective`, `rank`, `report`, `compare`, `scale`, `tradeoff`, `theory`, `graph`
 and `enchant`, and by the PLANNERS that forge their own scenario: `imprints`,
 `weapons`, `skills`, `enchant-plan`, `gear-plan`, `loadout` and `real-dps`.
 Every other command (`firmament`, `probe`, `spells`, `spell`, `saves`,
-`doctor`) rejects it rather than ignoring it. `14512` is the pin the
+`doctor`) rejects it rather than ignoring it. `14512` is the vendored cut the
 port was first proved against: the weapon gear is a mastery percent, Axe/Blunt
 keep their half-line branch, and the `brand` loot power adds nothing. `14631`,
 the drift finding in CHANGELOG-MECHANICS.md, replaces that percent with a flat
-add on the roll and gives `brand` flat elemental damage. Because that law
-re-prices every point, the legal-gear frontier can pick a DIFFERENT split at
-either build (a flat add favours weapon-skill points over Critical Strike),
+add on the roll and has a `brand` loot-power formula. That `brand` arm is
+modelled, but the one shipped item that carries it (the Gilded
+`retributions-call`) is not modelled as an item, so a real wearer adds nothing
+yet; set bonuses (the D4 defender set) are not modelled either. Because that
+law re-prices every point, the legal-gear frontier can pick a DIFFERENT split
+at either build (a flat add favours weapon-skill points over Critical Strike),
 and the planner tables, imprint ratings and loadout rows move with it. Only
 the exact string `14512` selects the cut; any other value is refused by the
 CLI. `--build` is a different flag (the firmament build id). Pass

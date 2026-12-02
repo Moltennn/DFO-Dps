@@ -643,8 +643,10 @@ fn the_objective_cli_refuses_a_boss_gate_or_trait_target_for_sampled_non_relay_o
 #[test]
 fn the_existing_build_text_is_unchanged_under_the_cut() {
     // ORACLE-DERIVED (objectiveCli "existing build text is unchanged"): the SHA-256 of `build --theory --target soft
-    // --game-build 14512` stdout is 271f99f448303a74ee9230743ca1684caa4a657598aa27f896e453359da8489c. The digest is the
-    // vendored cut's text, so the scenario names the cut.
+    // --game-build 14512` stdout is a95ba7586582b02bfbd48e2f460f4a1fb0fb1a21b33f41911b98ca755857a9b7 (the JS prints the
+    // same bytes). The digest is the vendored cut's text, so the scenario names the cut. The one 14512 text change is
+    // TEXT-14631's row label: `mastery / gear` became `Mastery` for BOTH builds, because a build-dependent label differed
+    // from the JS in one of the two cases; no number moved.
     let root = empty_root("build-digest");
     let out = run(
         root.as_path(),
@@ -665,7 +667,7 @@ fn the_existing_build_text_is_unchanged_under_the_cut() {
     );
     let digest = sha256_hex(&out.stdout);
     assert_eq!(
-        digest, "271f99f448303a74ee9230743ca1684caa4a657598aa27f896e453359da8489c",
+        digest, "a95ba7586582b02bfbd48e2f460f4a1fb0fb1a21b33f41911b98ca755857a9b7",
         "the build text digest"
     );
 }

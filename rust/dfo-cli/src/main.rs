@@ -225,7 +225,7 @@ Flags:
   --core <overhaul|classic> --swing <random|StrikeLeft|...> --stacks <0-5> --rhythm --unaware --first-blow
   --behind --backstab <0..1> --health-share <0..1> --self-health-share <0..1>
   --weapon <template[:material]>      theory blade/material override
-  --game-build <14512|14631>          shipped build a card or plan is priced under (default: 14631, the live game)
+  --game-build <14512|14631>          shipped build a card or plan is priced under (default: 14631, the audited build)
   --race <breton|redguard|nord|darkelf|highelf|woodelf|khajiit|argonian>
   --blade <template>                  theory long blade (default 123, Dai-katana)
   --gear-lb <n> --gear-cs <n>         gear points on weapon skill / Critical Strike (default: legal max)
@@ -845,11 +845,12 @@ fn saves_command() -> Result<String, CliError> {
 /// 0 (the JS catches it around the whole load-and-print block).
 fn doctor_command(values: &Values) -> Result<String, CliError> {
     let mut out = format!(
-        "dfo-forge  |  model {} @ {} ({})  |  live-checked {}\n",
+        "dfo-forge  |  model {} @ {} ({})  |  live-checked {}  |  build {}\n",
         SOURCE.repo,
         SOURCE.commit.get(..7).unwrap_or(SOURCE.commit),
         SOURCE.date,
-        SOURCE.verified
+        SOURCE.verified,
+        DEFAULT_GAME_BUILD
     );
     let saves = saves::list_saves().map_err(usage)?;
     let slots: Vec<&str> = saves.iter().map(|s| s.slot.as_str()).collect();
@@ -1159,7 +1160,7 @@ const NUMERIC_FLAGS: [(&str, f64, Range); 30] = [
 struct Values {
     theory: bool,
     json: bool,
-    /// `--game-build`: the shipped build a card is priced under (`model.js:63-70`); default the live build, and
+    /// `--game-build`: the shipped build a card is priced under (`model.js:63-70`); default the audited build, and
     /// only an explicit `14512` selects the vendored cut.
     game_build: String,
     vampire: bool,
@@ -4097,6 +4098,7 @@ fn build_summary(
                 ("core", card.get("core").clone()),
                 ("online", ch.get("online").clone()),
                 ("mentor", Bool(false)),
+                ("build", Str(values.game_build.clone())),
             ]),
         ),
         (
@@ -5119,7 +5121,9 @@ fn print_build(
         vec!["proficiency".to_owned(), signed(p.get("prof"))],
         vec!["race".to_owned(), signed(p.get("racial"))],
         vec![
-            "mastery / gear".to_owned(),
+            // One wording for both builds: at 14512 the row is the mastery percent INCLUDING the gear channel, and at
+            // 14631 it is the past-100 climb alone (the gear is its own flat-add row below).
+            "Mastery".to_owned(),
             format!("{}%", fmt(p.get("mastery"))),
         ],
     ];
