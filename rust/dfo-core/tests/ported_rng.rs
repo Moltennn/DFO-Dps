@@ -2,7 +2,8 @@
 //!
 //! LOCAL INVARIANTS. `tests/rng.rs` holds the JS parity vectors; this keeps the published xoshiro128** step, the
 //! stream independence, the accounting and the invalid-input behaviour alive without Node. The two source-scan
-//! assertions (no `Math.random`) have no Rust-reachable form and are listed as lost in `rust/PORTED-TESTS.md`.
+//! assertions (no `Math.random`) have no Rust-reachable form; they are listed in `rust/README.md` ("Known gaps in the
+//! test evidence").
 
 mod ported_common;
 

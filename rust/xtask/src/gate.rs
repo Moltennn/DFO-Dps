@@ -2,8 +2,8 @@
 //! generated-table lock, the snapshots' own integrity, the snapshot coverage of the suites that ran, and the test suite
 //! itself with one process per TEST (a per-binary queue leaves the longest suite on one worker for its whole run).
 //!
-//! No step needs Node: the tests replay the committed snapshots and frozen answers, and the replayed PATH holds only
-//! `sh` and `head`, so a stray spawn fails instead of passing.
+//! No step needs external tooling: the tests replay the committed snapshots and frozen answers, and the replayed PATH
+//! holds only `sh` and `head`, so a stray spawn fails instead of passing.
 
 use crate::{head_lines, run, run_in, rust_dir, scratch, strip_ansi};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -244,8 +244,7 @@ fn snapshot_calls() -> Result<BTreeMap<String, usize>, String> {
     Ok(calls)
 }
 
-/// The recorded timings, keyed by test file path. It lives under `rust/` beside the gate that reads it, not in the
-/// JavaScript `tools/` tree that the deletion removes.
+/// The recorded timings, keyed by test file path. It lives under `rust/` beside the gate that reads it.
 fn recorded_timings() -> HashMap<String, f64> {
     let path = crate::rust_dir().join("gate-timings.json");
     fs::read_to_string(path)
@@ -317,26 +316,21 @@ fn write_timings(timings: &HashMap<String, f64>) -> Result<(), String> {
 }
 
 /// The frozen-answer plan: a temp `PATH` holding only `sh` and `head`, and the replay environment. This is what makes
-/// "no Node spawned" structural: there is no node on the path the tests see.
+/// "nothing is spawned" structural: there is no `node` on the path the tests see.
 ///
-/// An inherited LIVE tier (`DFO_ORACLE=live|use|fresh`, the old `tools/gate.mjs --live|--spot|--fresh`) is honoured:
-/// the gate then leaves the caller's environment and PATH alone, because a live run needs `node`. That tier has been
-/// dead since the JavaScript was deleted (`last-js`): no `node` is on PATH and `src/` is gone, so a selected live run
-/// fails loudly rather than answering. The gate still refuses to choose it by itself: with `DFO_ORACLE` unset or
-/// `snapshot`, the frozen replay is what runs.
+/// A live tier (an inherited `DFO_ORACLE=live|use|fresh`) is refused rather than honoured: the reference that tier ran is
+/// gone (`last-js`), so a run that selected it would fail loudly. The gate always replays.
 fn replay_plan() -> (PathBuf, Vec<(String, String)>) {
-    let live = matches!(
+    if matches!(
         std::env::var("DFO_ORACLE").ok().as_deref(),
         Some("live" | "off" | "use" | "fresh")
-    );
-    if live {
-        println!(
-            "       live tier inherited: the tests will try to spawn the JavaScript, which was deleted at `last-js` \
-             (expect failures; unset DFO_ORACLE for the frozen replay)"
+    ) {
+        eprintln!(
+            "       DFO_ORACLE names a live tier the reference can no longer answer; the gate runs the frozen replay \
+             (unset DFO_ORACLE)"
         );
-        return (scratch("live-tier"), Vec::new());
     }
-    let dir = scratch("nonode");
+    let dir = scratch("hermetic");
     for name in ["sh", "head"] {
         let found: Option<PathBuf> = std::env::var_os("PATH").and_then(|p| {
             std::env::split_paths(&p)
@@ -350,7 +344,6 @@ fn replay_plan() -> (PathBuf, Vec<(String, String)>) {
     let stats = dir.join("stats.txt");
     let env = vec![
         ("DFO_ORACLE".to_owned(), "snapshot".to_owned()),
-        ("DFO_CORE_ORACLE".to_owned(), "frozen".to_owned()),
         (
             "DFO_ORACLE_STATS".to_owned(),
             stats.to_string_lossy().into_owned(),
@@ -625,8 +618,8 @@ pub fn clear_tier_env(remove: &mut dyn FnMut(&str)) -> &'static str {
     "vectors: the committed frozen sample (rust/tests/frozen)"
 }
 
-/// The flags and options `gate` implements. Anything else (`--live`, `--spot`, `--fresh`, `--oracle-dir`, ...) is the
-/// JavaScript tier and must fail here, not be silently dropped: `tools/gate.mjs` ran those around this command while the
+/// The flags and options `gate` implements. Anything else (`--live`, `--spot`, `--fresh`, `--oracle-dir`, ...) was part
+/// of the reference tier and must fail here, not be silently dropped: those flags surrounded this command while the
 /// JavaScript existed (`last-js`); they are refused now that it is gone.
 const GATE_FLAGS: [&str; 6] = [
     "quick",
@@ -807,7 +800,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     }
 
     // 5. The tests, one process per test, with the frozen replay in force.
-    let (nonode, mut oracle_env) = replay_plan();
+    let (hermetic, mut oracle_env) = replay_plan();
     // The gate owns the tier: an inherited PLANNERS_SLOW would change what the run proves (and cost minutes).
     std::env::remove_var("PLANNERS_SLOW");
     if slow {
@@ -945,25 +938,14 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     }
 
     // 6. Every stored call of the MANIFEST was asked for. A narrowed run checks only the suites it ran; a full run
-    // must account for every snapshot target (item 4). A LIVE run answers from the JavaScript, so it stores nothing and
-    // there is no coverage to check: say so rather than reading an empty stats file as a total miss.
+    // must account for every snapshot target (item 4).
     if !report.stop() {
-        let stats = nonode.join("stats.txt");
-        let live = oracle_env.is_empty();
-        if live {
-            report.step(
-                "snapshot coverage",
-                true,
-                "skipped: the live tier answered from the JavaScript, not the committed snapshots",
-                "",
-            );
-        } else {
-            let narrowed = quick || !only.is_empty();
-            let (ok, summary, bad) = snapshot_coverage(&stats, &ran, narrowed, slow);
-            report.step("snapshot coverage", ok, &summary, &bad.join("\n"));
-        }
+        let stats = hermetic.join("stats.txt");
+        let narrowed = quick || !only.is_empty();
+        let (ok, summary, bad) = snapshot_coverage(&stats, &ran, narrowed, slow);
+        report.step("snapshot coverage", ok, &summary, &bad.join("\n"));
     }
-    let _ = fs::remove_dir_all(&nonode);
+    let _ = fs::remove_dir_all(&hermetic);
 
     // 7. The tool's OWN command-line tests (item 3). They spawn `cargo`, so they cannot run inside the replay PATH: they
     // are a separate `cargo test -p xtask`. `DFO_XTASK_GATE_NESTED` marks this process as a gate already running them, so

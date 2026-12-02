@@ -1,13 +1,14 @@
 //! The committed CLI answers (`rust/dfo-cli/tests/snapshots/`): the verify, coverage and re-record commands.
 //!
 //! `verify` needs no test binary: it checks each `.snap`'s digest and call count against the MANIFEST and parses the
-//! file. `record`/`check` build every dfo-cli test target, run it with `DFO_ORACLE=record` into a scratch stage, and
-//! assemble one file per target from its sorted `.part` files — the same bytes `tools/snapshots.mjs` assembled.
+//! file. `record`/`check` build every dfo-cli test target, run it with `DFO_ORACLE=record-rust` into a scratch stage, and
+//! assemble one file per target from its sorted `.part` files.
 //!
-//! A re-record from the Rust binary can never produce the same *file* as the JavaScript recorder: the answers are the
-//! same (payload identity), but a gzip container is not (Node zlib writes `XFL=2, OS=3`; miniz writes a different
-//! deflate stream and `OS=255`), and the MANIFEST digest is over the gzip bytes. So `record` compares **decoded** per-test
-//! bytes, rewrites only a file whose payload changed, and leaves every other file and MANIFEST row untouched.
+//! A re-record from the Rust binary can never produce the same *file* as the recorder that wrote the committed answers:
+//! the answers are the same (payload identity), but a gzip container is not (the original zlib wrote `XFL=2, OS=3`;
+//! miniz writes a different deflate stream and `OS=255`), and the MANIFEST digest is over the gzip bytes. So `record`
+//! compares **decoded** per-test bytes, rewrites only a file whose payload changed, and leaves every other file and
+//! MANIFEST row untouched.
 //!
 //! Byte-identical output only ever comes from the `DFO_SNAPSHOT_STAGE` a test binary wrote (the recording run): a record
 //! pass never re-zips an unchanged file.
@@ -191,17 +192,6 @@ pub fn verify() -> Result<String, String> {
     }
 }
 
-/// The recorder a `record` run drives (item 13): the JavaScript until the deletion, the Rust binary after it. The tree
-/// is past the deletion now (`last-js`), so `Javascript` exists only to refuse `--from js` with the reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recorder {
-    /// `DFO_ORACLE=record`: the real JS CLI answers, the committed snapshots' original source. Dead since the JavaScript
-    /// was deleted (`last-js`); kept so `--from js` refuses with its reason instead of vanishing.
-    Javascript,
-    /// `DFO_ORACLE=record-rust`: the Rust binary answers through the same store; usable with no `src/`.
-    Rust,
-}
-
 /// The environment a recording run uses: no game data can reach a snapshot (an empty launcher config, no user data, the
 /// synthetic spellbook), and the stage is a scratch directory.
 ///
@@ -209,13 +199,12 @@ pub enum Recorder {
 /// `DAGGER_USER_DATA` would point the run at the player's saves, `DFO_REAL_SPELLS` at the real book, and a stale
 /// `DFO_SNAPSHOT_DIR`/`DFO_ORACLE_STATS` at the committed answers. `DFO_ORACLE` is set explicitly, so an inherited value
 /// cannot turn the recording back into a replay.
-pub fn record_env(stage: &Path, recorder: Recorder) -> Vec<(String, String)> {
+pub fn record_env(stage: &Path) -> Vec<(String, String)> {
     for name in [
         "DAGGER_USER_DATA",
         "DFO_REAL_SPELLS",
         "DFO_ORACLE_STATS",
         "DFO_SNAPSHOT_DIR",
-        "DFO_CORE_ORACLE",
         "DFO_VECTORS_DIR",
         "DFO_FROZEN_DIR",
         "PLANNERS_SLOW",
@@ -224,13 +213,7 @@ pub fn record_env(stage: &Path, recorder: Recorder) -> Vec<(String, String)> {
     }
     let config = scratch("snapconfig");
     vec![
-        (
-            "DFO_ORACLE".to_owned(),
-            match recorder {
-                Recorder::Javascript => "record".to_owned(),
-                Recorder::Rust => "record-rust".to_owned(),
-            },
-        ),
+        ("DFO_ORACLE".to_owned(), "record-rust".to_owned()),
         (
             "DFO_SNAPSHOT_STAGE".to_owned(),
             stage.to_string_lossy().into_owned(),
@@ -456,15 +439,10 @@ pub fn failing_tests(out: &str) -> Vec<String> {
 /// Run every selected target against the recording harness and assemble its `.part` files. `stage` keeps the parts
 /// (a proof run compares them itself); otherwise the scratch directory is removed.
 ///
-/// With `Recorder::Javascript` every selected target must be green: that is what certifies a stored answer. With
-/// `Recorder::Rust` a target on [`EXPECTED_RUST_DIFFERENCES`] may fail (its test compares the port to the JavaScript by
-/// design, so both sides are the same program now); it is reported and left untouched. Any other failure is returned as
-/// an error, so a genuine defect can never become a silently skipped target.
-fn record_stage(
-    only: &[String],
-    stage: Option<&Path>,
-    recorder: Recorder,
-) -> Result<StageResult, String> {
+/// A target on [`EXPECTED_RUST_DIFFERENCES`] may fail (its test compares the port to the recorded reference by design, so
+/// both sides are the same program now); it is reported and left untouched. Any other failure is returned as an error, so
+/// a genuine defect can never become a silently skipped target.
+fn record_stage(only: &[String], stage: Option<&Path>) -> Result<StageResult, String> {
     let targets = build()?;
     for name in only {
         if !targets.iter().any(|t| &t.name == name) {
@@ -478,7 +456,7 @@ fn record_stage(
         None => scratch("snapshots"),
     };
     let stage = work.clone();
-    let env = record_env(&stage, recorder);
+    let env = record_env(&stage);
     let env_refs: Vec<(&str, &std::ffi::OsStr)> = env
         .iter()
         .map(|(n, v)| (n.as_str(), std::ffi::OsStr::new(v)))
@@ -509,11 +487,7 @@ fn record_stage(
             );
             // Item 2: the decision matches the EXACT failing test names of a target's declared differences. A target
             // whose real defect fails a DIFFERENT test is a `Fail`, never a skip.
-            let expected = if recorder == Recorder::Rust {
-                expected_failures(&target.name)
-            } else {
-                &[][..]
-            };
+            let expected = expected_failures(&target.name);
             let failing = failing_tests(&finished.out);
             match failed_target_decision(expected, &failing, only.contains(&target.name)) {
                 TargetFailure::Skip => {
@@ -678,7 +652,7 @@ fn committed() -> Result<BTreeMap<String, Vec<u8>>, String> {
     Ok(out)
 }
 
-/// The flags and options a `snapshots`/`bless` recording run implements.
+/// The flags and options a `snapshots`/`bless` recording run implements. `--from` takes only `rust`, a no-op spelling.
 pub const SNAPSHOTS_FLAGS: [&str; 0] = [];
 pub const SNAPSHOTS_OPTS: [&str; 5] = ["only", "moved", "reason", "stage", "from"];
 
@@ -708,8 +682,7 @@ pub fn check(args: &crate::Args) -> i32 {
 
 /// `record`: run every target, compare by test, refuse an undeclared move and an idle declaration, then write only the
 /// files whose payload changed (and their MANIFEST rows). `--stage DIR` keeps the raw `.part` files a proof run reads.
-/// `--from rust` records the Rust binary's answers (item 13). `--from js` was the default while `src/` existed; the
-/// JavaScript is gone (`last-js`), so it is refused by [`record`] with that reason and `--from rust` is the only recorder.
+/// The Rust binary is the only recorder; `--from rust` is accepted as a no-op spelling.
 pub fn record(args: &crate::Args, check_only: bool) -> i32 {
     if let Err(why) = args.validate("snapshots", &SNAPSHOTS_FLAGS, &SNAPSHOTS_OPTS, 1) {
         eprintln!("snapshots: {why}");
@@ -718,20 +691,11 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
     let only = args.list("only");
     let declared = args.list("moved");
     let reason = args.opt("reason");
-    let recorder = match args.opt("from").as_deref() {
-        None | Some("js") => Recorder::Javascript,
-        Some("rust") => Recorder::Rust,
-        Some(other) => {
-            eprintln!("snapshots: --from wants `js` or `rust`, got {other:?}");
+    if let Some(other) = args.opt("from") {
+        if other != "rust" {
+            eprintln!("snapshots: --from wants `rust` (the Rust binary is the only recorder), got {other:?}");
             return 2;
         }
-    };
-    if recorder == Recorder::Javascript && !crate::js_present() {
-        eprintln!(
-            "snapshots: --from js needs src/save.js (the JavaScript was deleted); re-record from the Rust binary \
-             with `--from rust`"
-        );
-        return 2;
     }
     if !declared.is_empty() && reason.as_deref().is_none_or(|r| r.starts_with("--")) {
         eprintln!("--moved needs --reason <changelog id>");
@@ -748,7 +712,7 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
             return 2;
         }
     }
-    let recorded = match record_stage(&only, stage.as_deref(), recorder) {
+    let recorded = match record_stage(&only, stage.as_deref()) {
         Ok(recorded) => recorded,
         Err(why) => {
             eprintln!("{why}");
@@ -758,7 +722,7 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
     let StageResult { fresh, skipped } = recorded;
     if !skipped.is_empty() {
         println!(
-            "{} target(s) left at their committed JavaScript answers: {}",
+            "{} target(s) left at their committed reference answers: {}",
             skipped.len(),
             skipped.join(", ")
         );
@@ -814,15 +778,13 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
         return i32::from(!diff.moved.is_empty() || !diff.added.is_empty() || !skipped.is_empty());
     }
     let names = |target: &str, test: &str, d: &str| d == target || d == format!("{target}::{test}");
-    let plan = plan_write(recorder, &diff, &declared, &names);
+    let plan = plan_write(&diff, &declared, &names);
     if let Some(refusal) = &plan.refusal {
         eprintln!("{refusal}");
         return 1;
     }
-    // Item 1: the JavaScript recorder REFUSES an undeclared move (that is what certifies a stored answer). The Rust
-    // recorder cannot prove parity, so instead of refusing it reports the undeclared moves and KEEPS their committed
-    // bytes (write only takes the declared and new tests), which is what makes `--from rust` usable for one intended
-    // change.
+    // The Rust recorder cannot prove parity, so it reports the undeclared moves and KEEPS their committed bytes (write
+    // only takes the declared and new tests), which is what makes a recording run usable for one intended change.
     if !plan.undeclared.is_empty() {
         println!(
             "{} undeclared answer(s) keep their committed bytes (declare one with --moved <target>::<test> to re-record \
@@ -861,11 +823,9 @@ pub struct WritePlan {
     pub refusal: Option<String>,
 }
 
-/// The decision for one record run (item 1): the JavaScript recorder refuses any undeclared move; the Rust recorder keeps
-/// the undeclared moves' committed bytes and writes only declared/new ones. A declaration that moved nothing is refused
-/// for both (an idle `--moved` is a mistake, not a no-op).
+/// The decision for one record run: the recorder keeps the undeclared moves' committed bytes and writes only
+/// declared/new ones. A declaration that moved nothing is refused (an idle `--moved` is a mistake, not a no-op).
 pub fn plan_write(
-    recorder: Recorder,
     diff: &Diff,
     declared: &[String],
     names: &dyn Fn(&str, &str, &str) -> bool,
@@ -881,14 +841,7 @@ pub fn plan_write(
         .iter()
         .filter(|d| !diff.moved.iter().any(|(t, test, _)| names(t, test, d)))
         .collect();
-    let refusal = if !undeclared.is_empty() && recorder == Recorder::Javascript {
-        let targets: BTreeSet<&str> = undeclared.iter().map(|(t, _, _)| t.as_str()).collect();
-        Some(format!(
-            "refused, nothing written: {} stored answers would move without being declared. If the change is intended, --moved {} --reason <changelog id>",
-            undeclared.len(),
-            targets.into_iter().collect::<Vec<_>>().join(",")
-        ))
-    } else if !idle.is_empty() {
+    let refusal = if !idle.is_empty() {
         Some(format!(
             "refused, nothing written: declared to move but did not: {}",
             idle.iter()
@@ -1164,10 +1117,10 @@ mod tests {
         );
     }
 
-    /// Item 1: `--from rust` keeps the committed bytes of an undeclared move and plans to write the declared one; the JS
-    /// recorder refuses the undeclared move. This exercises record's own decision (`plan_write`), not merge_target alone.
+    /// A declared move is written and an undeclared one keeps its committed bytes; this exercises record's own decision
+    /// (`plan_write`), not merge_target alone.
     #[test]
-    fn the_rust_recorder_keeps_undeclared_moves_while_the_js_recorder_refuses() {
+    fn a_declared_move_is_written_and_an_undeclared_one_is_kept() {
         let diff = Diff {
             moved: vec![
                 (
@@ -1182,29 +1135,16 @@ mod tests {
         let names = |t: &str, test: &str, d: &str| d == t || d == format!("{t}::{test}");
         let declared = ["cli_spell::declared_test".to_owned()];
 
-        // Rust: only the declared move is written; the other is kept, not refused.
-        let rust = plan_write(Recorder::Rust, &diff, &declared, &names);
-        assert!(rust.refusal.is_none(), "{:?}", rust.refusal);
-        assert_eq!(rust.declared_moves, 1);
-        assert_eq!(rust.undeclared.len(), 1);
-        assert_eq!(rust.undeclared[0].1, "other_test");
+        // Only the declared move is written; the other is kept, not refused.
+        let plan = plan_write(&diff, &declared, &names);
+        assert!(plan.refusal.is_none(), "{:?}", plan.refusal);
+        assert_eq!(plan.declared_moves, 1);
+        assert_eq!(plan.undeclared.len(), 1);
+        assert_eq!(plan.undeclared[0].1, "other_test");
 
-        // JavaScript: the same undeclared move is a refusal.
-        let js = plan_write(Recorder::Javascript, &diff, &declared, &names);
-        assert!(js
-            .refusal
-            .as_deref()
-            .is_some_and(|r| r.starts_with("refused, nothing written")));
-        assert_eq!(js.declared_moves, 1);
-
-        // An idle declaration is a refusal for both recorders.
+        // An idle declaration is a refusal.
         let idle = ["cli_spell::nothing".to_owned()];
-        assert!(plan_write(Recorder::Rust, &diff, &idle, &names)
-            .refusal
-            .is_some());
-        assert!(plan_write(Recorder::Javascript, &diff, &idle, &names)
-            .refusal
-            .is_some());
+        assert!(plan_write(&diff, &idle, &names).refusal.is_some());
     }
 
     /// Item 1 end to end through the write: a declared test takes fresh bytes, an undeclared one keeps committed bytes.

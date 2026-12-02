@@ -3,8 +3,6 @@
 //! `tests/probe_oracle.mjs` built capture-shaped documents (never a real capture), called the JS module and printed one
 //! line per case; its answer is committed to `rust/tests/frozen/oracle/probe.txt.gz` and each line is replayed here
 //! through the port and compared token for token. A missing, corrupt or short answer fails the test, never skips it.
-//! `DFO_CORE_ORACLE=live` would spawn the script again, but that tier died with the JavaScript (`last-js`): the script
-//! and `node` are gone, so it fails loudly instead of answering.
 
 mod common;
 
@@ -14,9 +12,9 @@ use dfo_core::{
 };
 use std::collections::BTreeMap;
 
-/// The oracle's lines: the committed answer, or the live script under `DFO_CORE_ORACLE=live`.
+/// The oracle's lines: the committed answer, verified against its MANIFEST.
 fn oracle_lines() -> Vec<String> {
-    common::oracle::oracle_lines("probe", "tests/probe_oracle.mjs")
+    common::oracle::oracle_lines("probe")
 }
 
 fn parse(token: &str) -> Value {

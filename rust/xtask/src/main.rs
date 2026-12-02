@@ -2,10 +2,10 @@
 //!
 //! ```
 //! cargo xtask gate [--quick]           fmt, clippy, generated lock, frozen sample/oracle, snapshots, tests, coverage
-//! cargo xtask bless [--from js|rust] [--only a,b] [--moved a,b::test --reason ID]   re-record the CLI snapshots
-//! cargo xtask snapshots [verify|record|check] [--from js|rust] [--only a,b] [--moved a,b::test --reason ID]
+//! cargo xtask bless [--only a,b] [--moved a,b::test --reason ID]   re-record the CLI snapshots from the Rust binary
+//! cargo xtask snapshots [verify|record|check] [--only a,b] [--moved a,b::test --reason ID]
 //! cargo xtask data [--check|--lock --reason ID]   the generated table manifest (sha256 per file, provenance)
-//! cargo xtask dist [--check|--update]  the dist pin records (chunk, sha256, version) and the citations that use them
+//! cargo xtask dist                     the dist pin records (chunk, sha256, version) and the citations that use them
 //! cargo xtask frozen [--check|--update --reason ID] [--oracle] [--allow-fewer] [--lock]
 //! cargo xtask mutate <file> --tests a,b [--count N] [--seed S] [--lines a-b,c] [--jobs J] [--timeout S] [--max-mem SIZE]
 //! cargo xtask --help
@@ -15,7 +15,7 @@
 //! the replay PATH holds only `sh` and `head`, so a stray spawn fails instead of passing.
 //!
 //! Every command validates its own command line (`Args::validate`) and refuses an option it does not implement, so a
-//! JavaScript-tier flag such as `--live` fails loudly instead of changing nothing.
+//! removed option such as `--live` fails loudly instead of changing nothing.
 
 use xtask::{dist, gate, manifests, mutate, snapshots, Args};
 
@@ -26,7 +26,6 @@ const DATA_FLAGS: [&str; 3] = ["check", "lock", "hand-edited"];
 const DATA_OPTS: [&str; 1] = ["reason"];
 const FROZEN_FLAGS: [&str; 5] = ["check", "update", "oracle", "allow-fewer", "lock"];
 const FROZEN_OPTS: [&str; 1] = ["reason"];
-const DIST_FLAGS: [&str; 2] = ["check", "update"];
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -51,11 +50,9 @@ fn main() {
         "snapshots" => snapshots_command(&args),
         "data" => data_command(&args),
         "dist" => {
-            if let Err(why) = args.validate("dist", &DIST_FLAGS, &[], 0) {
+            if let Err(why) = args.validate("dist", &[], &[], 0) {
                 eprintln!("dist: {why}");
                 2
-            } else if args.flag("update") {
-                report(dist::update())
             } else {
                 report(dist::check())
             }

@@ -1899,22 +1899,21 @@ tests' PATH, so nothing in the CLI suite spawns Node.
 ```
 cargo xtask gate                         # replay: no `node` on the tests' PATH, and every stored call must be used
 cargo xtask gate --full                  # the same, plus the opt-in PLANNERS_SLOW suites
-cargo xtask bless --from rust            # re-record from the Rust binary
-cargo xtask snapshots check --from rust  # the same pass, writing nothing: fails if a stored answer would differ
-cargo xtask bless --from rust --moved cli_scale,cli_spell::<test> --reason <changelog id>
+cargo xtask bless                        # re-record from the Rust binary
+cargo xtask snapshots check              # the same pass, writing nothing: fails if a stored answer would differ
+cargo xtask bless --moved cli_scale,cli_spell::<test> --reason <changelog id>
 ```
 
-`--from rust` (`DFO_ORACLE=record-rust` in the harness) runs the Rust binary through the same store: it is the only
-recorder now, and it re-records an INTENDED Rust behaviour change. It proves the store's contents, not parity with the
-reference — the old answers are gone, so every move needs `--moved` and a reason. `--from js` names a recorder that
-needs `src/save.js` and now fails with a message saying so.
+The Rust binary (`DFO_ORACLE=record-rust` in the harness) is the only recorder, and it re-records an INTENDED Rust
+behaviour change. It proves the store's contents, not parity with the reference — the old answers are gone, so every move
+needs `--moved` and a reason. `--from rust` is accepted as a no-op spelling.
 
-- Both write only a changed decoded payload, so a run over an unchanged tree changes no file (the payload-identity proof
-  in `rust/xtask/tests/cli.rs`).
+- A run writes only a changed decoded payload, so an undeclared move keeps its committed bytes and a run over an
+  unchanged tree changes no file (the proof in `rust/xtask/tests/cli.rs`).
 - `record` writes only after every test of every selected target passed, so a stored answer agreed with the Rust binary
   (or with the test's own expectation of a deliberate difference). No test run writes the committed files.
-- A changed or removed answer is refused unless `--moved` names it and `--reason` says why; a name under which nothing
-  moved is refused too. New tests need no declaration. The reason is kept in the `MANIFEST`.
+- A declared changed or removed answer is rewritten; a `--moved` name under which nothing moved is refused. New tests
+  need no declaration. The reason is kept in the `MANIFEST`.
 - A call is identified by test name and call number; its argv, cwd, extra env, stdin and fixture contents must match.
 - Two recordings of the same tree produce the same PAYLOAD, not the same file: the answers replay identically, but the
   gzip container is the recorder's (`flate2`'s `OS=255`, where the original recorder's was Node zlib's `XFL=2, OS=3`), and
@@ -1934,6 +1933,18 @@ needs `src/save.js` and now fails with a message saying so.
   replayed by `tests/common/oracle.rs`; `cargo xtask frozen --oracle` checks them against their MANIFEST). The
   `HOME`-unset save listing is a host-dependent answer: the replay asserts the frozen relation instead (unset reads the
   OS user database's home, never the working directory).
+
+## Known gaps in the test evidence
+
+The reference is committed rather than run, so these proofs are gone for good (no Rust-reachable form):
+
+- comparing a **new** input with the upstream game, for every oracle suite above;
+- the vendored hash/tamper/parity checks and the differential harness's own negative controls (the comparator that
+  detects a drift is itself deleted);
+- `invariants.test.js`'s two oracle cases (the skill boundaries are pinned as 100/108/140 instead) and `rng.test.js`'s
+  two source scans (no `Math.random`/`Date.now`/`crypto.` in the former JavaScript).
+
+Everything else the suite asserts is a local invariant or a frozen answer; see "Vectors: what is proven" above.
 
 ## Plan after R2 (historical: every step shipped, kept as the record)
 

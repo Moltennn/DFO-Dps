@@ -1,25 +1,14 @@
-// The committed answers of the three dfo-core JS oracles, replayed without Node.
+// The committed answers of the three dfo-core reference oracles, replayed without Node.
 //
 // `tests/planner_oracle.mjs`, `tests/probe_oracle.mjs` and `tests/sidebar_oracle.mjs` were run while the JavaScript
 // (`src/`, `vendor/`, the scripts) still existed; their stdout is stored gzip -9 in `rust/tests/frozen/oracle/` and
 // pinned by that directory's MANIFEST (gzip sha256, raw sha256, size and line count). The answers are the record now:
 // `cargo xtask frozen --oracle` verifies them and `--update` re-derives the rows from the committed `.txt.gz`.
 //
-//! `DFO_CORE_ORACLE=live` makes a test spawn the script again. That tier is dead since the JavaScript was deleted
-//! (`last-js`): the scripts and `node` are gone, so a live run fails loudly instead of answering. The default reads the
-//! frozen answer, so the suite needs no Node. A missing file, a corrupt gzip, a digest or count mismatch, or a short
-//! answer is a hard failure, never a skip.
+//! A missing file, a corrupt gzip, a digest or count mismatch, or a short answer is a hard failure, never a skip.
 
 use std::fs;
 use std::io::Read;
-use std::process::Command;
-
-/// The repository root: this crate lives at `<repo>/rust/dfo-core`.
-fn repo_root() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-}
 
 fn oracle_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -231,44 +220,7 @@ pub fn frozen_oracle(name: &str) -> Vec<String> {
     })
 }
 
-/// The live script's answer (`DFO_CORE_ORACLE=live`): a missing `node` fails the test, never skips it. That tier is dead
-/// since the JavaScript was deleted (`last-js`), so the failure names the missing script rather than looking like a bug.
-pub fn live_oracle(script: &str) -> Vec<String> {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(script);
-    assert!(
-        path.exists(),
-        "DFO_CORE_ORACLE=live needs the JavaScript oracle script {path:?}, which was deleted at the `last-js` tag; \
-         unset DFO_CORE_ORACLE to replay the frozen answers"
-    );
-    let out = Command::new("node")
-        .arg(&path)
-        .current_dir(repo_root())
-        .output()
-        .unwrap_or_else(|e| {
-            panic!(
-                "DFO_CORE_ORACLE=live needs node to run {path:?}: {e}; unset it to replay the frozen answers"
-            )
-        });
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "oracle {path:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout)
-        .unwrap_or_else(|e| panic!("{}: answer is not UTF-8: {e}", path.display()))
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-/// One oracle's lines: the committed answer by default, the live JS under `DFO_CORE_ORACLE=live` (or `frozen` to force
-/// the committed one). An unknown value fails loudly rather than silently choosing a tier.
-pub fn oracle_lines(name: &str, script: &str) -> Vec<String> {
-    match std::env::var("DFO_CORE_ORACLE").ok().as_deref() {
-        None | Some("frozen") => frozen_oracle(name),
-        Some("live") => live_oracle(script),
-        Some(other) => panic!("DFO_CORE_ORACLE={other:?}: expected `frozen` or `live`"),
-    }
+/// One oracle's lines: the committed answer, verified against its MANIFEST.
+pub fn oracle_lines(name: &str) -> Vec<String> {
+    frozen_oracle(name)
 }

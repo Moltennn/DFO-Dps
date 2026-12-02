@@ -55,6 +55,19 @@ fn usage_error(root: &std::path::Path, args: &[&str], needle: &str) {
 }
 
 #[test]
+fn version_prints_the_crate_version_and_exits_0() {
+    // A binary release is identified by `dfo-forge --version`; the version is the crate's, so the two cannot drift.
+    let root = empty_root("version");
+    let out = run(&root, &["--version"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert_eq!(
+        stdout.trim_end(),
+        format!("dfo-forge {}", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
 fn an_unknown_target_exits_2_and_lists_the_valid_names() {
     let root = empty_root("target");
     usage_error(

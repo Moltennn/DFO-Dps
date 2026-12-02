@@ -2,26 +2,22 @@
 //!
 //! A fact read off a shipped, minified build is cited `dist:<chunk>:<sha16>:<offset>@<version>` and is valid only where
 //! a pin record lists that chunk, its sha256 and its version. `rust/dfo-core/tests/ported_dist_pins.rs` enforces the
-//! citations; this command maintains the records and repeats the check so a failure names the file without a test run.
-//!
-//! `--update` copies `vendor/dist-pins/<version>.json` into `rust/dist-pins/` byte for byte — the record is a verbatim
-//! copy of the vendor's, never regenerated (see `rust/BUILD-14631.md`). Without `vendor/` the records are final.
+//! citations; this command repeats the check so a failure names the file without a test run. The records are final: the
+//! vendored copy they were taken from went with the JavaScript at `last-js`.
 
-use crate::{head_lines, repo_root, rust_dir};
+use crate::repo_root;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// One pin record: its version and `chunk -> sha256`.
 struct Record {
-    file: PathBuf,
     version: String,
     chunks: BTreeMap<String, String>,
 }
 
-fn records() -> Result<Vec<Record>, String> {
-    let dir = rust_dir().join("dist-pins");
-    let mut paths: Vec<PathBuf> = fs::read_dir(&dir)
+fn records(dir: &Path) -> Result<Vec<Record>, String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .flatten()
         .map(|e| e.path())
@@ -60,11 +56,7 @@ fn records() -> Result<Vec<Record>, String> {
         if chunks.is_empty() {
             return Err(format!("{}: no pinned chunks", path.display()));
         }
-        out.push(Record {
-            file: path,
-            version,
-            chunks,
-        });
+        out.push(Record { version, chunks });
     }
     if out.is_empty() {
         return Err(format!("no pin records under {}", dir.display()));
@@ -76,7 +68,7 @@ fn records() -> Result<Vec<Record>, String> {
 fn is_text(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
-        Some("rs" | "md" | "mjs" | "js" | "json")
+        Some("rs" | "md" | "json")
     )
 }
 
@@ -158,28 +150,11 @@ fn citations(file: &Path, text: &str) -> Vec<Cite> {
     out
 }
 
-/// `dist --check`: the records parse, the vendored copy (while `vendor/` exists — it does not in this tree; it went with
-/// the JavaScript at `last-js`) is byte-identical, and every citation resolves to a pinned chunk.
+/// `dist --check`: the records parse, and every citation resolves to a pinned chunk.
 pub fn check() -> Result<String, String> {
-    let records = records()?;
+    let dir = crate::rust_dir().join("dist-pins");
+    let records = records(&dir)?;
     let mut bad = Vec::new();
-    for record in &records {
-        let vendor = repo_root()
-            .join("vendor")
-            .join("dist-pins")
-            .join(record.file.file_name().unwrap_or_default());
-        if vendor.exists() {
-            let a = fs::read(&record.file).unwrap_or_default();
-            let b = fs::read(&vendor).unwrap_or_default();
-            if a != b {
-                bad.push(format!(
-                    "{}: not byte-identical to {}",
-                    record.file.display(),
-                    vendor.display()
-                ));
-            }
-        }
-    }
     let mut files = Vec::new();
     collect(&repo_root(), &mut files);
     let mut cites = Vec::new();
@@ -227,54 +202,6 @@ pub fn check() -> Result<String, String> {
         ))
     } else {
         Err(bad.join("\n"))
-    }
-}
-
-/// `dist --update`: copy each vendored pin record into `rust/dist-pins/`, byte for byte.
-pub fn update() -> Result<String, String> {
-    let vendor = repo_root().join("vendor").join("dist-pins");
-    if !vendor.exists() {
-        return Err(format!(
-            "{}: the vendored records are gone; the copies under rust/dist-pins/ are final (see rust/BUILD-14631.md)",
-            vendor.display()
-        ));
-    }
-    let target = rust_dir().join("dist-pins");
-    fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-    let mut copied = 0;
-    for entry in fs::read_dir(&vendor)
-        .map_err(|e| format!("{}: {e}", vendor.display()))?
-        .flatten()
-    {
-        if entry.path().extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let to = target.join(entry.file_name());
-        fs::copy(entry.path(), &to).map_err(|e| format!("{}: {e}", to.display()))?;
-        copied += 1;
-        println!("copied {}", to.display());
-    }
-    Ok(format!(
-        "{copied} record(s) copied verbatim into {}",
-        target.display()
-    ))
-}
-
-pub fn run(args: &crate::Args) -> i32 {
-    let result = if args.flag("update") || args.flag("write") {
-        update()
-    } else {
-        check()
-    };
-    match result {
-        Ok(text) => {
-            println!("{text}");
-            0
-        }
-        Err(why) => {
-            eprintln!("dist: {}", head_lines(&why, 40));
-            1
-        }
     }
 }
 

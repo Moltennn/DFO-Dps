@@ -8,9 +8,8 @@
 //! rather than passing an `assert_ne!`.
 //!
 //! The answer is frozen because the JavaScript was removed (`last-js`), and a missing, corrupt or short answer fails the
-//! test: a skipped differential proves nothing. `DFO_CORE_ORACLE=live` would spawn the script again, but that tier is
-//! dead: the script and `node` are gone, so it fails loudly instead of answering. `shortlistLoadouts` samples 1,000
-//! fights per row and lives in `tests/planner_shortlist.rs`.
+//! test: a skipped differential proves nothing. `shortlistLoadouts` samples 1,000 fights per row and lives in
+//! `tests/planner_shortlist.rs`.
 //!
 //! Sites this file is built to kill, one per `git show 311c991` hunk:
 //!   maxprofile.rs  `scenario`, `run_args`, `evaluated`'s cache key, `max_character`        (legal, frontier, max, run)
@@ -33,9 +32,9 @@ use dfo_core::spells::{spells_by_index_map, Spellbook};
 use dfo_core::value::Value::{self, Arr, Num, Str};
 use std::collections::BTreeMap;
 
-/// The oracle's lines: the committed answer, or the live script under `DFO_CORE_ORACLE=live`.
+/// The oracle's lines: the committed answer, verified against its MANIFEST.
 fn oracle_lines() -> Vec<String> {
-    common::oracle::oracle_lines("planner", "tests/planner_oracle.mjs")
+    common::oracle::oracle_lines("planner")
 }
 
 fn s(text: &str) -> Value {

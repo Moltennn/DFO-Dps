@@ -7,7 +7,7 @@
 //! it and fails if an id, its title or a quoted piece of its evidence goes missing, so removing a waiver is noticed. The
 //! `test/*.test.js` names in that text are historical (the JS suite at the revision that still had it). The oracle halves
 //! of those JS tests (the vendored `applyHit` replay, the 250,000-blow upstream sample) cannot be ported; they are
-//! listed as lost in `rust/PORTED-TESTS.md`.
+//! listed in `rust/README.md` ("Known gaps in the test evidence").
 
 mod ported_common;
 

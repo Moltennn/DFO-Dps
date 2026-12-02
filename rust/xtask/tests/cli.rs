@@ -74,15 +74,13 @@ fn the_mutator_lists_candidates_for_a_real_file() {
     let (ok, text) = xtask(&["mutate", "round.rs", "--list"]);
     assert!(ok, "{text}");
     assert!(text.contains("candidate mutants in round.rs"), "{text}");
-    std::fs::write("/tmp/opencode/mut-rust.txt", &text).ok();
 }
 
-/// The candidate list is the JavaScript tool's list: same count, same order for the same seed, same spans.
+/// The candidate list is the original tool's list: same count, same order for the same seed, same spans.
 #[test]
-fn the_mutator_lists_the_javascript_tools_mutants() {
+fn the_mutator_lists_the_round_file_mutants() {
     let (ok, text) = xtask(&["mutate", "round.rs", "--list", "--seed", "1"]);
     assert!(ok, "{text}");
-    std::fs::write("/tmp/opencode/mut-rust-seed1.txt", &text).ok();
     let first = text
         .lines()
         .find(|l| l.contains("candidate mutants"))
@@ -206,12 +204,15 @@ fn the_manifest_updates_need_a_reason() {
     assert!(text.contains("--reason"), "{text}");
 }
 
-/// Item 13: a recorder value that is neither `js` nor `rust` is refused by name.
+/// A recorder value other than `rust` is refused by name: the Rust binary is the only recorder.
 #[test]
 fn a_bad_from_value_is_refused() {
     let (ok, text) = xtask(&["snapshots", "record", "--from", "python"]);
     assert!(!ok, "{text}");
-    assert!(text.contains("--from wants `js` or `rust`"), "{text}");
+    assert!(
+        text.contains("--from wants `rust`"),
+        "the refusal names the only recorder:\n{text}"
+    );
 }
 
 /// The whole quick tier: fmt, clippy, the manifests, the snapshots, the suite and its coverage.
@@ -219,7 +220,6 @@ fn a_bad_from_value_is_refused() {
 #[ignore]
 fn the_quick_gate_passes() {
     let (ok, text) = xtask(&["gate", "--quick"]);
-    std::fs::write("/tmp/opencode/gate-quick.log", &text).ok();
     assert!(ok, "{text}");
     assert!(text.contains("GATE PASSED"), "{text}");
     assert!(text.contains("snapshot coverage"), "{text}");
@@ -231,7 +231,6 @@ fn the_quick_gate_passes() {
 #[ignore]
 fn the_full_gate_passes() {
     let (ok, text) = xtask(&["gate"]);
-    std::fs::write("/tmp/opencode/gate-full.log", &text).ok();
     assert!(ok, "{text}");
     assert!(text.contains("GATE PASSED"), "{text}");
     assert!(text.contains("snapshot coverage"), "{text}");
@@ -255,7 +254,6 @@ fn a_capped_mutation_sweep_on_one_file() {
         "4G",
     ]);
     assert!(ok, "{text}");
-    std::fs::write("/tmp/opencode/mutate-one.log", &text).ok();
     assert!(text.contains("file unchanged: true"), "{text}");
     assert!(text.contains("cap 4096 MiB per worker"), "{text}");
     assert!(
@@ -265,55 +263,20 @@ fn a_capped_mutation_sweep_on_one_file() {
     assert!(text.contains("0 survived"), "{text}");
 }
 
-/// The payload-identity proof (stage D step 3), run while the JavaScript still existed: re-record every CLI snapshot
-/// from the Rust binary and compare it with the committed JavaScript-recorded file **by decoded payload**. No move and
-/// no add meant every stored answer is the same text; the file bytes were not compared because a gzip container is not
-/// portable between recorders (Node zlib writes one, `flate2` another), and the MANIFEST digests the container.
-///
-/// The proof DIED with the JavaScript (`last-js`): `snapshots check` without `--from rust` refuses because `src/save.js`
-/// is gone, and `--from rust` cannot reproduce the reference's answers byte for byte (the program name alone differs,
-/// `dfo-forge` vs `dfo-dps`). What still holds, and is what this test now checks, is the deletion's own promise: the
-/// JavaScript recorder refuses with a reason naming `src/save.js`, instead of failing on a missing file or, worse,
-/// silently recording the Rust binary under the JS recorder's name. `#[ignore]`d because it spawns the `xtask` binary.
-#[test]
-#[ignore]
-fn the_javascript_recorder_refuses_after_the_deletion() {
-    let dir = snapshots_dir();
-    let before = fingerprint(&dir);
-    let (ok, text) = xtask(&["snapshots", "check"]);
-    std::fs::write("/tmp/opencode/snapshots-check.log", &text).ok();
-    assert!(
-        !ok,
-        "`snapshots check` must refuse without --from rust now that src/ is gone:\n{text}"
-    );
-    assert!(
-        text.contains("--from js needs src/save.js"),
-        "the refusal must name the missing JavaScript, not fail obscurely:\n{text}"
-    );
-    let after = fingerprint(&dir);
-    assert_eq!(
-        before, after,
-        "a refused `snapshots check` wrote to the snapshot tree"
-    );
-}
-
-/// Item 13: the Rust recorder (`--from rust`, the mode that survives the JavaScript deletion) never writes on an
-/// unchanged tree. It cannot produce the same answers as the JavaScript (the product name alone differs, `dfo-forge` vs
-/// `dfo-dps`), so its first pass legitimately reports moves; the guarantee is that an UNDECLARED move writes nothing and
-/// the tree keeps every committed byte. A declared change is what writes, and only the files whose payload moved.
+/// The payload-identity guarantee, kept without the reference: a recording run over an unchanged tree never writes. It
+/// cannot reproduce the committed bytes (the program name alone differs, `dfo-forge` vs `dfo-dps`), so its pass
+/// legitimately reports moves; the promise is that an UNDECLARED move writes nothing and the tree keeps every committed
+/// byte. A declared change is what writes, and only the files whose payload moved.
 #[test]
 #[ignore]
 fn a_rust_recording_on_an_unchanged_tree_changes_no_file() {
     let dir = snapshots_dir();
     let before = fingerprint(&dir);
-    let (ok, text) = xtask(&["snapshots", "record", "--from", "rust"]);
-    std::fs::write("/tmp/opencode/snapshots-record-rust.log", &text).ok();
-    // An undeclared move is refused, so the run exits 1 — that is the guarantee, not a failure.
+    let (_, text) = xtask(&["snapshots", "record", "--from", "rust"]);
     assert!(
-        text.contains("refused, nothing written"),
-        "the Rust recorder must refuse undeclared moves:\n{text}"
+        text.contains("keep their committed bytes") || text.contains("no file changed"),
+        "the Rust recorder must keep undeclared moves:\n{text}"
     );
-    let _ = ok;
     let after = fingerprint(&dir);
     assert_eq!(
         before, after,
@@ -321,8 +284,8 @@ fn a_rust_recording_on_an_unchanged_tree_changes_no_file() {
     );
 }
 
-/// Item 13: the Rust recorder never writes to the tree even when asked to stage, and its staging pass leaves the
-/// committed bytes untouched. That is what makes `--from rust` safe to run after the JavaScript is gone.
+/// The Rust recorder never writes to the tree even when asked to stage, and its staging pass leaves the committed bytes
+/// untouched. That is what makes a recording run safe.
 #[test]
 #[ignore]
 fn a_staged_rust_recording_leaves_the_tree_untouched() {
@@ -338,10 +301,9 @@ fn a_staged_rust_recording_leaves_the_tree_untouched() {
         "--stage",
         stage.to_str().expect("utf-8 stage"),
     ]);
-    std::fs::write("/tmp/opencode/snapshots-rust-stage.log", &text).ok();
     assert!(
-        text.contains("refused, nothing written") || ok,
-        "the staging pass must refuse undeclared moves or succeed:\n{text}"
+        text.contains("keep their committed bytes") || ok,
+        "the staging pass must keep undeclared moves or succeed:\n{text}"
     );
     assert_eq!(
         fingerprint(&dir),

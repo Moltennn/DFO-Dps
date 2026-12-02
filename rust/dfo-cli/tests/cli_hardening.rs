@@ -595,60 +595,42 @@ fn a_corrupt_save_is_an_error_not_a_panic() {
 #[test]
 fn a_closed_stdout_keeps_the_js_exit_status() {
     // `| head -c1`: Node's `console.log` swallowed the write error and kept its status; a `print!` would panic on the
-    // broken pipe. Both CLIs answer 0 here. The JS command string is part of the call's identity, so the recorded
-    // answer still names the JavaScript CLI it came from, at `last-js`; nothing runs it here.
+    // broken pipe. Both CLIs answer 0 here. The reference command string is part of the recorded call's identity, so the
+    // stored answer still names the JavaScript CLI it came from, at `last-js`; nothing runs it here.
     let root = temp_root("pipe");
-    let js = common::repo_root().join("bin").join("dfo-dps.js");
     let rust = env!("CARGO_BIN_EXE_dfo-forge");
-    for (js_side, command) in [
-        (true, format!("node {} rank", js.display())),
-        (false, format!("{rust} rank")),
-    ] {
-        let output = if js_side {
-            // The recorded answer replays by default. Under `DFO_ORACLE=record-rust` the Rust binary runs the same
-            // pipeline (this test's subject is the broken pipe, not the JS), so the recorder has an answer to store.
-            common::js_custom_rust(
-                &root,
-                &root,
-                &["| head -c1", "rank"],
-                &["rank", "--theory", "--top", "1000", "--json"],
-                &[],
-                &|| {
-                    std::process::Command::new("sh")
-                        .arg("-c")
-                        .arg(format!(
-                            "{command} --theory --top 1000 --json | head -c1 >/dev/null; exit ${{PIPESTATUS[0]}}"
-                        ))
-                        .current_dir(&root)
-                        .env("HOME", common::home_root())
-                        .env("DAGGER_USER_DATA", &root)
-                        .output()
-                        .expect("the pipeline runs")
-                },
-            )
-        } else {
-            std::process::Command::new("sh")
-                .arg("-c")
-                .arg(format!(
-                    "{command} --theory --top 1000 --json | head -c1 >/dev/null; exit ${{PIPESTATUS[0]}}"
-                ))
-                .current_dir(&root)
-                .env("HOME", common::home_root())
-                .env("DAGGER_USER_DATA", &root)
-                .output()
-                .expect("the pipeline runs")
-        };
-        assert_eq!(
-            output.status.code(),
-            Some(0),
-            "{command}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            !String::from_utf8_lossy(&output.stderr).contains("panicked"),
-            "{command}: no panic report"
-        );
-    }
+    let pipeline = || {
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "{rust} rank --theory --top 1000 --json | head -c1 >/dev/null; exit ${{PIPESTATUS[0]}}"
+            ))
+            .current_dir(&root)
+            .env("HOME", common::home_root())
+            .env("DAGGER_USER_DATA", &root)
+            .output()
+            .expect("the pipeline runs")
+    };
+    // The recorded reference answer replays by default. A recording run stores this pipeline's answer, which runs the
+    // Rust binary now (this test's subject is the broken pipe, not the reference), so the recorder has an answer.
+    let want = common::js_custom(&root, &root, &["| head -c1", "rank"], &[], &pipeline);
+    assert_eq!(
+        want.status.code(),
+        Some(0),
+        "recorded: {}",
+        String::from_utf8_lossy(&want.stderr)
+    );
+    let got = pipeline();
+    assert_eq!(
+        got.status.code(),
+        Some(0),
+        "rust: {}",
+        String::from_utf8_lossy(&got.stderr)
+    );
+    assert!(
+        !String::from_utf8_lossy(&got.stderr).contains("panicked"),
+        "no panic report"
+    );
     fs::remove_dir_all(&root).expect("cleanup");
 }
 
@@ -661,27 +643,18 @@ fn a_closed_stdout_keeps_the_js_exit_status() {
 ///
 /// The expectation cannot be built by running with `HOME` set to the OS home: `std::env::home_dir()` consults `HOME`
 /// first, so that would replay the same host listing the code under test reads. Frozen instead: the card's own shape and
-/// the plant's absence; only a live run may also compare the host listing with the JS.
+/// the plant's absence.
 #[test]
 fn home_unset_is_the_os_user_database() {
     let root = temp_root("home");
-    let js = common::repo_root().join("bin").join("dfo-dps.js");
     let rust = env!("CARGO_BIN_EXE_dfo-forge");
-    let run = |root: &Path, js_side: bool, home: Option<&str>| {
-        let (program, prefix) = if js_side {
-            ("node", Some(js.clone()))
-        } else {
-            (rust, None)
-        };
-        let mut command = std::process::Command::new(program);
-        if let Some(prefix) = prefix {
-            command.arg(prefix);
-        }
+    let run = |root: &Path, home: Option<&str>| {
+        let mut command = std::process::Command::new(rust);
         command
             .arg("saves")
             .current_dir(root)
             .env_remove("DAGGER_USER_DATA");
-        // One locale for both children, as every other differential spawn does.
+        // One locale for the child, as every other differential spawn does.
         for name in [
             "LC_ALL",
             "LC_CTYPE",
@@ -705,7 +678,7 @@ fn home_unset_is_the_os_user_database() {
         command.output().expect("the CLI runs")
     };
     for home in [None, Some("")] {
-        let got = run(&root, false, home);
+        let got = run(&root, home);
         assert_eq!(got.status.code(), Some(0), "rust {home:?}");
         if home.is_none() {
             let text = String::from_utf8_lossy(&got.stdout);
@@ -714,41 +687,23 @@ fn home_unset_is_the_os_user_database() {
                     || text == "No saves found.\n",
                 "the saves card's own shape (header or the empty card), got {text:?}"
             );
-            // The JS half is a host-dependent listing, so it cannot be a committed answer: under replay the frozen
-            // relation above is the expectation, and only a live run may ask the JS at all.
-            if !common::live_js() {
-                continue;
-            }
-            let want = run(&root, true, home);
-            assert_eq!(want.status.code(), Some(0), "js {home:?}");
-            assert_eq!(
-                text,
-                String::from_utf8_lossy(&want.stdout),
-                "the save lists differ for HOME unset ({}): {}",
-                js.display(),
-                String::from_utf8_lossy(&want.stderr)
-            );
+            // The reference half is a host-dependent listing, so it cannot be a committed answer: the frozen relation
+            // above is the expectation.
             continue;
         }
-        let want = common::js_custom_rust(
-            &root,
-            &root,
-            &["saves"],
-            &["saves"],
-            &[("HOME", "".as_ref())],
-            &|| run(&root, true, home),
-        );
+        let want = common::js_custom(&root, &root, &["saves"], &[("HOME", "".as_ref())], &|| {
+            run(&root, home)
+        });
         assert_eq!(
             want.status.code(),
             Some(0),
-            "js {home:?}: {}",
+            "recorded {home:?}: {}",
             String::from_utf8_lossy(&want.stderr)
         );
         assert_eq!(
             String::from_utf8_lossy(&got.stdout),
             String::from_utf8_lossy(&want.stdout),
-            "the save lists differ for HOME={home:?} ({}): {}",
-            js.display(),
+            "the save lists differ for HOME={home:?}: {}",
             String::from_utf8_lossy(&want.stderr)
         );
     }
@@ -788,7 +743,7 @@ fn home_unset_is_the_os_user_database() {
         planted_root,
         String::from_utf8_lossy(&direct.stderr)
     );
-    let got = run(&planted_root, false, None);
+    let got = run(&planted_root, None);
     assert_eq!(got.status.code(), Some(0), "rust HOME unset, planted root");
     let text = String::from_utf8_lossy(&got.stdout);
     assert!(

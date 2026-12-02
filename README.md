@@ -34,8 +34,8 @@ It prints tables and writes standalone HTML/JSON files.
 Install the CLI:
 
 ```bash
-git clone https://github.com/Moltennn/DFO-Dps.git
-cd DFO-Dps
+git clone https://github.com/Moltennn/DFO-Forge.git
+cd DFO-Forge
 cargo install --locked --path rust/dfo-cli
 dfo-forge --help
 ```
@@ -89,9 +89,6 @@ are left alone):
 - The default report page stays `dfo-dps-report.html`.
 - The probe mod's capture folder is `~/.local/share/dfo-tools/probe-mod` (the
   mod is not part of this repository).
-- The benchmark schema id stays `dfo-dps-benchmark/1` in the historical
-  `docs/benchmark/results.json` (deleted with the JavaScript; the id was kept as
-  a record in the `last-js` tag, and no Rust command ever read it).
 
 `--save` accepts a slot (`SAVE4`), a save folder, or a path to `SaveData.txt`.
 Save discovery honours `DAGGER_USER_DATA`; otherwise it uses the client's
@@ -290,9 +287,9 @@ What proves it now, without the JavaScript:
 - `cargo xtask gate` runs the whole Rust suite against **committed answers**:
   the frozen golden sample, the three frozen `dfo-core` oracle answers, and one
   CLI snapshot per differential target. Every test runs with a PATH holding only
-  `sh` and `head`, so a stray `node` spawn fails instead of passing.
+  `sh` and `head`, so a stray external spawn fails instead of passing.
 - A snapshot proves what the reference answered when it was recorded (parity
-  with that revision), not what the game does. `cargo xtask bless --from rust`
+  with that revision), not what the game does. `cargo xtask bless`
   re-records an intended change and requires a reason for every moved answer.
 
 ## Limitations and known gaps
@@ -330,14 +327,14 @@ development needs Rust and nothing else.
 
 ```bash
 cd rust
-cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite (no Node)
+cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite (hermetic PATH)
 cargo xtask gate --quick    # the fast tier: ten heavy suites skipped by name
 cargo xtask gate --full     # plus the opt-in slow tier (PLANNERS_SLOW: sampled loadout/real-dps)
-cargo xtask bless --from rust          # re-record the CLI snapshots from this binary
-cargo xtask snapshots check --from rust  # the same pass, writing nothing
+cargo xtask bless           # re-record the CLI snapshots from this binary
+cargo xtask snapshots check # the same pass, writing nothing
 cargo xtask frozen          # verify the committed golden sample against its MANIFEST
 cargo xtask data --check    # the generated tables match their lock
-cargo xtask dist --check    # the dist pin records and the citations that use them
+cargo xtask dist            # the dist pin records and the citations that use them
 cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped
 ```
 
@@ -361,10 +358,6 @@ everything.
   behaviour decisions and the evidence behind each stage.
 - [`METHOD.md`](METHOD.md) — combat formulas, cadence, planners and theory.
 - [`docs/SOURCES.md`](docs/SOURCES.md) — the upstream pin and provenance.
-- [`docs/LOADOUT-BENCHMARK.md`](docs/LOADOUT-BENCHMARK.md) — the loadout
-  benchmark as it stood under the JavaScript. **Historical**: it is not ported,
-  and its result files and charts were deleted with the JavaScript at the
-  `last-js` tag; only the method and `docs/benchmark/HISTORICAL.md` remain.
 
 ## License and credits
 

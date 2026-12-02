@@ -287,6 +287,7 @@ Flags:
   --repairs <n>                       enchant-plan: Repairs Objects copies on the set (default 1; 0 = none)
   --regen <n>                         enchant-plan: Regens Health copies (default 0; heal spells are stronger)
   --json
+  --version                           print the program name and its version
   -h, --help
 
 Every JS `COMMANDS` entry is handled. Every flag a command does not read is refused by name instead of being accepted and
@@ -408,6 +409,10 @@ fn run(args: Vec<String>) -> Result<String, CliError> {
     let parsed = parse(&args)?;
     if parsed.flag("help") {
         return Ok(format!("{HELP}\n"));
+    }
+    // Before values and the command: `--version` answers about the binary, not about a save.
+    if parsed.flag("version") {
+        return Ok(format!("dfo-forge {}\n", env!("CARGO_PKG_VERSION")));
     }
     // The JS validates the flags before it looks at the command, so a bad number wins over an unknown command.
     let mut values = Values::new(&parsed)?;
@@ -1008,7 +1013,7 @@ const ALL_FLAGS: &str = concat!(
     "trials seed max-seconds max-blows no-carry samples old pair dual spam series uncapped theory race blade ",
     "gear-lines line-points gear-lb gear-cs vampire firmament star-stat star-skill star-damage spell list all-spells ",
     "standard potency pierce cast-speed magicka seconds mana-limit data no-rri all from to step skill gear-skill ",
-    "damage-pct no-crit-damage no-passive json top out stat help game-build",
+    "damage-pct no-crit-damage no-passive json top out stat help game-build version",
 );
 
 fn in_flags(list: &str, name: &str) -> bool {
@@ -1018,7 +1023,7 @@ fn in_flags(list: &str, name: &str) -> bool {
 const BOOLEAN_FLAGS: &str = concat!(
     "theory json vampire firmament rhythm unaware first-blow behind pair dual spam no-crit-damage no-passive ",
     "no-rri help offline bare no-effects no-carry samples all old uncapped refresh cap-aware list all-spells standard ",
-    "mana-limit soul-gem categories all-encounters",
+    "mana-limit soul-gem categories all-encounters version",
 );
 
 const MULTI: [&str; 3] = ["star-stat", "star-skill", "stat"];

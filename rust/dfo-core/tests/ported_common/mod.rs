@@ -1,4 +1,4 @@
-//! Fixtures for the ported local tests (`rust/PORTED-TESTS.md`), mirroring `test/harness/fixtures.mjs`.
+//! Fixtures for the ported local tests, mirroring `test/harness/fixtures.mjs` at `last-js`.
 //!
 //! A fixture is a plain description; [`Desc::sim`] turns it into the character the core reads, exactly as
 //! `simCharacter` does through `save.js`/`character_from_save`. Nothing here is measured.

@@ -1,19 +1,18 @@
 //! Committed JS answers (`tests/snapshots/`), the replay of the differential tests without Node.
 //!
-//! With `DFO_ORACLE` unset EVERY JS call is answered from `<DFO_SNAPSHOT_DIR>/<test binary>.snap` and nothing spawns;
-//! `snapshot` forces that. `record` runs the caller's `live` closure and writes one part file per test under
-//! `DFO_SNAPSHOT_STAGE`; for the committed CLI snapshots that closure was the JavaScript CLI, which is gone (`last-js`),
-//! and the live tier that would spawn it is refused by `common::oracle`'s `require_javascript`. The committed files are
-//! written only by `cargo xtask bless` (or `snapshots record`) from a run in which every test passed (so each stored
-//! answer agreed with the Rust binary, or with the test's own expectation of a deliberate difference). No test run ever
-//! writes `tests/snapshots/`.
+//! With `DFO_ORACLE` unset EVERY reference call is answered from `<DFO_SNAPSHOT_DIR>/<test binary>.snap` and nothing
+//! spawns; `snapshot` forces that. `record` runs the caller's `live` closure and writes one part file per test under
+//! `DFO_SNAPSHOT_STAGE`; for the committed CLI snapshots `live` now runs the Rust binary, and the generic mode is
+//! driven by `tests/snapshot_replay.rs` with a shell oracle. The committed files are written only by `cargo xtask bless`
+//! (or `snapshots record`) from a run in which every test passed (so each stored answer agreed with the Rust binary, or
+//! with the test's own expectation of a deliberate difference). No test run ever writes `tests/snapshots/`.
 //!
 //! A call's identity is (test name, call number in that test); its argv, cwd, extra env, stdin and the fixture's file
 //! contents are stored beside the answer and must match on replay, so a stale answer cannot be used for new inputs.
 //! `tests/snapshots/MANIFEST` holds each file's SHA-256 over the gzip -9 bytes on disk: any changed byte fails the
 //! replay. A file is read transparently whether it is gzipped (the committed form) or plain.
 //!
-//! The shapes the JS-oracle cache cannot hold, handled here:
+//! The shapes the CLI differential calls need beyond a byte-for-byte answer, handled here:
 //!   - writes outside the fixture root: the top level of a cwd outside the root and an outside `--out` file are
 //!     captured and replayed at the current run's paths;
 //!   - `probe` discovery: the capture lives in the fixture root, whose contents are part of the identity;
@@ -315,12 +314,12 @@ fn block(out: &mut Vec<u8>, tag: &str, body: &[u8]) {
     out.push(b'\n');
 }
 
-/// Run `live` and append its answer to this test's part file. The store's record mode is generic: for the committed CLI
-/// snapshots `live` was the JavaScript CLI, and `tests/snapshot_replay.rs` drives the same mode with a `/bin/sh` oracle.
+/// Run `live` and append its answer to this test's part file. The store's record mode is generic: the CLI recording
+/// runs the Rust binary, and `tests/snapshot_replay.rs` drives the same mode with a `/bin/sh` oracle.
 pub fn record(call: &Call, live: &dyn Fn() -> Output) -> Output {
     let stage = PathBuf::from(
         std::env::var_os("DFO_SNAPSHOT_STAGE")
-            .expect("DFO_ORACLE=record is run by `node tools/snapshots.mjs record`"),
+            .expect("DFO_ORACLE=record is run by `cargo xtask snapshots record`"),
     )
     .join(binary());
     let (test, index) = next_call();
