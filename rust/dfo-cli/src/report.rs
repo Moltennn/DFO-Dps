@@ -969,7 +969,7 @@ pub fn build_report(ch: &Value, opts: &Value, book: &Spellbook) -> String {
         ("bowSpam", opt(opts, "bowSpam", Bool(false))),
         ("potencyPct", opt(opts, "potencyPct", Num(0.0))),
         ("pierce", opt(opts, "pierce", Num(0.0))),
-        // A direct caller that leaves the key out prices the LIVE build, as `src/report.js:146` does (its destructured
+        // A direct caller that leaves the key out prices the audited build, as `src/report.js:146` does (its destructured
         // default is `DEFAULT_GAME_BUILD`).
         (
             "gameBuild",

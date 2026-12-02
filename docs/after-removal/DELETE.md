@@ -332,18 +332,18 @@ worktree) and what it deliberately did not touch.
    bytes). Each is the JS's own output, not a hand edit.
 
    **Which recorded targets contain a 14512 case** (a stored call whose argv has
-   `--game-build 14512`): `build`
+   `--game-build 14512`): eight files, 37 such calls, 17 cases. Four moved, and
+   their 14512 calls differ only by the label/key/suffix above: `build`
    (`build_theory_text_matches_the_js_cli`, `build_theory_json_matches_the_js_cli`),
    `cli_theory` (`the_shipped_build_moves_the_cap_sheet_and_the_formula_cap_row`),
-   `cli_report` (`report_threads_the_shipped_build_into_the_page`), `game_build`
+   `cli_report` (`report_threads_the_shipped_build_into_the_page`) and `game_build`
    (`the_commands_that_price_a_card_read_it`,
    `the_gear_heavy_card_moves_and_carries_the_add`,
-   `the_theory_card_moves_with_the_build`) and `objective`
-   (`the_shipped_build_reaches_the_objective_scenarios`). Those five moved, and
-   their 14512 calls differ only by the label/key/suffix above.
-   `planner_shortlist`, `planners` and `planners_slow` also hold 14512 calls and
-   are byte-identical at HEAD and now, so the 14512 numbers are provably
-   untouched there; the other 29 recorded targets read no 14512 call. The 14512
+   `the_theory_card_moves_with_the_build`). Four more hold 14512 calls and are
+   byte-identical: `objective` (`the_shipped_build_reaches_the_objective_scenarios`),
+   `planner_shortlist` (two cases), `planners` (four) and `planners_slow` (three),
+   so the 14512 numbers are provably untouched there. The other 29 recorded
+   targets read no 14512 call. The 14512
    text digest in `rust/dfo-cli/tests/ported_cli_usage.rs` is the JS's own bytes
    and moved for the label alone (`271f99f4…489c` -> `a95ba758…a9b7`).
 

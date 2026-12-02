@@ -266,7 +266,7 @@ fn family_tree(family_key: &str) -> Result<Value, String> {
 }
 
 /// The options `realBuildStages` reads, as the JS destructured defaults leave them. `game_build` is additive: an
-/// `..Default::default()` caller leaves the key out, which prices the LIVE build (as a JS caller with no `gameBuild`
+/// `..Default::default()` caller leaves the key out, which prices the audited build (as a JS caller with no `gameBuild`
 /// does); name `"14512"` to reproduce the vendored cut. `StageOpts::from_value` reads `gameBuild`.
 pub struct StageOpts {
     pub mode: String,
@@ -603,7 +603,7 @@ pub fn real_weapon_loadouts_with(
 ) -> Result<Vec<Value>, String> {
     // mutation: equivalent - dropping this normalisation (`let game_build = game_build.to_owned();`) leaves every price
     // unchanged: the value only ever reaches a scenario as `gameBuild`, and `model_blow::game_build` re-reads it with
-    // `is_str("14512")` (`model_blow.rs:811`), so `"1463"`/`""` already price as the live build. It is kept because
+    // `is_str("14512")` (`model_blow.rs:811`), so `"1463"`/`""` already price as the audited build. It is kept because
     // `StageOpts::to_value` is a public shape that should carry the one name, not a caller's spelling.
     let game_build = crate::model_blow::game_build_name(game_build).to_owned();
     let mut out = Vec::new();

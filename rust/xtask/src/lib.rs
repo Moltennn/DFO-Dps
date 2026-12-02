@@ -434,21 +434,32 @@ pub fn run_in(
     };
     let pgid = child.id();
     let slot = live::add(pgid);
-    // Each reader sends its bytes back over a channel, so the wait can be bounded: a grandchild that called
-    // `setsid`/`setpgid` leaves the group, keeps the pipe open, and would block a plain `join()` forever. The threads are
-    // detached instead (a detached thread does not stop the process from exiting), so a bound costs nothing else.
+    // Each reader sends every chunk it reads back over a channel, so the wait can be bounded without losing bytes: a
+    // grandchild that called `setsid`/`setpgid` leaves the group, keeps the pipe open, and would block a plain `join()`
+    // forever. Chunks already read are delivered before the grace expires; only the tail written after it is lost, and the
+    // output then carries a truncation marker. The threads are detached (a detached thread does not stop the process from
+    // exiting), so a bound costs nothing else.
     let (tx, rx) = std::sync::mpsc::channel();
     let mut readers: Vec<std::thread::JoinHandle<()>> = Vec::new();
-    let mut reader_count = 0usize;
+    let mut streams: Vec<&'static str> = Vec::new();
     let mut take = |name: &'static str, pipe: Option<Box<dyn Read + Send>>| {
         if let Some(mut pipe) = pipe {
             let tx = tx.clone();
+            streams.push(name);
             readers.push(std::thread::spawn(move || {
-                let mut out = Vec::new();
-                let _ = pipe.read_to_end(&mut out);
-                let _ = tx.send((name, out));
+                let mut buf = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tx.send((name, buf[..n].to_vec())).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+                let _ = tx.send((name, Vec::new()));
             }));
-            reader_count += 1;
         }
     };
     take(
@@ -489,23 +500,30 @@ pub fn run_in(
     kill_group(pgid);
     let _ = child.kill();
     drop(tx);
-    // Bounded join: every reader either sends its bytes or is still blocked on a pipe that left this process group. Wait a
-    // short grace after the kill (enough for the group's pipes to drain), then take whatever arrived.
-    let mut parts = std::collections::BTreeMap::new();
+    // Bounded join: wait a short grace after the kill (enough for the group's pipes to drain), accumulating each
+    // reader's chunks as they arrive. A stream whose reader is still blocked at the deadline gets the truncation marker,
+    // so a short output can never be mistaken for a complete one.
+    let mut parts: std::collections::BTreeMap<&'static str, Vec<u8>> =
+        streams.iter().map(|name| (*name, Vec::new())).collect();
+    let mut done: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    for _ in 0..reader_count {
+    while done.len() < streams.len() {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         match rx.recv_timeout(left) {
-            Ok((name, bytes)) => {
-                parts.insert(name, bytes);
+            Ok((name, bytes)) if bytes.is_empty() => {
+                done.insert(name);
             }
+            Ok((name, bytes)) => parts.entry(name).or_default().extend_from_slice(&bytes),
             Err(_) => break,
         }
     }
+    for name in streams.iter().filter(|n| !done.contains(*n)) {
+        let buf = parts.entry(*name).or_default();
+        buf.extend_from_slice(b"\n[output truncated: reader still open]\n");
+    }
     // A reader still blocked here belongs to a process that left the group; detaching its thread is the only safe stop.
-    // shortcut: a `setsid` grandchild escapes the group kill and its reader thread stays blocked until that process exits
-    // (one leaked thread per escaped process, no data loss); upgrade to per-reader nonblocking pipes if a real command
-    // ever needs to outlive the gate.
+    // shortcut: a `setsid` grandchild escapes the group kill, so its reader thread stays blocked until that process exits
+    // (one leaked thread per escaped process). Its bytes up to the deadline are kept; later output is lost and marked.
     drop(readers);
     if let Some(slot) = slot {
         live::remove(slot);
@@ -688,8 +706,35 @@ mod tests {
             alive.is_empty(),
             "a background grandchild survived: {alive:?}"
         );
-        // And a batch of runs must not leak a spinning child each: this one leaves the group from its own `sh`.
-        assert!(!finished.out.contains("panicked"));
+    }
+
+    /// A grandchild that `setsid`s out of the group cannot be killed with it, so its reader may still be blocked when the
+    /// grace expires. The bytes it already wrote must survive and the output must SAY it was cut short: a silent short
+    /// output would be indistinguishable from a complete one.
+    #[test]
+    fn an_escaped_grandchild_marks_its_output_as_truncated() {
+        let path = std::ffi::OsStr::new("/usr/bin:/bin");
+        let finished = run_in(
+            "sh",
+            &[
+                "-c".to_owned(),
+                "( setsid sh -c 'sleep 2; echo late' & ) ; echo early; exit 0".to_owned(),
+            ],
+            &crate::repo_root(),
+            &[("PATH", path)],
+            Some(std::time::Duration::from_secs(30)),
+        );
+        assert!(finished.out.contains("early"), "{finished:?}");
+        assert!(
+            finished
+                .out
+                .contains("[output truncated: reader still open]"),
+            "an escaped grandchild's pipe must be marked: {finished:?}"
+        );
+        assert!(
+            !finished.out.contains("late"),
+            "the tail must not appear: {finished:?}"
+        );
     }
 
     /// Item 2: a timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH

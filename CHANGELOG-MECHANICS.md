@@ -38,13 +38,12 @@ are the `Mastery` label, the `ruleset.build` key, the report ` / build N` suffix
 per build); every number is identical. 14512 output moved COSMETICALLY
 only (the label, the new keys/suffixes and the help line), by the owner's decision; the 14512 text digest moved for the
 label alone (`271f99f4…489c` -> `a95ba758…a9b7`, the JS's own bytes), and the JS's own
-`test/fixtures/defaultFlip14512.json` re-captured its four label/page cases. The recorded targets that hold a 14512 call
-are `build` (the two `--game-build 14512` theory tests),
+`test/fixtures/defaultFlip14512.json` re-captured its four label/page cases. Eight recorded files hold a 14512 call (37
+calls, 17 cases). Four moved, only by those labels/keys: `build` (the two `--game-build 14512` theory tests),
 `cli_theory::the_shipped_build_moves_the_cap_sheet_and_the_formula_cap_row`,
-`cli_report::report_threads_the_shipped_build_into_the_page`, three `game_build` cases and
-`objective::the_shipped_build_reaches_the_objective_scenarios`; all five moved only by those labels/keys.
-`planner_shortlist`, `planners` and `planners_slow` hold 14512 calls and are byte-identical, so their numbers are
-provably untouched; the other 29 recorded targets read no 14512 call.
+`cli_report::report_threads_the_shipped_build_into_the_page` and three `game_build` cases. Four are byte-identical:
+`objective::the_shipped_build_reaches_the_objective_scenarios`, two `planner_shortlist` cases, four `planners` and three
+`planners_slow`, so their numbers are provably untouched. The other 29 recorded targets read no 14512 call.
 
 ## WEAR-14631: the weapon wears on `trunc(T * s)`, and Retribution's Call resolves to its brand (2026-11-30)
 

@@ -66,7 +66,7 @@ const GEAR_CAPS = Object.freeze({
   },
 });
 export function theoryCaps(gameBuild = DEFAULT_GAME_BUILD) {
-  // An unknown string prices the LIVE build (the CLI refuses one before it gets here), so the fall-back is `14631`.
+  // An unknown string prices the 14631 build (the CLI refuses one before it gets here), so the fall-back is `14631`.
   const gear = GEAR_CAPS[gameBuild] ?? GEAR_CAPS[DEFAULT_GAME_BUILD];
   return THEORY_CAPS.map((c) => (c.channel === 'Gear Long Blade' ? { ...c, ...gear } : c));
 }

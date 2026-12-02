@@ -107,8 +107,8 @@ These cannot be done by copying a file; they belong to the deletion commit:
    `Mastery` (RENAMED for both builds). `doctor`'s ` | build 14631` suffix and
    the `--game-build` help line are build-independent and only reworded. No
    number, and no 14512 field that existed before, changed. DELETE.md §9 item 9
-   names every recorded target that holds a 14512 call (and the three that hold
-   one and did not move at all) and gives the decoded proof; the `MANIFEST`'s
+   names every recorded target that holds a 14512 call (four moved, four
+   byte-identical) and gives the decoded proof; the `MANIFEST`'s
    `# moved TEXT-14631:` line carries the same scope.
 
 ## Checks after applying

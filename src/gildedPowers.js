@@ -2,7 +2,7 @@
  * dfo-dps - the Gilded loot records whose POWER the model reads.
  *
  * The vendored cut (a3eb1605) has no `retributions-call` record; the shipped 0.1.14631 build does, and its `brand`
- * power is what the live game's loot switch adds. `powerOf` in `vendor/upstream/.../lootRarity.js` answers the cut's
+ * power is what the 14631 build's loot switch adds. `powerOf` in `vendor/upstream/.../lootRarity.js` answers the cut's
  * registry only (`_gilded` is module-private and unset on that import path), so this module is the ONE home for the
  * shipped record and `powerOf` here is the model's read: the vendored answer first, then this record.
  *

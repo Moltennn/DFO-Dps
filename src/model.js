@@ -12,7 +12,7 @@
  *   systems/loot/lootRarity.js (affixes)
  *
  * `gameBuild` (scenario option, default the audited build) selects the shipped build a card is priced under. '14631'
- * is the live game: the weapon gear is a flat add on the roll, not a mastery percent, and the brand loot power adds
+ * is the audited build: the weapon gear is a flat add on the roll, not a mastery percent, and the brand loot power adds
  * flat elemental damage (CHANGELOG-MECHANICS.md, GEAR-14631 / BRAND-14631; a drift finding vs the vendored cut).
  * '14512' is the vendored cut above and reproduces its numbers exactly; only that explicit value selects it.
  * See NOTICE for the source and its MIT / Daggerfall Unity attribution.
@@ -260,7 +260,7 @@ export const weaponToHit = (w) => (WEAPON_MATERIAL_MODIFIER[w.material] ?? 0) * 
 export function damageModifier(str) {
   return floor((str - 50) / 5);
 }
-/** The stock/classic core's Strength term with the LIVE game's install: PCAAO registers
+/** The stock/classic core's Strength term with the shipped game's install: PCAAO registers
  *  `formulaOverride('damageModifier')` for `fixedStrengthDamageModifier` (default true), so the stock
  *  weapon/fist path reads `pcaaoDamageModifier`'s /10 too. `fixedStrengthDamageModifier:false` is the
  *  uninstalled DFU /5, kept for the golden stock fixture. The overhaul always uses /10 (and doubles it
