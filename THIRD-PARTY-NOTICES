@@ -9,11 +9,20 @@ edges only) and fails when a crate is missing here, when a name here is not
 linked, or when a crate's own licence text or copyright line is absent.
 
 The list is a superset of what the linker sees, on purpose: a lock file merges
-ordinary, build and optional edges, so a few entries are compile-time only
-(`serde_derive` and the macro tooling it runs: `proc-macro2`, `quote`, `syn`,
-`unicode-ident`) or recorded but not built on this target (`serde`). `flate2`
-and its chain, and `libc` (`cargo xtask`), are dev/test-only and are not
-listed.
+ordinary, target-specific and optional edges, and the test treats every lock
+edge of a registry crate as linked. `serde` and `serde_core` are linked:
+`dfo-forge` uses `serde` directly for the save reader's node cap.
+
+`serde_derive` and the macro tooling it would run
+(`proc-macro2`, `quote`, `syn`, `unicode-ident`) are recorded in the lock but
+never compiled: `serde_core` names `serde_derive` only under `cfg(any())`, a
+condition that is never true, to keep the two versions in step, and serde's
+own `derive` feature is off. They stay listed because the lock names them.
+
+`flate2` and the crates it pulls in are
+dev-dependencies of `dfo-core` and `dfo-forge` and a dependency of the `xtask`
+tooling, and `libc` belongs to `xtask` alone; none of them is linked into the
+binary, so none is listed.
 
 **The Rust standard library.** A Rust binary statically links the standard
 library (and `core`/`alloc`) from the toolchain it was built with; that code is
@@ -21,9 +30,11 @@ not a crate in `Cargo.lock` and carries its own notices. It is distributed
 under the MIT licence with the Apache-2.0 option, plus the notices of the code
 it embeds (LLVM's and other runtime components' permissive licences). It is
 part of the toolchain, not of this repository: a redistributor should ship the
-`COPYRIGHT` file of the Rust distribution it built with (for example
-`$(rustc --print sysroot)/share/doc/rust/COPYRIGHT`), as the toolchain's own
-terms require, alongside this file.
+standard library's notice from the Rust toolchain it built with, alongside this
+file. The release archives carry it from the toolchain that built the binary:
+the first of `COPYRIGHT-library.html` or `COPYRIGHT` found in
+`$(rustc --print sysroot)/share/doc/rust/`, under that name. A distro-packaged
+toolchain may keep it elsewhere (for example under `/usr/share/licenses/rust/`).
 
 The DFO Online client and Daggerfall Unity notices are in `NOTICE`, and DFO
 Forge's own MIT licence is in `LICENSE`. This file is only about the Rust

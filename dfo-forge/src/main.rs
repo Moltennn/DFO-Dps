@@ -258,9 +258,10 @@ Flags:
   --spell <index|name>                spell: the record to price (index, name, then name substring)
   --standard                          spell: use every standard record, not just the character's spellbook
   --old                               accepted for compatibility; `probe` reads only the file you name
-  --out <file>                        probe/graph/report/firmament/imprints/spells/weapons/loadout: the page (default probe.html /
-                                      graph.html / dfo-dps-report.html / firmament.html / imprints.html / spells.html /
-                                      weapons.html / loadouts.html; must not exist yet)
+  --out <file>                        probe/graph/report/firmament/imprints/enchant-plan/spells/weapons/loadout: the page
+                                      (default probe.html / graph.html / dfo-dps-report.html / firmament.html /
+                                      imprints.html / enchant-plan.html, enchant-plans.html with --all / spells.html /
+                                      weapons.html, skills.html for the alias / loadouts.html; must not exist yet)
   --series <spec,...>                 graph: stat:name, skill:id, gear:id or star:name (default stat:strength,stat:agility)
   --from <n> --to <n> --step <n>      graph: the channel range (default per series kind; step 10)
   --uncapped                          graph: plot uncapped DPS instead of the per-hit-capped line;

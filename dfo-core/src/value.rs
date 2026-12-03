@@ -12,10 +12,10 @@
 //! literal. A JS value the port reads as a number, but that is not one, reads as `NaN` in [`Value::num_or`]: the JS
 //! would concatenate or coerce it, which no port reads (the vectors never pass one; see `docs/ARCHITECTURE.md`).
 //!
-//! Codec (one token per value, no spaces; the grammar is in `docs/ARCHITECTURE.md`): `u` undefined, `n` null, `b1`/`b0`
-//! bool, `d` + 16 lowercase hex digits = the f64 bits (NaN is written `7ff8000000000000`), `s` + 4 lowercase hex digits
-//! per UTF-16 unit + `;` = a string, `[` items separated by `,` `]` an array, `{` `s`-key `:` value, `,`-separated `}`
-//! an object. `parse(write(v))` is `v` except that a NaN's payload is not kept.
+//! Codec (one token per value, no spaces; this is the grammar `docs/ARCHITECTURE.md` points to): `u` undefined, `n`
+//! null, `b1`/`b0` bool, `d` + 16 lowercase hex digits = the f64 bits (NaN is written `7ff8000000000000`), `s` + 4
+//! lowercase hex digits per UTF-16 unit + `;` = a string, `[` items separated by `,` `]` an array, `{` `s`-key `:` value,
+//! `,`-separated `}` an object. `parse(write(v))` is `v` except that a NaN's payload is not kept.
 
 use std::fmt;
 

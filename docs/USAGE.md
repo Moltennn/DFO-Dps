@@ -11,9 +11,10 @@ dfo-forge --help
 ```
 
 From a checkout, `./dfo-forge.sh` does the same through the wrapper (it runs
-`cargo build --release` first when the binary is missing or stale). Differences
-a user notices are listed in the README (pages are create-only, stricter
-flags, no Firmament cache).
+`cargo build --release` first, a no-op when the binary is current). The
+deliberate differences a user notices (pages are create-only, stricter flags,
+no Firmament cache, `probe` needs a named file) are listed in
+[`BEHAVIOUR.md`](BEHAVIOUR.md).
 
 ## 1. Saves and character input
 
@@ -25,7 +26,12 @@ flags, no Firmament cache).
 
 `--save` takes a slot (`SAVE4`, `4`), a save folder, or a `SaveData.txt` path.
 Without it the newest save is used. Save discovery uses `DAGGER_USER_DATA` when
-set; otherwise it uses the client's platform user-data folder.
+set; otherwise it uses the client's platform user-data folder,
+`Daggerfall JavaScript` under `%APPDATA%` on Windows,
+`~/Library/Application Support` on macOS, and `$XDG_CONFIG_HOME` (default
+`~/.config`) elsewhere. Saves are the folders under `Saves/` that hold a
+`SaveData.txt`; the launcher's `config.json` (its `arena2Path` locates
+`SPELLS.STD`) sits in the same user-data folder.
 
 `doctor` prints the pinned model, the save it selected, the character and the
 active rules (online/offline, path, mastered skills). Use it before reporting a
@@ -58,7 +64,8 @@ separate Assassin/Opening Strike scenario).
 - `breach`, `gate`, `ruhn`, `skyketch` and `abyss` are the real relay bodies
   and their per-player allowances. Their default traits come from the game's
   relay selector.
-- `gate` and its alias `ruhn` are the solo gate boss, Valkynaz Ruhn.
+- `breach`, `gate` and `ruhn` name the same body: Valkynaz Ruhn, the Breach
+  boss.
 - `skyketch` is the Sky-ketch Warden: 600 s share per player, a 6.6 s opening
   immunity and The Discord window.
 - `abyss` is the Abyss Remnant: the clock puzzle and gold/silver split, with an
@@ -102,9 +109,8 @@ modelled, but the one shipped item that carries it (the Gilded
 yet; set bonuses (the D4 defender set) are not modelled either. Because that
 law re-prices every point, the legal-gear frontier can pick a DIFFERENT split
 at either build (a flat add favours weapon-skill points over Critical Strike),
-and the planner tables, imprint ratings and loadout rows move with it. Only
-the exact string `14512` selects the cut; any other value is refused by the
-CLI. `--build` is a different flag (the firmament build id). Pass
+and the planner tables, imprint ratings and loadout rows move with it. The CLI
+accepts only `14512` and `14631` and refuses any other value. `--build` is a different flag (the firmament build id). Pass
 `--game-build 14512` to reproduce an older report or a recorded figure.
 
 ## 3. Build, rank, report, compare
@@ -149,10 +155,11 @@ target-dependent; keep the same target when comparing runs.
 ./dfo-forge.sh theory --json
 ```
 
-`theory` is a level-45 long-blade ceiling: attributes 100, raw weapon skill and
-Critical Strike 200 mastered, online rules and RRI weapon balance. It prints
-the stages, cap sheet, stat/skill curves, the long-blade ranking and the best
-split of the **legal gear frontier**.
+`theory` is a level-45 long-blade ceiling: attributes 100, raw weapon skill,
+Critical Strike and Backstabbing 200 mastered, online rules and RRI weapon
+balance. It prints the push stages, the cap sheet, the attribute, skill and gear
+curves, the Firmament tables, the **legal gear frontier** with its default
+maximum, the long-blade ranking and the gate result.
 
 The maximised gear plan is not “30 points on every line”. It is constrained by
 the game's line counts, skill kin, bands, Exalted law and the item slots; the
@@ -160,9 +167,11 @@ current default profile is shown by `theory --json` (`character.legal`,
 `maxLb`, `maxCs`, `damage`). `--gear-lb` and `--gear-cs` take points, not line
 counts. `--gear-lines` and `--line-points` are obsolete and only warn.
 
-The current `theory` example at the default Dai-katana is roughly 1066.6
-uncapped DPS, 815.4 capped DPS and a 76.0 s relay TTK; the exact figure changes
-with the blade, race, stars and target flags.
+With the defaults (a Dark Elf with a Daedric Dai-katana against the level-45
+gate: 12,000 HP, 600 per-hit cap), the legal maximum is 320 weapon skill /
+282 Critical Strike / damage 38%, and the `Legal gear + damage line` stage
+reports 1367.8 uncapped DPS, 821.2 capped DPS and a 76.0 s TTK. The exact
+figures change with the blade, race, stars and target flags.
 
 `--firmament`, `--star-stat name=n`, `--star-skill id=n`, `--star-damage n`
 price the Firmament channels. The star page is a channel-coverage plan, not a
@@ -208,9 +217,11 @@ power is the same hit, an extra hit, another target, or utility.
 that budget. A single plan is cap-aware by default; `--uncapped` selects the
 theory setup; `--all` prints the per-weapon-type matrix. `--soul-gem` adds the
 5,000-point soul-gem channel to every piece. The weapon's condition also limits
-how many Cast When Strikes bills it can pay in full; `procsBeforeBreak` reports `floor(condition / 10)` and is labelled
-`procsBeforeBreakBasis: "cws-bill-only"` in the JSON of both `build --json` and `enchant --json`. It ignores ordinary weapon wear (paid first, every blow) and is not a count of casts
-before the weapon breaks; no command prices break odds or a weapon's lifetime.
+how many Cast When Strikes bills it can pay in full; `procsBeforeBreak` reports
+`floor(condition / 10)` and is labelled `procsBeforeBreakBasis: "cws-bill-only"`
+in the JSON of both `build --json` and `enchant --json`. It ignores ordinary
+weapon wear (paid first, every blow) and is not a count of casts before the
+weapon breaks; no command prices break odds or a weapon's lifetime.
 
 Pricing reads the **carried** metric when a piece carries a percentage line:
 `analyze` reports `carriedPerSwing`, `carriedDps` and `carriedCappedDps` beside
@@ -244,7 +255,7 @@ accepted but changes nothing.
 `loadout` chains the real tree, the enchant plan and the best eligible
 imprint. The capped side applies the encounter purse: depth `15 × ref`, refill
 `3 × ref` per second, a `12 × ref` per-blow cap and a four-claims-a-second
-hand. `ref = 5 + level`. The content names are **Breach**, **Sky-ketch** and
+hand. `ref = 5 + level`, with the level clamped to 1-60. The content names are **Breach**, **Sky-ketch** and
 **Abyss**; the Abyss is marked uncalibrated.
 
 `--shortlist K` takes the K highest deterministic **total-DPS** melee rows
@@ -287,14 +298,17 @@ not a prediction of sampled kill rate.
 ```
 
 Spell records come from `ARENA2/SPELLS.STD` through the launcher's
-`arena2Path` or `--data <dir>`. The page prices magnitude, saving throws,
+`arena2Path` or `--data <dir>`. A usable launcher config wins: `--data` is read
+only when the launcher has none. The page prices magnitude, saving throws,
 school potency, cost, cast recovery and per-tick DoT damage. Mana is treated
 as solved unless `--mana-limit` is passed.
 
 `enchant` shows the equipped weapon's Cast When Strikes, Potent Vs and related
 rows. CWS is an expected-value model, not a full proc scheduler; the ceiling and
-the allowance-sustained figures are printed labelled apart. See the
-limitations in the README and the `W-PROC-BUDGET` waiver.
+the allowance-sustained figures are printed labelled apart. The procs are
+priced from the launcher's `SPELLS.STD` (`enchant` does not read `--data`). See
+the limits in [`BEHAVIOUR.md`](BEHAVIOUR.md) and the `W-PROC-BUDGET` waiver in
+[`WAIVERS.md`](WAIVERS.md).
 
 ## 10. Graphs and the Combat Probe
 
@@ -328,20 +342,23 @@ path as the argument or with `--data <file>`, or the command refuses with exit
 
 Choose `snapshot` (default), `fight`, `relay`, `relay-ceiling`,
 `stochastic-ttk`, `kill-probability` or `stochastic-relay`. The three relay
-objectives require a relay target (`breach` or `gate`); use `stochastic-relay`
-to sample that target. `--health` is the **total** pool for this command, not a
+objectives require a relay body (`breach`/`gate`/`ruhn`, `skyketch` or
+`abyss`); use `stochastic-relay` to sample that target. `--health` is the **total** pool for this command, not a
 per-player amount: `--players` does not multiply an explicit `--health`.
 For `stochastic-relay` the sampled pool is one player's share, `--health`
 divided by `--players`; the text output prints that share beside the total.
 Without an override, the command uses the target's default pool.
-With `--theory` the default target is `gate`; explicitly select a non-relay
+With `--theory` the default target (`armoured`) is priced as the Breach, a
+relay body; explicitly select a non-relay
 target such as `soft` for `stochastic-ttk` or `kill-probability`. Those two
 objectives (and `loadout --shortlist`) refuse a boss, gate or trait target:
 the ordinary fight supports only `soft`, `tough`, `armoured` and `human`.
 
 Sampled objectives default to `--trials 1000` (the minimum), `--seed 0`,
-`--max-seconds 900` and `--max-blows 6000` per trial; `--trials` is capped at
-1,000,000. `--seconds` is for
+`--max-seconds 900` and `--max-blows 6000` per trial. The `--trials` flag check
+accepts up to 1,000,000, but the sampler runs at most 100,000 trials
+(`simulate_fight::MAX_FIGHT_SEEDS`) and refuses a larger count with exit 2.
+`--seconds` is for
 spell sustain, not fight simulation. The text reports kill probability with
 a Wilson 95% interval and mean time to kill (TTK) with a 95% interval over
 the trials that kill. The sampled kill-rate score is pool divided by that
@@ -402,7 +419,7 @@ in the **same** claim. A synthetic two-echo build is refused. Bows and guns are
 refused until their release/landing timing is modelled, and a build with Many
 Endings requires a relay body before the first attack. The relay's own law, its
 constants and the health-dependent claim are in [`METHOD.md`](METHOD.md); the model's
-declared gaps are the waivers in the README.
+declared gaps are in [`WAIVERS.md`](WAIVERS.md).
 
 ## 13. Outputs and JSON
 
@@ -423,12 +440,14 @@ HTML pages default to the current directory:
 
 Use `--out <file>` to override. Every page write is **create-only**: an
 existing path is refused with exit 2 and left untouched, so delete the old page
-or choose a new name. Many table
-commands accept `--json`; use
-`--help` for the exact command. With `--json` stdout is exactly one JSON document
-(no text card before it). `enchant`, `scale`, `spell` and `tradeoff` used to print the
-text table first and then the JSON; parse their stdout directly now. A command that
-writes no file or has no JSON form rejects `--out` / `--json` with exit 2.
+or choose a new name. Many table commands accept `--json`; use `--help` for the
+exact command. With `--json` stdout is one JSON document with no text card
+before it, so `enchant`, `scale`, `spell` and `tradeoff` (which once printed
+the text table first) can be parsed directly. The one exception is
+`spell --all-spells --json`, which keeps the reference tool's output: the price
+table, then the document. A command that writes no file or has no JSON form
+rejects `--out` / `--json` with exit 2, and so do `scale --all --json` and
+`spell --list --json`.
 
 `build --json` and `enchant --json` carry the **ceiling vs claim** split in
 `result`. These commands use the plain card and its deterministic
@@ -455,9 +474,10 @@ Without an allowance the row is labelled `Time to kill (per-hit-capped ceiling)`
 - **No saves found**: set `DAGGER_USER_DATA` or pass `--save` explicitly;
   `doctor` prints the path it used.
 - **Spell page is empty**: `ARENA2/SPELLS.STD` is not configured; set
-  `arena2Path` in the launcher config or pass `--data`.
+  `arena2Path` in the launcher config or pass `--data` (read only when the
+  launcher has no usable config).
 - **The live card and the tool differ**: the live card can include opening
   effects and a different gear state; use a fresh snapshot and compare the
   same target/uptime.
 - **A planner or spell number is unverified**: check
-  the waivers before relying on it for a decision.
+  [`WAIVERS.md`](WAIVERS.md) before relying on it for a decision.

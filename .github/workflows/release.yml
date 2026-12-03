@@ -1,8 +1,9 @@
 # Release: push a `v*` tag and this builds the two archives and publishes them.
 #
-# Each archive holds the binary, the documents that must travel with it and a SHA256SUMS of those files; the release
-# itself carries a SHA256SUMS of the two archives. No game data, no saves, no vectors, no `target/`: the tables are
-# compiled into the binary.
+# Each archive holds the binary, the documents that must travel with it (LICENSE, NOTICE, THIRD-PARTY-NOTICES, the
+# Rust standard library's notice as COPYRIGHT-library.html or COPYRIGHT, README.md) and a SHA256SUMS of those files;
+# the release itself carries a SHA256SUMS of the two archives. No game data, no saves, no vectors, no `target/`: the
+# tables are compiled into the binary.
 #
 # The tag is the trigger, never the workflow: nothing here creates one, and `--verify-tag` makes `gh` refuse rather
 # than create a missing one.
@@ -59,19 +60,37 @@ jobs:
       # The artefact, not just the compiler: a binary that cannot print its version is not shippable.
       - name: Smoke test
         run: ./target/release/${{ matrix.binary }} --version
-      # The same five files on both targets; only the binary's name and the archiver differ. The directory inside the
+      # The same six files on both targets; only the binary's name and the archiver differ. The directory inside the
       # archive is named after the release, so an unpacked tree says which version it is.
+      #
+      # The sixth file is the Rust standard library's notice, which the binary links statically and THIRD-PARTY-NOTICES
+      # asks a redistributor to ship. It is taken from the toolchain that just built the binary: the first of
+      # `share/doc/rust/COPYRIGHT-library.html` or `share/doc/rust/COPYRIGHT` in its sysroot, under that same name. If
+      # neither exists the job fails and lists what the directory holds; it never ships without the notice. CI's gate
+      # and windows jobs run the same lookup on every push, so the runners' layout is proven before a tag.
       - name: Pack (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           stem="dfo-forge-${GITHUB_REF_NAME}-${{ matrix.platform }}"
+          doc="$(rustc --print sysroot)/share/doc/rust"
+          rust_notice=""
+          for name in COPYRIGHT-library.html COPYRIGHT; do
+            if [ -f "$doc/$name" ]; then rust_notice="$doc/$name"; break; fi
+          done
+          if [ -z "$rust_notice" ]; then
+            echo "::error::no Rust standard library notice (COPYRIGHT-library.html or COPYRIGHT) in $doc"
+            if [ -d "$doc" ]; then find "$doc" -maxdepth 2 -type f | sort; else echo "$doc does not exist"; fi
+            exit 1
+          fi
+          echo "Rust standard library notice: $rust_notice"
+          notice_name="$(basename "$rust_notice")"
           mkdir -p "dist/$stem"
           install -m 0755 "target/release/${{ matrix.binary }}" "dist/$stem/"
-          cp LICENSE NOTICE THIRD-PARTY-NOTICES README.md "dist/$stem/"
+          cp LICENSE NOTICE THIRD-PARTY-NOTICES README.md "$rust_notice" "dist/$stem/"
           ( cd "dist/$stem"
-            files=("${{ matrix.binary }}" LICENSE NOTICE THIRD-PARTY-NOTICES README.md)
+            files=("${{ matrix.binary }}" LICENSE NOTICE THIRD-PARTY-NOTICES "$notice_name" README.md)
             sha256sum "${files[@]}" > SHA256SUMS )
           tar czf "dist/$stem.tar.gz" -C dist "$stem"
       - name: Pack (Windows)
@@ -80,13 +99,31 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $stem = "dfo-forge-$env:GITHUB_REF_NAME-${{ matrix.platform }}"
+          $doc = Join-Path (rustc --print sysroot).Trim() 'share/doc/rust'
+          $rustNotice = $null
+          foreach ($name in 'COPYRIGHT-library.html', 'COPYRIGHT') {
+            $candidate = Join-Path $doc $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $rustNotice = $candidate; break }
+          }
+          if (-not $rustNotice) {
+            Write-Output "::error::no Rust standard library notice (COPYRIGHT-library.html or COPYRIGHT) in $doc"
+            if (Test-Path -LiteralPath $doc) {
+              Get-ChildItem -LiteralPath $doc -File -Recurse -Depth 1 | ForEach-Object { $_.FullName } | Sort-Object
+            } else {
+              Write-Output "$doc does not exist"
+            }
+            exit 1
+          }
+          Write-Output "Rust standard library notice: $rustNotice"
+          $noticeName = Split-Path -Leaf $rustNotice
           $dir = "dist/$stem"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item "target/release/${{ matrix.binary }}" $dir
           Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES, README.md $dir
+          Copy-Item -LiteralPath $rustNotice $dir
           # One line per file, in the same `sha256  name` shape and LF endings sha256sum writes on Linux, so the two
           # targets' SHA256SUMS files are the same format.
-          $names = "${{ matrix.binary }}", 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES', 'README.md'
+          $names = "${{ matrix.binary }}", 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES', $noticeName, 'README.md'
           $lines = $names | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $dir $_)).Hash.ToLower()
             "$hash  $_"

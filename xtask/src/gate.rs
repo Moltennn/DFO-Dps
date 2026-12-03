@@ -854,12 +854,13 @@ pub fn run_gate(args: &crate::Args) -> i32 {
         clear_tier_env(&mut |name| std::env::remove_var(name))
     );
     // A snapshot stage or directory from a recording run must never decide what a gate replays. `DFO_REAL_SPELLS` is
-    // the caller's tier choice (the old gate set it from `--real-spells`) and reaches the tests unchanged.
+    // a leftover of the old gate's `--real-spells` tier: no test reads it now, so it is passed through unchanged and
+    // only named, so nobody mistakes the run for a real-book tier.
     for name in ["DFO_SNAPSHOT_DIR", "DFO_SNAPSHOT_STAGE"] {
         std::env::remove_var(name);
     }
     if std::env::var_os("DFO_REAL_SPELLS").is_some() {
-        println!("       the real-book tier is on (DFO_REAL_SPELLS): the tests read the launcher's SPELLS.STD");
+        println!("       DFO_REAL_SPELLS is set, but no test reads it: this is the ordinary tier");
     }
     if args.flag("no-game") {
         let config = scratch("noconfig");

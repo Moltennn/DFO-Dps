@@ -69,13 +69,25 @@ reproducible; it puts `dfo-forge` in `~/.cargo/bin`. The binary has no runtime
 dependencies and reads no data files from the checkout: the tables are compiled
 in.
 
-From a checkout, `./dfo-forge.sh` runs `cargo build --release` when the binary is
-missing or stale, then executes `target/release/dfo-forge` in the current
-directory, so a relative `--out` stays where you ran it.
+From a checkout, `./dfo-forge.sh` runs `cargo build --release` (a no-op when the
+binary is current), then executes `target/release/dfo-forge` in the current
+directory, so a relative `--out` stays where you ran it. Without `cargo` on the
+`PATH` it runs an existing release binary, or exits asking you to install Rust.
 
 ```bash
 ./dfo-forge.sh doctor
 ```
+
+Pushing a `v*` tag runs the release workflow, which reruns the gate and
+publishes `x86_64-linux` (`.tar.gz`) and `x86_64-windows` (`.zip`) archives.
+Each holds the binary, `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES`, the Rust
+standard library's notice from the building toolchain (`COPYRIGHT-library.html`,
+or `COPYRIGHT` where the toolchain ships that instead), this README and a `SHA256SUMS` of those files; the release also
+carries a `SHA256SUMS` of the two archives. The archives do not include the
+guides, so this README's `docs/` links resolve only in the repository: read them
+under `docs/` in the
+[repository tree](https://github.com/Moltennn/DFO-Forge/tree/main/docs) at the
+release's tag (pick the tag in GitHub's branch/tag selector).
 
 ### Dependencies
 
@@ -83,8 +95,11 @@ directory, so a relative `--out` stays where you ran it.
   to build or run it.
 - A DFO save is optional: without `--save`, the newest save under the client's
   user-data folder is used. Set `DAGGER_USER_DATA` to point at another location.
-- Spell commands need the client's `ARENA2/SPELLS.STD`, found through the
-  launcher's `arena2Path` or `--data <dir>`; without it the spellbook is empty.
+- The spell commands and Cast When Strikes pricing read the client's
+  `ARENA2/SPELLS.STD` through the launcher's `arena2Path`. `spell` and `spells`
+  also accept `--data <dir>`, which is used only when the launcher has no usable
+  config. Without a book the spellbook is empty and Cast When Strikes procs add
+  nothing.
 - `probe` reads captures from the separate Combat Probe mod, which is not part of
   this repository.
 
@@ -106,12 +121,13 @@ dfo-forge report --save SAVE4 --target breach --out build.html
 - `rank weapons` compares weapon templates and materials for this character.
 - `report` writes a single-file HTML report.
 
-`--save` accepts a slot (`SAVE4`), a save folder, or a path to `SaveData.txt`.
-`--target` takes the reference foes `soft`, `tough`, `armoured` and `human`, the
-synthetic `boss`, or the relay bodies `breach`, `gate`/`ruhn`, `skyketch` and
-`abyss`. `--offline` switches to the offline rules and `--core classic` to the
-classic combat core. Pages are create-only: an existing `--out` path is refused
-with exit 2 and left untouched. No command modifies a game file.
+`--save` accepts a slot (`SAVE4` or `4`), a save folder, or a path to
+`SaveData.txt`. `--target` takes the reference foes `soft`, `tough`, `armoured`
+and `human`, the synthetic `boss`, or the relay bodies `breach` (also spelled
+`gate` or `ruhn`), `skyketch` and `abyss`. `--offline` switches to the offline
+rules and `--core classic` to the classic combat core. Pages are create-only: an
+existing output path, default or `--out`, is refused with exit 2 and left
+untouched. No command modifies a game file.
 
 ### CLI
 
@@ -127,6 +143,7 @@ with exit 2 and left untouched. No command modifies a game file.
 | `theory` | Level-45 long-blade ceiling and gear frontier. |
 | `weapons`, `skills` | HTML weapon ceiling page; `skills` is an alias. |
 | `imprints` | Rank Rare imprints by weapon family. |
+| `enchant` | The equipped weapon's enchantments and Cast When Strikes price. |
 | `enchant-plan`, `gear-plan` | Per-piece enchant budget and priority plan. |
 | `loadout`, `real-dps` | Tree + enchants + best imprint per weapon/hold. |
 | `firmament` | Star-tree plans for the supported builds. |
@@ -147,8 +164,9 @@ dfo-forge objective --theory --target soft
 Use `dfo-forge --help` for every flag, or
 [`docs/USAGE.md`](docs/USAGE.md) for complete workflows, targets, JSON shapes and
 output defaults. Pages default to `dfo-dps-report.html`, `weapons.html`,
-`skills.html`, `imprints.html`, `enchant-plan.html`, `loadouts.html`,
-`firmament.html`, `spells.html`, `graph.html` and `probe.html`.
+`skills.html`, `imprints.html`, `enchant-plan.html` (`enchant-plans.html` with
+`--all`), `loadouts.html`, `firmament.html`, `spells.html`, `graph.html` and
+`probe.html`, in the current directory.
 
 ## Documentation
 
@@ -173,7 +191,7 @@ The Rust workspace is the product, and the tooling is a workspace member, so
 development needs Rust and nothing else.
 
 ```bash
-cargo xtask gate             # fmt, clippy, generated lock, manifests, snapshots, the suite
+cargo xtask gate             # generated lock, manifests, snapshot seals, fmt, clippy, the suite, the xtask tests
 cargo xtask docs             # the docs tier: dist citations, the tests that read docs, the Markdown links
 cargo xtask test <suite>     # the dev loop: build and run one tests/<suite>.rs
 cargo xtask snapshots verify # the stored CLI answers match their MANIFEST
@@ -187,7 +205,10 @@ explicit recorder run with a reason writes. A change that only touches paths in
 `NOTICE`, `THIRD-PARTY-NOTICES`) runs `cargo xtask docs` instead: the `dist:`
 citation check, the two tests that read documentation, and a relative-link
 check over the Markdown. The pre-push hook and CI both decide the tier from that
-one list. The gate, its tiers and the suite map are described in
+one list; the hook is not installed for you, and
+[`xtask/pre-push.sample`](xtask/pre-push.sample) gives the install steps in its
+header. CI runs the gate on Linux and, on Windows, a release build and the
+`dfo-core` suite. The gate, its tiers and the suite map are described in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Evidence and accuracy limits

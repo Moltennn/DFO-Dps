@@ -25,19 +25,22 @@ port, because the port is what the game runs.
 ## How citations resolve
 
 Every `path:line` and `dist:` citation in this repository and its comments
-resolves in one of three ways:
+resolves in one of four ways:
 
-1. **A path ending `@a3eb1605`** (for example `gateBrain.js:1298-1335@a3eb1605`)
-   is relative to the upstream source at
+1. **A path ending `@a3eb1605`** (for example `gateBrain.js:1298-1335@a3eb1605`),
+   and an upstream module path such as `combat/pcaao.js` in the tables below, is
+   relative to the `src/` directory of the upstream source at
    `a3eb1605ea1dc391b691fe314377458a7e63e483` in the public
-   `Lattymoy/daggerfall-js-source` repository. It also resolves in this
-   repository at tag `last-js`, under `vendor/upstream/a3eb1605/`.
+   `Lattymoy/daggerfall-js-source` repository. The vendored subset also resolves
+   in this repository at tag `last-js`, under `vendor/upstream/a3eb1605/src/`;
+   a module marked "full checkout" was not vendored and resolves only upstream.
 2. **A bare `src/*.js`, `test/*.test.js` or `tools/*.mjs` path** is this
    project's former JavaScript, at tag `last-js`.
 3. **A `dfo-core/tests/*_oracle.mjs` path** is one of the three dfo-core
    differential scripts (`planner_oracle.mjs`, `probe_oracle.mjs`,
    `sidebar_oracle.mjs`). They are not in this tree; their stdout is committed at
-   `tests/frozen/oracle/`, and the scripts themselves are at tag `last-js`.
+   `tests/frozen/oracle/`, and the scripts themselves are at tag `last-js`, under
+   `rust/dfo-core/tests/`.
 4. **A `dist:` citation** (`dist:<chunk>:<sha16>:<offset>@<version>`) is a fact
    read off a shipped, minified build, pinned by
    `dist-pins/<version>.json`. It is **weak evidence**: valid for local-invariant
@@ -46,8 +49,10 @@ resolves in one of three ways:
 The committed records are `dfo-core/src/generated/*` (the data tables, each
 header naming its source), `dist-pins/` (the shipped-build pin records),
 `tests/frozen/` (the sampled answers) and `dfo-forge/tests/snapshots/` (the CLI
-answers). Nothing in the Rust CLI reads a client file: the tables are compiled in
-and the save is the only input.
+answers). The tables are compiled in, so the CLI reads no client code or data
+table. Its only inputs are the save, the launcher's `config.json` and the
+`ARENA2/SPELLS.STD` it points to (or `--data`) for spell and Cast When Strikes
+pricing, and a Combat Probe capture for `probe`.
 
 ## What the combat model took from upstream
 
@@ -84,12 +89,13 @@ The left column names the module that implements the rule now (`dfo-core` or
 `dfo-forge`); the right column names the reference as it is at `@a3eb1605`
 (see [How citations resolve](#how-citations-resolve)).
 
+| Implementation | Reference at `@a3eb1605` | Verification |
 |---|---|---|
 | `dfo_core::model_blow` hit card | `combat/combatStats.js` `hitModel`, `combat/pcaao.js` `pcaaoSuccessfulHit` | verified: hit chance matches exactly |
 | `dfo_core::model_blow` / `weapon_blow` | `combat/combatStats.js` `damageModel`, `combat/pcaao.js` `pcaaoWeaponAttackDamage`, `systems/entityMods.js` (blow modifiers) | verified per-weapon; elemental and the missing reduction are waived |
 | `dfo_core::model_blow` crit | `combat/combatStats.js` `criticalModel`, `combat/pcaao.js` `pcaaoCriticalStrike` | verified |
 | `dfo_core::swing` cadence | `characters/weaponStates.js` `swingFrameSeconds`/`swingHeft`/`swingHandling` | verified |
-| `dfo_core::swing` ranged cadence | `combat/bowBloom.js` (BOW_FAST/BOW_KINDS), `systems/weaponStates` (reload) | constants verified; full cycle not yet a stage |
+| `dfo_core::swing` ranged cadence | `combat/bowBloom.js` (BOW_FAST/BOW_KINDS), `characters/weaponStates.js` (`bowReloadSeconds`, the reload) | constants verified; full cycle not yet a stage |
 | `dfo_core::generated::data` tables | `characters/weapons.js`, `combat/fpsWeapon.js`, `characters/equipTable.js`, `combat/formulas.js` | verified programmatically for every template |
 | `dfo_core::save` | `systems/statMods.js`, `systems/skills.js`, `systems/skillSoftcap.js`, `systems/masterSkills.js` | boundaries verified (100/125/200, 100→115) |
 | `dfo_core::enchants` | `systems/enchantments.js`, `systems/loot/lootPowers.js` | procs not yet a differential stage (waived: budget) |
@@ -102,11 +108,11 @@ The left column names the module that implements the rule now (`dfo-core` or
 | `dfo_core::model_blow` `martial_blow_pct` (Ranger/Crusader) | `systems/martialPowers.js:194-225` via `systems/loot/lootPowers.js:142-157` (`foeGroup`) | the animal/undead-daedra group is upstream's affinity-first `foeGroup`, not the career group |
 | `dfo_core::model_blow` `damage_model` (the silver/skeletal and enemy-type slots) | `combat/pcaao.js:555-600` (weapon and fist arms), `:1740-1843` (crit/material/condition after) | the weapon-blow multiset stage compares the whole stage exactly; the sampled end-to-end stages compare the blow with armour, traits and caps |
 | `dfo_core::gear_profile` (a thin adapter) | `systems/loot/lootRarity.js` (`AFFIX_RANGES`, `AFFIX_COUNTS`, `kindLines`/`kindParams`, `skillKin`, `legendariesFor`, `exaltLegendary`, `honeableLines`, `affixBand`), `systems/loot/lootLevelGate.js` | the slot options, the legal frontier and the validator; the bands, the records and a 3,000-draw Exalted oracle are pinned |
-| `dfo_core::maxprofile` `legal_gear`/`legal_frontier` | the game's own `skillKin`/`legendariesFor` (through `gear_profile`), and `dfo_core::analysis` for the DPS search | the frontier point that maximises uncapped, per-hit-capped or allowance DPS; tied points kept |
+| `dfo_core::maxprofile` `legal_gear`/`legal_frontier` | the game's own `skillKin`/`legendariesFor` (through `gear_profile`), and `dfo_core::analyze` for the DPS search | the frontier point that maximises uncapped, per-hit-capped or allowance DPS; tied points kept |
 | `dfo_core::model_blow` `classic_strength` | `combat/formulas.js:88-92` (`damageModifier` + the override), `combat/pcaao.js:224-227` (`pcaaoDamageModifier`), `:1873-1875` (the install), `systems/modSettings.js:1269-1276` (`fixedStrengthDamageModifier` default), `combat/formulas.js:470-495`/`:420-440` (the stock arms) | differential `Strength damage modifier` (live `/10`, stock `/5`, overhaul) and `classic Strength end-to-end` (2 modes × 7 strengths × 9 builds) |
 | `dfo_core::model_blow` `overhaul_racial`/`classic_racial`/`racial_modifiers` | `combat/pcaao.js:281-361` (`pcaaoRacialModifiers`), `combat/formulas.js:292-306` (`racialModifiers`), `systems/races.js:34-43` | differential `racial modifiers (overhaul and classic)` (144 + 48 exact), end-to-end, the backstab/condition/armour/traits/cap sample and the off-hand sample |
 | `dfo_core::model_blow` `condition_percent` / `condition_multiplier` | `systems/item/itemTemplates.js:277-279` (`conditionPercentage`), `combat/pcaao.js:607-637` (`pcaaoAlterDamageBasedOnWepCondition`), applied at `:1800-1804` | differential stage `weapon condition bands` (every integer threshold, blade/blunt, sharpEdge on/off), end-to-end, off-hand/ranged and armour/traits/cap stages |
-| `dfo_core::model_blow` `backstab_damage` / `hit_model` backstabBonus / `analyze` mixture | `combat/pcaao.js:469-479` (`pcaaoBackstabDamage`), `:1706` (`chanceToHitMod += backstab`), `:1724/1768`, `:1777`; `combat/formulas.js:507`; `scenes/hostCombat.js:327-332` (`backstabChanceOf`, the facing test and the Watchful revenant) | differential stages `backstab damage roll` (exact), `backstab hit bonus and x3 mixture` (6 skills × 4 caps), `backstab off-hand`, `backstab ranged` |
+| `dfo_core::model_blow` `backstab_damage` / `hit_model` backstabBonus / `analyze` mixture | `combat/pcaao.js:469-479` (`pcaaoBackstabDamage`), `:1706` (`chanceToHitMod += backstab`), `:1724/1768`, `:1777`; `combat/formulas.js:507`; `scenes/hostCombat.js:327-332` (full checkout; `backstabChanceOf`, the facing test and the Watchful revenant) | differential stages `backstab damage roll` (exact), `backstab hit bonus and x3 mixture` (6 skills × 4 caps), `backstab off-hand`, `backstab ranged` |
 | `dfo_core::model_blow` `weapon_resist_factor` | `systems/bossTraits.js` `bluntBlow`/`bladeBlow` | the weapon-kind classifier behind the factor |
 | `dfo_core::target` `target_part_damage` / `target_expected_damage` | `combat/pcaao.js:1349-1590` (`pcaaoArmorDamageReductionWithWeapon/Unarmed`, the shield row, `pcaaoShieldBlockChanceCalculation`, `pcaaoCompareShieldToUnderArmor`), `combat/pcaao.js:1815-1843` (the branch order) | the per-body-part defence and its expected value; the differential stages compare the rows exactly and the whole blow with a seeded sample |
 | `dfo_core::target` `UPSTREAM_BOOT` / `mint_row` / `enemy_target` (Stage 2.8) | `characters/enemy/enemyEntity.js:160-233` `makeEnemyEntity` (level `:202/:207/:212`, armour `:210/:215/:232`, skills `:233`, metal `:257`, affinity `:277`), the row edit `:178` composed as the boot leaves it: `systems/enemyExpansion/dexInstall.js` `dexClassicRow` (Enemy Expansion with MUDEX) over `characters/enemy/enemyBasics.js:1960` `VANILLA_ENEMY_BASICS`, else `combat/pcaaoMeanerMonsters.js:138` over `characters/meanerMonsters.js:194`; the switches' shipped defaults from `systems/modSettings.js` `MOD_SETTINGS` | every body (43 monsters, 19 classes) compared field by field with upstream's own mint in a booted realm; vendor parity checked the rows and the booted mint against the full client |
@@ -119,7 +125,7 @@ The left column names the module that implements the rule now (`dfo-core` or
 | `dfo_core::fight` / `allowance` `per_claim_at` / `objectives` (Stage 2.12b) | `net/gate/gateBrain.js` `joinFight` :1213, `applyHit` :1298 (`got = min(claim, HIT_CAP_X x ref, bucket, hp)`), `spendBlow` :3411; the claim read at the health that stands (`combat/healthShare.js:24-40`) | one law with a health-dependent claim, verified claim for claim against `applyHit`; the objectives name the metric and the target |
 | `dfo_core::fight` (Stage 2.12a) | `combat/healthShare.js:24-40` (the share), `systems/weaponMastery.js:114-126` (axe below / blunt at-or-above 0.5), `systems/loot/lootPowers.js:320` (venom), `:329` (execute), `systems/martialPowers.js:217`, `:276` (the wielder's share: rage, Frenzy) | the fight evaluates the same blow at each share the pool passes through; mastery is compared exactly with `weaponPastPct`, venom and execute with the worn-item blow at each share, and a whole fight with a seeded blow-by-blow |
 | `dfo_core::gear_lines` (Stage 2.11b) | `systems/loot/lootRarity.js:2085-2088` `layGemLines`, `:2151-2165` `gemPieceCap`/`readLines`, `:839-847` `validAffix`, `:2373-2406` `affixFold`, `:2475-2479` `affixWeaponDamage`, `:2004-2011` `socketMax`, `:2040` `gemLine`; `systems/loot/lootPowers.js:129-132` `linesOf`, `:286-347` `lootBlow` | the adapter calls those functions; a differential over 400 seeded items checks stats, skills, damage %, slayer and elemental against them, and four whole builds against the worn-item blow |
-| `dfo_core::model_blow` `echo_chances` / `after_share` echo branch (Stage 2.11b) | `systems/loot/lootPowers.js:374-376` (the roll), `:444-454` `again` (`n = max(1, round(damage))`, `door.hurtFoe` or `oweFoe`), `systems/playerDoor.js:47-56` `oweFoe`/`takeOwed`, `scenes/dungeonContext.js:4528-4531` `landOnBoss` (the owed number resisted as melee, added to the resisted blow, one claim) | the echo rides the claim on a relay body and is its own hit on an ordinary foe; compared value by value with the host's composition |
+| `dfo_core::model_blow` `echo_chances` / `after_share` echo branch (Stage 2.11b) | `systems/loot/lootPowers.js:374-376` (the roll), `:444-454` `again` (`n = max(1, round(damage))`, `door.hurtFoe` or `oweFoe`), `systems/playerDoor.js:47-56` `oweFoe`/`takeOwed`, `scenes/dungeonContext.js:4528-4531` (full checkout) `landOnBoss` (the owed number resisted as melee, added to the resisted blow, one claim) | the echo rides the claim on a relay body and is its own hit on an ordinary foe; compared value by value with the host's composition |
 | `dfo_core::loot` `loot_power_terms` / `strikes_net` / `weapon_of` `powers` (Stage 2.11a) | `systems/loot/lootRarity.js:1196-1271` `LEGENDARY_POWERS`, `powerOf`, `powerIdsOf`; `systems/loot/lootPowers.js:244-258` `wornPowers`, `:265-268` `blowPowers`, `:286-347` `lootBlow` (conditions `:304-336`, `shareOf` `:176-181`, `out + flat` `:346`); `systems/enchantments.js:415-423` `mobileAffinityMatches`, `:622-631` / `:886-892` Potent Vs / Low Damage Vs, `:1031-1075` `doItemEnchantmentPayloads`; `combat/formulas.js:826-840` | an item's powers and rows are read by the code the what-if uses; verified against the oracle holding the item worn |
 | `dfo_core::analyze` `analyze(...).with` / `weapon_blow` `opts.loot` / `after_share` `potent_vs` (pricing) | `systems/loot/lootPowers.js:176-181` `shareOf`, `:286-347` `lootBlow`; `systems/enchantments.js:622-631`, `:1031-1075` `doItemEnchantmentPayloads`; `combat/formulas.js:826-840` (`whole`, the Strikes payloads); `combat/twoHands/handsLaw.js` `OFF_HAND_BLOW` | one calculation; a what-if enters the blow where the game puts it |
 | `dfo_core::target` `armour_piece` / `equip_armour` / `gear_enemy` | `combat/enemyEquipment.js` `armorOfMaterial`, `enemyArmorValues`, `equipmentVariantFor`, `assignEnemyStartingEquipment` (the fallback arm); the client's boot installs `systems/enemyExpansion/dexEquipment.js` `createDexEquipmentAssigner`, which `combat/enemyEquipment.js:346` calls before ItemHelper, and its class arm is `combat/rriEnemyEquipment.js:240-425`; `dfo_core::target` reads the mod's tables per roll with `systems/enemyExpansion/dexInstall.js` `dexRead` (nothing is installed globally); `systems/equip.js` `armorBodyParts`/`slotForBodyPart`; `scenes/hostCombat.js` `equipEnemy` (the placement) | the booted delegate's own item minter and ArmorValues pass; the stock `assignEnemyStartingEquipment` arm is only the fallback. `scenes/hostCombat.js` was not vendored, so the seven-slot placement is reproduced and pinned by the armour tests |

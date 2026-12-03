@@ -10,7 +10,11 @@ DFO Forge is two Rust crates and a tooling crate:
 
 `Cargo.toml` at the root is the workspace; `Cargo.lock` is committed, so
 `cargo install --locked --path dfo-forge` is reproducible. `dfo-core` has no
-dependencies beyond std; `dfo-forge` uses `serde_json` and `flate2`.
+dependencies beyond std; `dfo-forge` uses `serde_json` and `serde` (the node
+cap in `js_json` is a `serde` visitor). `flate2` is a dev-dependency of both
+crates, whose tests read the gzipped sample and snapshots, and `xtask` uses
+`flate2`, `serde_json` and `libc`. Neither `flate2` nor `libc` is linked into
+the binary; [`THIRD-PARTY-NOTICES`](../THIRD-PARTY-NOTICES) lists what is.
 
 ## `dfo-core` modules
 
@@ -24,7 +28,7 @@ dependencies beyond std; `dfo-forge` uses `serde_json` and `flate2`.
 | Save, probe, GUI | `save`, `sidebar`, `forge`, `forge_gear`, `probe`, `fault`, `allowance` |
 | Data | `generated` (the tables and their manifest) |
 
-`lib.rs` lists them in dependency order. A module header names the rule it
+`lib.rs` declares them alphabetically. A module header names the rule it
 implements and the reference lines it follows; the `path:line` citations resolve
 as [`SOURCES.md`](SOURCES.md) describes.
 
@@ -55,10 +59,14 @@ committed files are the source of record.
 
 ## The value codec
 
-`dfo-core::value` holds the dynamic record type the model reads (a character, an
-item, a scenario) and a canonical text codec the golden vectors use: one token
-per value, f64 as 16 hex digits of IEEE bits, integers decimal, `=>` between
-inputs and outputs. The grammar is documented on the module.
+`dfo_core::value` holds the dynamic record type the model reads (a character,
+an item, a scenario) and a canonical text codec the golden vectors use: one
+token per value with no spaces, `u`/`n` for undefined/null, `b1`/`b0` for
+booleans, `d` and 16 hex digits of the IEEE bits for a number, `s`, UTF-16 units
+in hex and `;` for a string, and bracketed arrays and objects. The grammar is
+on the module header (`dfo-core/src/value.rs`). A vector file holds one case per
+line (`kind token token ...`); the families that record a call put `=>` between
+its inputs and its outputs.
 
 ## Test tiers
 
@@ -66,17 +74,22 @@ inputs and outputs. The grammar is documented on the module.
 |---|---|---|
 | Unit and local-invariant tests | `dfo-core/tests`, `dfo-forge/tests` | Local rules, boundaries, guards and refusals |
 | Frozen golden sample | `tests/frozen/*.txt.gz` + `MANIFEST` | The Rust answer equals the recorded reference answer, bit for bit, on a committed deterministic sample |
-| Frozen oracle answers | `tests/frozen/oracle/` | The stdout of the three dfo-core differential scripts, replayed by `tests/planner_mutants.rs`, `probe.rs` and `sidebar.rs` |
+| Frozen oracle answers | `tests/frozen/oracle/` | The stdout of the three dfo-core differential scripts, replayed by `dfo-core/tests/planner_mutants.rs`, `probe.rs` and `sidebar.rs` |
 | CLI snapshots | `dfo-forge/tests/snapshots/*.snap` + `MANIFEST` | One recorded answer per differential target: stdout, stderr and exit code replay byte for byte |
+| Tooling tests | `xtask/tests`, `xtask/src` | The gate's own command line, the docs-tier path list, the link check, the recorder's decisions |
 
-A missing, corrupt or short answer is a hard failure, never a skip. Every test
-runs with a PATH that holds only `sh` and `head` (`cargo xtask gate`), so a
-stray external spawn fails instead of passing.
+A missing, corrupt or short answer is a hard failure, never a skip. Under
+`cargo xtask gate` and `cargo xtask test`, every `dfo-core` and `dfo-forge` test
+runs with a PATH that holds only `sh` and `head`, so a stray external spawn
+fails instead of passing. The `xtask` tests spawn `cargo`, so the gate runs them
+afterwards as a separate `cargo test -p xtask` step.
 
-`cargo xtask gate` is the whole suite plus formatting, clippy, the generated
-lock, the frozen manifests and the snapshots' own integrity. `--quick` skips ten
-heavy suites by name (the run prints them); `--full` adds the opt-in
-`PLANNERS_SLOW` tier.
+`cargo xtask gate` checks the generated lock, the frozen manifests and the
+snapshots' own seals, then formatting and clippy, then runs the whole suite, the
+snapshot coverage check (every stored call was asked for) and the `xtask`
+tests. The first failure stops the run unless `--keep-going` is passed.
+`--quick` skips ten heavy suites by name (the run prints them); `--full` adds
+the opt-in `PLANNERS_SLOW` tier; `--tests a,b` runs only the named suites.
 
 A documentation-only change runs `cargo xtask docs` instead of the gate: the
 same `dist:` citation check, the two tests that read documentation
@@ -96,17 +109,16 @@ git checkout last-js
 DFO_VECTORS_DIR=/absolute/path/to/vectors node tools/rust-vectors.mjs
 ```
 
-The generator writes one `.txt` per module into `DFO_VECTORS_DIR` (a synthetic
-spell book, so no game files). Check out this revision again and run the suite
-against the same directory:
+The generator writes one `.txt` per module into `DFO_VECTORS_DIR`; it prices
+spells against a synthetic spell book, so it needs no game files. Check out this
+revision again and run the suite against the same directory:
 
 ```sh
 DFO_VECTORS_DIR=/absolute/path/to/vectors cargo test -p dfo-core
 ```
 
-The generator used a synthetic spell book, so it needs no game files. The full
-tier is the only tier that is not committed; the sample is what a fresh checkout
-runs.
+The full tier is the only tier that is not committed; the sample is what a
+fresh checkout runs.
 
 ### Snapshots and their identity
 
@@ -126,22 +138,29 @@ per-test bytes.
 |---|---|
 | `DFO_VECTORS_DIR` | Read the full generated vector set instead of the frozen sample |
 | `DFO_FROZEN_DIR` | Read another copy of the frozen sample |
-| `DFO_ORACLE` | `record-rust` makes the CLI harness record instead of replay |
+| `DFO_ORACLE` | The CLI harness mode: `snapshot` (the default) replays, `record-rust` records from the Rust binary, `record` records from a test's own live closure |
 | `DFO_SNAPSHOT_DIR`, `DFO_SNAPSHOT_STAGE` | Where a recording writes and stages its parts |
-| `DFO_ORACLE_STATS` | Print oracle-cache statistics from the CLI tests |
-| `DFO_REAL_SPELLS` | Use a real `SPELLS.STD` in tests that otherwise build a synthetic book |
+| `DFO_ORACLE_STATS` | A file each snapshot call appends one line to; the gate's coverage step reads it |
+| `PLANNERS_SLOW` | `1` runs the opt-in `planners_slow` suite (`cargo xtask gate --full` sets it) |
+| `DFO_REAL_SPELLS` | Reserved: no test reads it now; the gate only reports it and a recording run clears it |
 | `DFO_GUARD_DROP_CHILD` | Internal: the child side of the guard-in-`Drop` test |
+
+The gate clears `DFO_VECTORS_DIR`, `DFO_FROZEN_DIR`, `DFO_SNAPSHOT_DIR`,
+`DFO_SNAPSHOT_STAGE` and `PLANNERS_SLOW` before it runs, so an inherited value
+cannot change what it proves.
 
 ## Commands
 
 ```sh
-cargo xtask gate                # fmt, clippy, locks, manifests, snapshots, the whole suite (hermetic PATH)
+cargo xtask gate                # locks, manifests, snapshots, fmt, clippy, the whole suite (hermetic PATH)
 cargo xtask gate --quick        # the fast tier: ten heavy suites skipped by name
 cargo xtask gate --full         # plus the opt-in PLANNERS_SLOW tier
+cargo xtask gate --tests a,b    # only the named tests/<suite>.rs targets
 cargo xtask docs                # the docs tier: dist citations, the two documentation tests, the Markdown links
 cargo xtask test <suite> [filter]   # build and run one tests/<suite>.rs, no gate steps
 cargo xtask bless [--only a,b] [--moved a,b::test --reason ID]   # re-record the CLI snapshots
-cargo xtask snapshots check     # the same pass, writing nothing
+cargo xtask snapshots check     # the same record pass, writing nothing; fails if an answer would move
+cargo xtask snapshots verify    # the committed .snap files against their MANIFEST (digests, call counts)
 cargo xtask frozen              # verify the golden sample against its MANIFEST
 cargo xtask frozen --oracle     # the same for the frozen oracle answers
 cargo xtask data --check        # the generated tables match their lock

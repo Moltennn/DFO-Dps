@@ -149,6 +149,23 @@ jobs:
             ${{ runner.os }}-cargo-
       - name: Gate
         run: cargo xtask gate
+      # The same lookup the release's Pack step runs: proves on every push that this runner's toolchain carries the
+      # Rust standard library notice a release must ship, and names the file it would take.
+      - name: Rust standard library notice
+        shell: bash
+        run: |
+          set -euo pipefail
+          doc="$(rustc --print sysroot)/share/doc/rust"
+          rust_notice=""
+          for name in COPYRIGHT-library.html COPYRIGHT; do
+            if [ -f "$doc/$name" ]; then rust_notice="$doc/$name"; break; fi
+          done
+          if [ -z "$rust_notice" ]; then
+            echo "::error::no Rust standard library notice (COPYRIGHT-library.html or COPYRIGHT) in $doc"
+            if [ -d "$doc" ]; then find "$doc" -maxdepth 2 -type f | sort; else echo "$doc does not exist"; fi
+            exit 1
+          fi
+          echo "Rust standard library notice: $rust_notice"
 
   windows:
     name: build and core tests (windows-latest)
@@ -175,3 +192,24 @@ jobs:
       # dfo-core's suite reads only the committed frozen vectors: no snapshots, no shell, no user data.
       - name: dfo-core tests
         run: cargo test --locked -p dfo-core
+      # The same lookup the release's Windows Pack step runs, proven on every push.
+      - name: Rust standard library notice
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $doc = Join-Path (rustc --print sysroot).Trim() 'share/doc/rust'
+          $rustNotice = $null
+          foreach ($name in 'COPYRIGHT-library.html', 'COPYRIGHT') {
+            $candidate = Join-Path $doc $name
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $rustNotice = $candidate; break }
+          }
+          if (-not $rustNotice) {
+            Write-Output "::error::no Rust standard library notice (COPYRIGHT-library.html or COPYRIGHT) in $doc"
+            if (Test-Path -LiteralPath $doc) {
+              Get-ChildItem -LiteralPath $doc -File -Recurse -Depth 1 | ForEach-Object { $_.FullName } | Sort-Object
+            } else {
+              Write-Output "$doc does not exist"
+            }
+            exit 1
+          }
+          Write-Output "Rust standard library notice: $rustNotice"
