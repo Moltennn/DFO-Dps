@@ -657,15 +657,27 @@ mod tests {
     /// pipes, so the reader threads would block forever on `join()` waiting for an EOF nobody sends. The kill must run on
     /// every exit path, not only on a timeout. `sh` leaves a background `while :` loop in the SAME process group; the
     /// function must return in about a second, and the loop must be dead afterwards.
+    ///
+    /// The loop writes a readiness file first, so the test cannot pass vacuously when the leader outruns the background
+    /// child (the escaped test's CI failure: an unstarted grandchild holds nothing and the kill proves nothing).
     #[test]
     fn a_background_grandchild_is_killed_when_the_leader_exits() {
         let marker = format!("xtask-bg-{}", std::process::id());
+        let dir = scratch("background");
+        let ready = dir.join("started");
+        let ready = ready.to_str().expect("a UTF-8 scratch path");
         let started = std::time::Instant::now();
         let finished = run(
             "sh",
             &[
                 "-c".to_owned(),
-                format!("( while :; do :; done ) & echo {marker}; exit 0"),
+                format!(
+                    "( : > \"$1\"; while :; do :; done ) & \
+                     i=0; while [ ! -e \"$1\" ]; do i=$((i+1)); [ \"$i\" -lt 5000000 ] || exit 3; done; \
+                     echo {marker}; exit 0"
+                ),
+                "sh".to_owned(),
+                ready.to_owned(),
             ],
             Some(std::time::Duration::from_secs(30)),
         );
@@ -694,24 +706,47 @@ mod tests {
             alive.is_empty(),
             "a background grandchild survived: {alive:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A grandchild that `setsid`s out of the group cannot be killed with it, so its reader may still be blocked when the
     /// grace expires. The bytes it already wrote must survive and the output must SAY it was cut short: a silent short
     /// output would be indistinguishable from a complete one.
+    ///
+    /// The leader waits for a readiness file the escaped shell writes only AFTER `setsid(2)` returned. Timing alone is not
+    /// enough: `( setsid … & )` only escapes once `setsid` has exec'd, and a fast leader that exits first gets the whole
+    /// group killed while the background child is still in it, so no process holds the pipe and there is nothing to mark
+    /// (the CI failure: `secs: 0.003`, plain `early`). Waiting for the marker makes the escape provable, not racy.
     #[test]
     fn an_escaped_grandchild_marks_its_output_as_truncated() {
         let path = std::ffi::OsStr::new("/usr/bin:/bin");
+        let dir = scratch("escaped");
+        let ready = dir.join("started");
+        let ready = ready.to_str().expect("a UTF-8 scratch path");
+        // `started` proves the escaped shell holds stdout; the inner `sleep 2` outlives the 1 s grace. The leader
+        // spins on the marker with builtins only (the gate's replay PATH has no `sleep`).
+        let script = "setsid sh -c 'echo started; : > \"$1\"; sleep 2; echo late' sh \"$1\" & \
+                      i=0; while [ ! -e \"$1\" ]; do i=$((i+1)); [ \"$i\" -lt 5000000 ] || exit 3; done; \
+                      echo early; exit 0";
+        let started = std::time::Instant::now();
         let finished = run_in(
             "sh",
             &[
                 "-c".to_owned(),
-                "( setsid sh -c 'sleep 2; echo late' & ) ; echo early; exit 0".to_owned(),
+                script.to_owned(),
+                "sh".to_owned(),
+                ready.to_owned(),
             ],
             &crate::root(),
             &[("PATH", path)],
             Some(std::time::Duration::from_secs(30)),
         );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the 1 s grace, not the 30 s timeout, must end the run: took {:?}",
+            started.elapsed()
+        );
+        assert!(finished.out.contains("started"), "{finished:?}");
         assert!(finished.out.contains("early"), "{finished:?}");
         assert!(
             finished
@@ -723,6 +758,7 @@ mod tests {
             !finished.out.contains("late"),
             "the tail must not appear: {finished:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH

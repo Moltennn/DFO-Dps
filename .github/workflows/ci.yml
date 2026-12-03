@@ -147,10 +147,9 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
-      - name: Gate
-        run: cargo xtask gate
       # The same lookup the release's Pack step runs: proves on every push that this runner's toolchain carries the
-      # Rust standard library notice a release must ship, and names the file it would take.
+      # Rust standard library notice a release must ship, and names the file it would take. BEFORE the gate: a failing
+      # gate must not hide whether the notice this runner would ship exists.
       - name: Rust standard library notice
         shell: bash
         run: |
@@ -166,6 +165,8 @@ jobs:
             exit 1
           fi
           echo "Rust standard library notice: $rust_notice"
+      - name: Gate
+        run: cargo xtask gate
 
   windows:
     name: build and core tests (windows-latest)
