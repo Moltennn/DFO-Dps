@@ -32,7 +32,7 @@ use std::sync::Once;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoreFault {
     /// A JS `RangeError`: the JS would throw here too (a spread past V8's limit, an array length past 2^32-1), or a port
-    /// guard fired far above any legitimate input (see the caps in `rust/FORGE-API.md`).
+    /// guard fired far above any legitimate input (see the caps in `docs/FORGE-API.md`).
     Range(String),
     /// A panic that carried a message string.
     Panic(String),

@@ -1,8 +1,7 @@
 //! Ported from `test/durabilityAccounting.test.js`: the aggregate durability statistics (G2), what `procsBeforeBreak`
 //! means (G6) and the fight's end-reason priority.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/durabilityAccounting.mjs` against `src/simulateFight.js` and `src/enchants.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

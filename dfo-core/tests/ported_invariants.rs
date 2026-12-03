@@ -3,7 +3,7 @@
 //!
 //! Each is a LOCAL INVARIANT: an inequality or a known value the engine must satisfy whatever the numbers are. The
 //! oracle-module parity cases (skill boundaries against upstream, the combat-stats smoke test) cannot be ported; they
-//! are gone with the reference (see `rust/README.md`, "Known gaps in the test evidence"). Their known reference values
+//! are gone with the reference (see `docs/ARCHITECTURE.md`, "Known gaps in the test evidence"). Their known reference values
 //! (`effectiveSkill(125) == 108`) are asserted here from the JS file's own expectations.
 
 mod ported_common;
@@ -330,7 +330,7 @@ fn invariant_the_strength_term_is_over_ten_everywhere_it_is_used() {
 
 // `invariant: the simulator never claims a value the vendored oracle contradicts on the per-hit core` is not portable:
 // it compares the card against `upstream().combatStats.computeCombatStats`. Its role is covered by the frozen per-blow
-// vectors (`tests/model_blow.rs`), which were generated from that same oracle. Listed in `rust/README.md` ("Known gaps
+// vectors (`tests/model_blow.rs`), which were generated from that same oracle. Listed in `docs/ARCHITECTURE.md` ("Known gaps
 // in the test evidence").
 
 /// The legal level-45 long blade (`maxCharacter(123)`).

@@ -2,9 +2,8 @@
 //! `test/longBow.test.js` and `test/bossTraits.test.js`: the pair's tempo, the weapon elemental flat landing once,
 //! the drawn swing direction, the bow's pull, and the relay bosses' traits.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/`
-//! still existed (`node /tmp/opencode/forge/cardValues.mjs` and `bossTraits2.mjs` against `src/model.js`,
-//! `src/dualWield.js`, `src/bossTraits.js`). The upstream differentials these files also ran are lost with the oracle;
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
+//! The upstream differentials these files also ran are lost with the oracle;
 //! `tests/model_blow.rs`, `tests/target.rs` and `tests/swing.rs` hold the frozen parity vectors.
 
 mod ported_common;

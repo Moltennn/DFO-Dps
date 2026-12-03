@@ -1,8 +1,7 @@
 //! Ported from `test/durability.test.js`: ordinary wear, the CWS condition bill and the break state machine, in the
 //! local value form (`src/durability.js` and the fight loop).
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/`
-//! still existed (`node /tmp/opencode/forge/durability.mjs` and `durability2.mjs` against `src/simulateFight.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 //! Rows are whole `Value`s: the Rust fight row is the JS row without its `with` closure.
 
 mod ported_common;

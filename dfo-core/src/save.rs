@@ -2,7 +2,7 @@
 //! [`Value`] (the object [`character_from_save`] builds), so each read is the JS read of its field. Each function cites
 //! the JS lines it ports. Not ported (file and launcher I/O, a save's parse): `userDataDir`, `configPath`, `arena2Dir`,
 //! `savesDir`, `listSaves`, `resolveSave`, `loadSave`. The model reads a built character, not a file, so no pure function
-//! here needs them (see `rust/README.md`, R4a).
+//! here needs them (see `docs/ARCHITECTURE.md`).
 //!
 //! The field names are the JS keys: `online`, `masterSkills`, `masteredSkills`, `skills`, `_enchantMods.skillMods`,
 //! `_mods.skills`, `_mods.stats`, `_mods.statMax`, `activeEffects` (each entry's `kind`, `ended`, `statMods`, `stat`,
@@ -303,7 +303,7 @@ fn is_wraps(it: &Value) -> bool {
 /// The character the model consumes (`characterFromSave`, `src/save.js:244-306`), from the save's plain object and the
 /// caller's options. `opts.online` defaults to true (only `false` turns it off), `opts.martialPath` overrides the save's
 /// path when present, and `opts.slot` / `opts.file` are the source's own metadata: the save object is never embedded in
-/// the character (see AGENTS.md rule 11, Forge is not a save editor).
+/// the character (Forge is not a save editor).
 ///
 /// The worn list is the live equip table (`save.equipSlots`) when the save carries one, even an empty one; its entries
 /// are the table's own records with `equipSlot: Number(key)` stamped on. Otherwise it is the save's `items` whose
@@ -580,7 +580,7 @@ pub fn character_label(ch: &Value) -> String {
 /// `skillName(id)` (save.js:315-317): `SKILL_NAMES[id] ?? String(id)`. `SKILL_NAMES` is an array, so an index (an integer, or
 /// a canonical index string) names a skill. `length` is the array's own length (a number, 35). Any other inherited array
 /// or object member is a function or an object in JS, which a `Value` cannot hold: the port falls through to the id's
-/// own string (`"constructor"`), a label-only residual difference documented in `rust/README.md`.
+/// own string (`"constructor"`), a label-only residual difference documented in `docs/BEHAVIOUR.md`.
 pub fn skill_name(id: &Value) -> Value {
     if let Some(name) = id.array_index().and_then(|i| SKILL_NAMES.get(i)) {
         return Value::Str((*name).to_owned());

@@ -2,8 +2,7 @@
 //! tick 555, the summed cap 600, `dotDpsMax` 120), a dual pair claims the round once, the DoT round is 5 s, the enchant
 //! and ceiling bands, the Pistolet pair, the no-proc pin, the ordinary-foe totals, and the M44 alias/label split.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/procBudget.mjs` against `src/enchants.js`, `src/allowance.js`, `src/model.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

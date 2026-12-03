@@ -145,7 +145,7 @@ pub fn parse_libtest(out: &str) -> LibtestCounts {
 /// Every call in the MANIFEST was asked for: a removed or shortened test cannot leave a stale answer behind, and an
 /// added call is a MANIFEST row that no longer matches.
 ///
-/// Item 4: without `--quick` or `--tests` the run must be the whole suite, so EVERY snapshot target is required — a
+/// Without `--quick` or `--tests` the run must be the whole suite, so EVERY snapshot target is required — a
 /// suite deleted from the tree (or a binary cargo stopped building) is a missing answer, not out of scope.
 fn snapshot_coverage(
     stats: &Path,
@@ -208,7 +208,7 @@ fn snapshot_coverage(
     (bad.is_empty(), summary, bad)
 }
 
-/// Item 4: `--tests a,b` must name targets that exist. A typo that matches nothing is refused instead of leaving a run
+/// `--tests a,b` must name targets that exist. A typo that matches nothing is refused instead of leaving a run
 /// with zero suites (which used to look like "everything passed").
 pub fn narrow_targets(only: &[String], names: &BTreeSet<String>) -> Result<(), String> {
     for name in only {
@@ -523,8 +523,8 @@ fn list_tests(exe: &Path) -> Result<(Vec<String>, Vec<String>), String> {
 
 /// Run every test in one process per test, `workers` at a time, longest first.
 ///
-/// Item 16: the sort is by estimate DESCENDING (`b` before `a`), so the longest test starts first and the tail is a
-/// short test. Item 3: a run counts as a pass only when libtest reports exactly one test passed and none ignored or
+/// The sort is by estimate DESCENDING (`b` before `a`), so the longest test starts first and the tail is a
+/// short test. a run counts as a pass only when libtest reports exactly one test passed and none ignored or
 /// failed; `#[ignore]`d tests are not queued at all, so an ignored match can never look like a pass, and the caller
 /// checks the list length equals the queue.
 fn run_tests(
@@ -767,7 +767,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
             }
         },
     };
-    // Item 3: at least one worker. A `--test-jobs 0` used to queue nothing and report a pass.
+    // At least one worker. A `--test-jobs 0` used to queue nothing and report a pass.
     let test_workers = match args.opt("test-jobs") {
         None => None,
         Some(text) => match text.parse::<usize>() {
@@ -783,7 +783,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
         },
     };
     let only = args.list("tests");
-    // Item 4: `--tests` must name real targets, checked before the run so a typo fails immediately rather than after
+    // `--tests` must name real targets, checked before the run so a typo fails immediately rather than after
     // fmt/clippy. The target names are the dfo-*/tests/*.rs files themselves.
     if !only.is_empty() {
         let mut known = BTreeSet::new();
@@ -938,7 +938,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
             ),
             Ok(mut exes) => {
                 let all: BTreeSet<String> = exes.iter().map(|e| e.name.clone()).collect();
-                // Item 4: a `--tests` name that matches nothing is refused, even if others match.
+                // A `--tests` name that matches nothing is refused, even if others match.
                 if !only.is_empty() {
                     if let Err(why) = narrow_targets(&only, &all) {
                         report.step("cargo test", false, &why, "");
@@ -969,7 +969,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
                             .any(|name| e.name.ends_with(&format!("/tests/{name}.rs")))
                     });
                 }
-                // Item 3: the runnable set must not be empty, and the queue must produce one verdict per test.
+                // The runnable set must not be empty, and the queue must produce one verdict per test.
                 if !exes.is_empty() {
                     ran = exes.iter().map(|e| e.name.clone()).collect();
                     let timings = recorded_timings();
@@ -1140,7 +1140,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
 mod tests {
     use super::*;
 
-    /// Item 3: the libtest summary is read as `digits word` pairs, so `ok. 1 passed` counts one pass. A zero-match run
+    /// The libtest summary is read as `digits word` pairs, so `ok. 1 passed` counts one pass. A zero-match run
     /// and an `#[ignore]`d match are not passes.
     #[test]
     fn a_libtest_summary_is_counted_not_guessed() {
@@ -1171,7 +1171,7 @@ mod tests {
         assert_eq!(failed.failed, 1);
     }
 
-    /// Item 4: a full run requires every snapshot target; a narrowed one only the suites it ran.
+    /// A full run requires every snapshot target; a narrowed one only the suites it ran.
     #[test]
     fn coverage_requires_every_target_unless_narrowed() {
         // The committed MANIFEST names `cli_theory`; a run that skipped it must fail a FULL run and pass a narrowed one.
@@ -1189,7 +1189,7 @@ mod tests {
         let _ = fs::remove_dir_all(&stats);
     }
 
-    /// Item 4: a `--tests` name that matches nothing is refused.
+    /// A `--tests` name that matches nothing is refused.
     #[test]
     fn an_unknown_test_target_is_refused() {
         let names: BTreeSet<String> = ["dfo-cli/tests/round.rs".to_owned()].into_iter().collect();

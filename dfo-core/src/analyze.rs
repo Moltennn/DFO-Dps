@@ -753,7 +753,7 @@ fn analyze_card(ch: &Value, args: &Value, book: &Spellbook) -> Card {
     let off_item = ch.get("offWeapon");
     // An off-hand template the table does not know is no weapon: `weaponOf` answers null, and the JS `paired_card`
     // then reads `offWeapon.weight` off that null and throws a `TypeError`. This port prices the MAIN hand alone
-    // instead, exactly as if `--dual` were absent (the deliberate divergence in `rust/README.md`).
+    // instead, exactly as if `--dual` were absent (the deliberate divergence in `docs/BEHAVIOUR.md`).
     let dual = opts.get("dual").truthy()
         && off_item.truthy()
         && !w.get("twoHanded").truthy()
@@ -1595,7 +1595,7 @@ fn scenario_fault(args: &Value) -> Option<ScenarioFault> {
 
 /// [`analyze`] with a scenario check first: a wrong-shaped `target`/`weapon`/`traits`/`imprints` is a typed
 /// [`ScenarioFault`] instead of the `Value::set` panic a GUI would otherwise inherit (`{"target": 5}` is the reported
-/// case). A valid scenario reaches the same code, so no number moves. See `rust/FORGE-API.md`.
+/// case). A valid scenario reaches the same code, so no number moves. See `docs/FORGE-API.md`.
 pub fn analyze_checked(
     ch: &Value,
     args: &Value,
@@ -1945,7 +1945,7 @@ pub fn rank_weapons(ch: &Value, scenario: &Value, opts: &Value, book: &Spellbook
     // implementation-defined. Rust's `sort_by` would panic ("user-provided comparison function does not correctly
     // implement a total order"), so the finite rows (the only ones with an order) are sorted stably into the slots they
     // already occupy and every NaN row keeps its generated position. The finite rows are exactly JS's order; the NaN
-    // rows' positions are the documented residual (rust/README.md, "a NaN rank").
+    // rows' positions are the documented residual (docs/BEHAVIOUR.md, "a NaN rank").
     sort_rank_rows(&mut rows);
     let top = default(opts.get("top"), Num(20.0)).to_number() as isize;
     rows.truncate(if top < 0 {

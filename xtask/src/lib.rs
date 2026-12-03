@@ -609,7 +609,7 @@ pub fn processes_matching(needle: &str) -> Vec<u32> {
 mod tests {
     use super::*;
 
-    /// Item 1/5: a name that would escape the base is refused, and a plain nested relative name resolves inside it.
+    /// A name that would escape the base is refused, and a plain nested relative name resolves inside it.
     #[test]
     fn a_user_path_cannot_leave_its_base() {
         let base = Path::new("/repo/dfo-core/src");
@@ -634,7 +634,7 @@ mod tests {
         }
     }
 
-    /// Item 2: a child that writes far more than one pipe buffer must not block, and its whole output is kept.
+    /// A child that writes far more than one pipe buffer must not block, and its whole output is kept.
     #[test]
     fn a_child_that_floods_a_pipe_does_not_hang() {
         let flood = "i=0; while [ $i -lt 20000 ]; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; i=$((i+1)); done";
@@ -724,7 +724,7 @@ mod tests {
         );
     }
 
-    /// Item 2: a timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH
+    /// A timeout still fires on a child that keeps its pipes open. `sh` + builtins only: the gate's replay PATH
     /// carries no coreutils, so the test must not need `sleep`.
     ///
     /// RED-FIRST (gate-hang, 2026-12-02): this must pass when the WHOLE xtask process runs with a restricted PATH. The
@@ -748,7 +748,7 @@ mod tests {
         assert_eq!(finished.signal, Some(libc::SIGKILL), "{finished:?}");
     }
 
-    /// Item 6: an unknown flag, a missing value and an extra positional are all refused, by name.
+    /// An unknown flag, a missing value and an extra positional are all refused, by name.
     #[test]
     fn strict_flags_refuse_unknown_names_and_missing_values() {
         let ok = Args::new(&["--quick".to_owned(), "--lines".to_owned(), "5".to_owned()]);

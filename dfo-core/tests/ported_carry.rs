@@ -1,8 +1,7 @@
 //! Ported from `test/firmamentBlow.test.js` and `test/postBreakSchedule.test.js` §247-258: the Firmament blow carry (a
 //! warded blow skips it), and a surviving off hand's Night Mother's Embrace .25 threshold in `bounds`.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/firmamentBlow.mjs` and the production fight path).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

@@ -2,7 +2,7 @@
 //! line, blunt at and above it (both at the boundary), and Frenzy reads the ATTACKER's health only.
 //!
 //! LOCAL INVARIANTS on known values. The JS checked these against `weaponPastPct`/`martialBlowPct` upstream; the recorded
-//! local answers are the same at `gameBuild: '14512'` (`node /tmp/opencode/forge/fightBerserker.mjs`).
+//! local answers are the same at `gameBuild: '14512'` (printed by the reference at `last-js`).
 
 mod ported_common;
 

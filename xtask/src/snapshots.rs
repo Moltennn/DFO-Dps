@@ -195,7 +195,7 @@ pub fn verify() -> Result<String, String> {
 /// The environment a recording run uses: no game data can reach a snapshot (an empty launcher config, no user data, the
 /// synthetic spellbook), and the stage is a scratch directory.
 ///
-/// Item 11: the variables that would change what a recording sees are REMOVED, not merely overridden — an inherited
+/// The variables that would change what a recording sees are REMOVED, not merely overridden — an inherited
 /// `DAGGER_USER_DATA` would point the run at the player's saves, `DFO_REAL_SPELLS` at the real book, and a stale
 /// `DFO_SNAPSHOT_DIR`/`DFO_ORACLE_STATS` at the committed answers. `DFO_ORACLE` is set explicitly, so an inherited value
 /// cannot turn the recording back into a replay.
@@ -485,7 +485,7 @@ fn record_stage(only: &[String], stage: Option<&Path>) -> Result<StageResult, St
                 finished.secs,
                 tail.into_iter().rev().collect::<Vec<_>>().join("\n")
             );
-            // Item 2: the decision matches the EXACT failing test names of a target's declared differences. A target
+            // The decision matches the EXACT failing test names of a target's declared differences. A target
             // whose real defect fails a DIFFERENT test is a `Fail`, never a skip.
             let expected = expected_failures(&target.name);
             let failing = failing_tests(&finished.out);
@@ -701,7 +701,7 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
         eprintln!("--moved needs --reason <changelog id>");
         return 2;
     }
-    // Item 10: the stage is validated BEFORE any build, so a non-empty user directory is never touched.
+    // The stage is validated BEFORE any build, so a non-empty user directory is never touched.
     let stage = args
         .opt("stage")
         .map(PathBuf::from)
@@ -766,7 +766,7 @@ pub fn record(args: &crate::Args, check_only: bool) -> i32 {
         println!("  {how} {target}::{test}");
     }
     if check_only {
-        // Item 2: a check run must say which targets it could NOT verify (the declared JS/Rust differences), so a
+        // A check run must say which targets it could NOT verify (the declared JS/Rust differences), so a
         // green `--from rust` check is not read as "every target was re-recorded".
         if !skipped.is_empty() {
             println!(
@@ -1147,7 +1147,7 @@ mod tests {
         assert!(plan_write(&diff, &idle, &names).refusal.is_some());
     }
 
-    /// Item 1 end to end through the write: a declared test takes fresh bytes, an undeclared one keeps committed bytes.
+    /// End to end through the write: a declared test takes fresh bytes, an undeclared one keeps committed bytes.
     #[test]
     fn a_rust_write_takes_only_the_declared_test() {
         // Two tests, each two calls; the fresh recording changes both.

@@ -1,6 +1,6 @@
 //! Ported from `test/crossSystem.test.js` §100-166 (the local halves of D and E): the Pistolet pair composes its two hands
 //! (the pair's capped blow is their mean), and in a dual build the imprint rides the main hand only while Potent Vs still
-//! prices under a backstab. Every literal was printed by the JavaScript (`node /tmp/opencode/forge/cross.mjs`).
+//! prices under a backstab. Every literal was printed by the reference at `last-js`.
 //!
 //! A, B and C are lost: their assertions compare a sampled upstream mean (the vendored game's whole blow after its host
 //! steps), so there is no local expectation to pin.

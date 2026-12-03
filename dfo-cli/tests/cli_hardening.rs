@@ -219,7 +219,7 @@ fn an_invalid_utf8_argument_is_a_usage_error() {
 #[test]
 fn an_out_path_inside_the_game_data_folder_is_refused() {
     // The audit's low gap: a page write could CREATE a new file in the game's user-data folder (an absent `config.json`,
-    // a `SaveData.txt` in an empty slot), which a tool that is never a save editor must not do (AGENTS.md rule 11). The
+    // a `SaveData.txt` in an empty slot), which a tool that is never a save editor must not do. The
     // JS `writeFileSync` would create it, so this is a local invariant, not a differential.
     let root = temp_root("out-in-data");
     // A valid save, so the command reaches the write rather than a read error.

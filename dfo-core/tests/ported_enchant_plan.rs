@@ -1,9 +1,7 @@
 //! Ported from `test/enchantPlan.test.js` and `test/planners14631.test.js`: the enchant plan's eight named invariants
 //! and the shipped-build planner pins; plus the equipment choice.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/`
-//! still existed (`node /tmp/opencode/forge/enchantPlan2.mjs` against `src/enchantPlan.js`, `src/maxprofile.js`,
-//! `src/imprints.js`, `src/realBuild.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod common;
 

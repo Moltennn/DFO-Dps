@@ -182,7 +182,7 @@ pub fn roll_magnitude(effect: &Value, caster_level: f64, rolls: &mut impl Rolls)
 
 /// `roll_magnitude` as the number a caller's next operator reads. `Magnitude::roll` returns numbers (the landing's
 /// fields are numbers in the port; a magnitude the JS leaves as a string is read through its `-`/`*`/`/`, which coerce
-/// it, so every NUMERIC case is exact - `rust/README.md` records the pathological all-string residual).
+/// it, so every NUMERIC case is exact - `docs/BEHAVIOUR.md` records the pathological all-string residual).
 pub fn roll_magnitude_num(effect: &Value, caster_level: f64, rolls: &mut impl Rolls) -> f64 {
     roll_magnitude(effect, caster_level, rolls).to_number()
 }
@@ -653,7 +653,7 @@ fn dot(a: &Value) -> bool {
 /// A target's active effects list, made an array if it is not one. A save or a hand-made target can carry a number or a
 /// string where the list belongs; the vendor's `target?.activeEffects ?? []` keeps it and then throws a `TypeError` on
 /// `.find`, i.e. the JS does not price such a target at all. The port replaces the malformed list with an empty one (a
-/// divergence only on an input the JS refuses; see `rust/FORGE-API.md`).
+/// divergence only on an input the JS refuses; see `docs/FORGE-API.md`).
 ///
 /// shortcut: a malformed list is treated as an empty one rather than a refusal; upgrade if a GUI needs a typed fault
 /// instead of pricing the target.

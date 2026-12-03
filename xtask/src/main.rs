@@ -120,7 +120,7 @@ fn data_command(args: &Args) -> i32 {
         return 2;
     }
     if args.flag("lock") {
-        // Item 15: a lock records the revision only when it was generated FROM that revision. A hand edit says so.
+        // A lock records the revision only when it was generated FROM that revision. A hand edit says so.
         let reason = args.opt("reason");
         let provenance = if args.flag("hand-edited") {
             match reason {
@@ -174,7 +174,7 @@ fn frozen_command(args: &Args) -> i32 {
         return report(manifests::write_kind_branch(&dir));
     }
     if update {
-        // Item 15: an update declares why, and a case-count drop needs a second explicit flag.
+        // An update declares why, and a case-count drop needs a second explicit flag.
         let reason = match args.opt("reason") {
             Some(reason) if !reason.starts_with("--") => reason,
             _ => {

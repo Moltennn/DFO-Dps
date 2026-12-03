@@ -2,8 +2,7 @@
 //! `test/relayEchoDifferential.test.js` §48-50 (the echo marginal is 10% of the positive-blow mass) and
 //! `test/relayProcTtk.test.js` §113-137 (a proc build kills faster than the same build without its procs).
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/relayFightSat.mjs` against `src/allowance.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

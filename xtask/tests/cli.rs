@@ -116,7 +116,7 @@ fn the_mutator_refuses_a_file_outside_the_core() {
     assert!(text.contains("not a readable file"), "{text}");
 }
 
-/// Item 1: an absolute path, and a `..` climb, are refused before anything is read or written. `Path::join` would
+/// An absolute path, and a `..` climb, are refused before anything is read or written. `Path::join` would
 /// silently replace its base for an absolute name, so this is the check that keeps a mutant off a real file.
 #[test]
 fn the_mutator_refuses_an_escaping_path() {
@@ -135,7 +135,7 @@ fn the_mutator_refuses_an_escaping_path() {
     }
 }
 
-/// Item 6: an unknown flag fails everywhere it is typed, including the JavaScript-tier flag on `cargo xtask gate`.
+/// An unknown flag fails everywhere it is typed, including a removed flag on `cargo xtask gate`.
 #[test]
 fn unknown_flags_are_refused_by_name() {
     for (args, needle) in [
@@ -157,7 +157,7 @@ fn unknown_flags_are_refused_by_name() {
     }
 }
 
-/// Item 3: `--test-jobs 0` would queue nothing and report a pass; it is refused.
+/// `--test-jobs 0` would queue nothing and report a pass; it is refused.
 #[test]
 fn a_gate_cannot_run_with_zero_workers() {
     let (ok, text) = xtask(&["gate", "--test-jobs", "0"]);
@@ -165,7 +165,7 @@ fn a_gate_cannot_run_with_zero_workers() {
     assert!(text.contains("at least 1"), "{text}");
 }
 
-/// Item 6: malformed `--lines` is refused, not silently an empty scope.
+/// Malformed `--lines` is refused, not silently an empty scope.
 #[test]
 fn a_malformed_lines_option_fails_the_cli() {
     for bad in ["x", "1-", "0", "3-1", "1-2-3"] {
@@ -175,7 +175,7 @@ fn a_malformed_lines_option_fails_the_cli() {
     }
 }
 
-/// Item 4: `--tests` naming something that does not exist fails, even if another name matches.
+/// `--tests` naming something that does not exist fails, even if another name matches.
 #[test]
 fn a_gate_tests_name_that_matches_nothing_fails() {
     let (ok, text) = xtask(&["gate", "--tests", "round,no_such_suite"]);
@@ -186,7 +186,7 @@ fn a_gate_tests_name_that_matches_nothing_fails() {
     );
 }
 
-/// Item 10: `--stage` never deletes a user directory; a non-empty one is refused.
+/// `--stage` never deletes a user directory; a non-empty one is refused.
 #[test]
 fn bless_refuses_a_non_empty_stage() {
     let dir = std::env::temp_dir().join(format!("dfo-xtask-stage-{}", std::process::id()));
@@ -205,7 +205,7 @@ fn bless_refuses_a_non_empty_stage() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Item 15: `frozen --update` needs a reason, and `data --lock` without provenance or `--hand-edited` is refused.
+/// `frozen --update` needs a reason, and `data --lock` without provenance or `--hand-edited` is refused.
 #[test]
 fn the_manifest_updates_need_a_reason() {
     let (ok, text) = xtask(&["frozen", "--update"]);

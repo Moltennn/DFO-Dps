@@ -2,8 +2,7 @@
 //! identities, saturation, seeded replay, guards, a Potent Vs miss, a dual build, and a batch row equal to its
 //! standalone fight.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/relay7.mjs` against `src/relayFight.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

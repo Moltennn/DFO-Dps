@@ -14,10 +14,8 @@ It prints tables and writes standalone HTML/JSON files.
 
 > Current source of truth: `Lattymoy/daggerfall-js-source` at
 > `a3eb1605ea1dc391b691fe314377458a7e63e483` (2026-11-02). See
-> [`docs/SOURCES.md`](docs/SOURCES.md). The JavaScript and the vendored copy of
-> that source were removed from this repository; `@a3eb1605` citations in the
-> code and docs name that snapshot, and the `last-js` tag (the last revision
-> before the removal) still carries the tree they were read from.
+> [`docs/SOURCES.md`](docs/SOURCES.md): it says how a `@a3eb1605` path, a
+> bare `src/` path and a `dist:` citation each resolve.
 
 ## Requirements and installation
 
@@ -87,8 +85,8 @@ Paths that keep an old name (renaming them would break existing users; they
 are left alone):
 
 - The default report page stays `dfo-dps-report.html`.
-- The probe mod's capture folder is `~/.local/share/dfo-tools/probe-mod` (the
-  mod is not part of this repository).
+- The probe mod's capture folder keeps its old name and location (the Combat
+  Probe mod is separate from this project).
 
 `--save` accepts a slot (`SAVE4`), a save folder, or a path to `SaveData.txt`.
 Save discovery honours `DAGGER_USER_DATA`; otherwise it uses the client's
@@ -221,9 +219,8 @@ Use `./dfo-forge --help` for every flag, or see
 ### Unverified mechanics
 
 The pinned source shows the rules below, but live-client parity is unverified.
-Source paths are relative to `vendor/upstream/a3eb1605/src/` as it stood at the
-pinned snapshot, which is the `last-js` tag (that copy is no longer in this
-tree).
+Source paths resolve as [`docs/SOURCES.md`](docs/SOURCES.md) describes; they
+are provenance citations.
 
 - **Missed-frame catch-up:** `scenes/gate/standInSpell.js:122-150` resets the
   clock on idle or backwards frames and bundles due DoT ticks into one claim
@@ -263,9 +260,8 @@ tree).
 
 The model follows the pinned client's combat code, not a reimplementation from
 memory. The per-hit model mirrors the game's Combat Stats card; verification
-uses the vendored source's own functions as the oracle, with differential and
-golden fixtures recorded while that source was in the tree. The live card is a
-useful comparison, not the oracle.
+uses the committed reference answers, recorded from the source's own functions
+while it answered. The live card is a useful comparison, not the oracle.
 
 The project names its metrics rather than treating every “DPS” as one number:
 **snapshot** (full-health card), **fight** (whole-fight kill rate),
@@ -279,10 +275,10 @@ separates the **ceiling** (`ceilingTotalDps`, `ceilingTotalTtk`: capped weapon
 plus the proc sum before the shared budget) from the **allowance-sustained** run
 (`claimTotalTtk`, `claimSustainedDps`). `totalTtk` stays null if there is no kill
 or no run; `totalDps` uses sustained DPS when the run exists. Ordinary foes keep
-their previous totals. See [`METHOD.md`](METHOD.md) for formulas and the
+their previous totals. See [`docs/METHOD.md`](docs/METHOD.md) for formulas and the
 limitations below for what is not verified.
 
-What proves it now, without the JavaScript:
+What proves it now:
 
 - `cargo xtask gate` runs the whole Rust suite against **committed answers**:
   the frozen golden sample, the three frozen `dfo-core` oracle answers, and one
@@ -357,10 +353,17 @@ still runs before a commit.
 ## Documentation map
 
 - [`docs/USAGE.md`](docs/USAGE.md) — complete command workflows and examples.
-- [`rust/README.md`](rust/README.md) — the Rust port, its milestones, its
-  behaviour decisions and the evidence behind each stage.
-- [`METHOD.md`](METHOD.md) — combat formulas, cadence, planners and theory.
-- [`docs/SOURCES.md`](docs/SOURCES.md) — the upstream pin and provenance.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the crate/module map, the
+  generated tables and their lock, and the test tiers.
+- [`docs/BEHAVIOUR.md`](docs/BEHAVIOUR.md) — deliberate refusals, known
+  differences and model limits.
+- [`docs/METHOD.md`](docs/METHOD.md) — combat formulas, cadence, planners and
+  theory.
+- [`docs/SOURCES.md`](docs/SOURCES.md) — the upstream pin, provenance and how
+  citations resolve.
+- [`docs/FORGE-API.md`](docs/FORGE-API.md) — the GUI-facing core API.
+- [`CHANGELOG-MECHANICS.md`](CHANGELOG-MECHANICS.md) — every change to a
+  calculation.
 
 ## License and credits
 

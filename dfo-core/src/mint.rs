@@ -4,7 +4,7 @@
 //! `isClassEnemyOf` :710).
 //!
 //! The mint row comes from the generated table (`generated::mint_rows`, one row per boot code and classic id,
-//! evaluated from the real `mintRow`), not from re-running the mods' edits: see `rust/README.md` (R3b).
+//! evaluated from the real `mintRow`), not from re-running the mods' edits: see `docs/ARCHITECTURE.md`.
 //!
 //! JS `undefined` against `null`: a `MakeFields` field that is `None` is an absent key, so `makeTarget`'s default
 //! applies; `Some(None)` is a key present with `undefined` (the one place that matters: `minMetalToHit`, because the

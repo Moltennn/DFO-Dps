@@ -10,9 +10,9 @@
 //! is `o[k]` for any key, [`Value::finite_or`] is `Number.isFinite(v) ? v : d` (no coercion), [`Value::num_or`] is
 //! `v ?? d` for a number, [`Value::to_number`] is `Number(v)`, [`Value::to_js_string`] is `String(v)` and a template
 //! literal. A JS value the port reads as a number, but that is not one, reads as `NaN` in [`Value::num_or`]: the JS
-//! would concatenate or coerce it, which no port reads (the vectors never pass one; see `rust/README.md`, R4a).
+//! would concatenate or coerce it, which no port reads (the vectors never pass one; see `docs/ARCHITECTURE.md`).
 //!
-//! Codec (one token per value, no spaces; the grammar is in `rust/README.md`, R4a): `u` undefined, `n` null, `b1`/`b0`
+//! Codec (one token per value, no spaces; the grammar is in `docs/ARCHITECTURE.md`): `u` undefined, `n` null, `b1`/`b0`
 //! bool, `d` + 16 lowercase hex digits = the f64 bits (NaN is written `7ff8000000000000`), `s` + 4 lowercase hex digits
 //! per UTF-16 unit + `;` = a string, `[` items separated by `,` `]` an array, `{` `s`-key `:` value, `,`-separated `}`
 //! an object. `parse(write(v))` is `v` except that a NaN's payload is not kept.
@@ -316,7 +316,7 @@ impl Value {
     /// `length`; a string reads its UTF-16 units and `length`; any other primitive, and `undefined`/`null`, read
     /// `undefined` (JS optional chaining's `?.[k]` on a primitive). Returned owned: the read is a copy. One half of an
     /// astral character is a lone surrogate, which a `Value` cannot hold: that read is `undefined` here, and the
-    /// generator skips such a case (rust/README.md, R4a).
+    /// generator skips such a case (docs/ARCHITECTURE.md).
     pub fn prop(&self, key: &Value) -> Value {
         let k = key.to_js_string();
         match self {
@@ -491,7 +491,7 @@ impl Value {
 /// `TABLE[key]` for a table written as a JS object with integer keys (`save.js` `WEAPON_SKILL`, `RACE_NAMES`, and
 /// the equip-rule rows). A property key compares as its string, so `"113"` and `113` both find template 113. An
 /// inherited prototype name (`constructor`, `__proto__`, ...) reads as absent, never a panic: the JS would read a
-/// built-in function there, which a `Value` cannot hold (`rust/README.md`, "an inherited name").
+/// built-in function there, which a `Value` cannot hold (`docs/BEHAVIOUR.md`, "an inherited name").
 pub fn obj_table_get<T: Copy>(table: &[(i64, T)], key: &Value) -> Option<T> {
     let k = key.to_js_string();
     table
@@ -510,7 +510,7 @@ pub fn obj_table_has<T>(table: &[(i64, T)], key: &Value) -> bool {
 /// Whether `k` names a member the JS receiver inherits from a built-in prototype (a function, or an object such as
 /// `Object.prototype` for `__proto__`). A `Value` cannot hold one, so the port reads it as an absent property or table
 /// entry (and, for `powerOf`, as an empty power record, which is what every ported read of a power sees). The JS would
-/// read a built-in function there; see `rust/README.md` ("an inherited name") for the residual difference, which is
+/// read a built-in function there; see `docs/BEHAVIOUR.md` ("an inherited name") for the residual difference, which is
 /// hand-edited save data only.
 pub fn inherited(k: &str, names: &[&[&str]]) -> bool {
     names.iter().any(|list| list.contains(&k))
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn an_inherited_read_is_absent_not_answered() {
         // JS: ({})['constructor'] is the Object function, which a Value cannot hold. The port reads an absent property,
-        // so a save carrying such a name cannot crash it (rust/README.md, "an inherited name").
+        // so a save carrying such a name cannot crash it (docs/BEHAVIOUR.md, "an inherited name").
         assert_eq!(
             Value::Obj(Vec::new()).prop(&Value::Str("constructor".into())),
             Value::Undefined

@@ -1,9 +1,9 @@
 //! `dfo-forge probe`: the capture discovery, terminal card, HTML page and `--json` output of `src/cli.js:1266-1386`.
 //!
 //! The rules are all in `dfo_core::probe` (`src/probe.js`); this module owns only the I/O the core refuses: the newest
-//! capture under `~/.local/share/dfo-tools/probe-mod/captures` (or its `old/` folder with `--old`), `JSON.parse`, the
+//! capture in the Combat Probe mod's capture folder (or its `old/` folder with `--old`), `JSON.parse`, the
 //! text card, `JSON.stringify(summary, null, 2)` and the report page. The page's markup is assembled here exactly as
-//! `src/cli.js:1329-1384` does, from the shared renderer (`crate::graph`, a port of `src/graph.js`). Like the JS, the
+//! `src/cli.js:1329-1384` does, from the shared renderer (`crate::graph`, a port of `src/graph.js`). As the reference does, the
 //! page is written in BOTH modes (`probe.html` by default, `--out <file>` otherwise) and only the text mode prints the
 //! `probe page written: <file>` line.
 //!
@@ -103,7 +103,7 @@ fn out_path(given: Option<&str>) -> PathBuf {
 /// path. A failed write may leave a partial report; do not unlink a path that may have been replaced.
 ///
 /// A path inside the game's user-data folder is refused: a NEW file there (an absent `config.json`, a `SaveData.txt` in
-/// an empty slot) would be a write into the game's data by a tool that must never be a save editor (AGENTS.md rule 11).
+/// an empty slot) would be a write into the game's data by a tool that must never be a save editor.
 pub(crate) fn write_page(out: &Path, page: &str) -> Result<(), CliError> {
     // Only a NEW file is the audit's case: an existing save or config is already refused by `create_new` below, as
     // `EEXIST` naming the collision, and that refusal is what a caller should see for their own path.
@@ -320,7 +320,7 @@ fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
-/// `path.join(os.homedir(), '.local/share/dfo-tools/probe-mod/captures')` (`src/cli.js:1269`).
+/// The Combat Probe mod's capture folder (its historical name is kept for compatibility).
 fn captures_dir() -> PathBuf {
     home()
         .join(".local")

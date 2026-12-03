@@ -1,0 +1,159 @@
+# Architecture
+
+DFO Forge is two Rust crates and a tooling crate:
+
+| Crate | Role |
+|---|---|
+| `dfo-core` | The rules: pure functions and small state machines, plain data in and numbers out. No file I/O, no clock, no ambient randomness. |
+| `dfo-cli` | The `dfo-forge` binary: argument parsing, save and spellbook reading, formatting, HTML pages and exit codes. Every number comes from `dfo-core`. |
+| `xtask` | `cargo xtask`: the gate, the snapshot recorder, the generated-table lock, the frozen-manifest tools, the dist pin check and the mutation tool. |
+
+`Cargo.toml` at the root is the workspace; `Cargo.lock` is committed, so
+`cargo install --locked --path dfo-cli` is reproducible. `dfo-core` has no
+dependencies beyond std; `dfo-cli` uses `serde_json` and `flate2`.
+
+## `dfo-core` modules
+
+| Group | Modules |
+|---|---|
+| Numbers and randomness | `round` (JS numeric semantics the model leans on), `rng` (named independent streams), `rolls`, `value` (the dynamic record type and its text codec), `vectors_canon` (the codec's token form for the golden vectors) |
+| Hit model | `model_blow`, `blow_outcomes`, `damage`, `swing`, `dual_wield`, `gear_lines`, `sockets`, `loot` |
+| Targets and foes | `target`, `mint`, `gear`, `boot`, `vendored`, `boss_traits`, `encounters` |
+| Fights | `analyze`, `fight`, `simulate_fight`, `relay_fight`, `relay_claim`, `purse`, `objectives`, `flow_state`, `durability`, `cws`, `enchants`, `spells` |
+| Planning | `theory`, `maxprofile`, `gear_profile`, `imprints`, `enchant_plan`, `firmament`, `firmament_law`, `real_build`, `loadout_shortlist` |
+| Save, probe, GUI | `save`, `sidebar`, `forge`, `forge_gear`, `probe`, `fault`, `allowance` |
+| Data | `generated` (the tables and their manifest) |
+
+`lib.rs` lists them in dependency order. A module header names the rule it
+implements and the reference lines it follows; the `path:line` citations resolve
+as [`SOURCES.md`](SOURCES.md) describes.
+
+## `dfo-cli` modules
+
+| Module | Role |
+|---|---|
+| `main` | The parser, flag validation, command branches, the theory/save character, targets and exit codes |
+| `saves` | Read-only save discovery and loading; the launcher config and `SPELLS.STD` lookup |
+| `js_json` | Lossy UTF-8 decode and repaired surrogate escapes before `serde_json`, matching `JSON.parse` |
+| `graph`, `report`, `probe`, `firmament`, `imprints`, `enchant`, `enchant_plan`, `tradeoff`, `spell`, `spells_report`, `theory`, `weapons`, `loadout` | One module per page or card: pure data in, strings or HTML out |
+
+The page writers go through one create-only writer (`O_CREAT|O_EXCL`): an
+existing output path is refused with exit 2 and left untouched.
+
+## Generated tables and their lock
+
+`dfo-core/src/generated/*.rs` are committed. Each file's header records the
+reference source it came from; the headers are provenance and are not edited.
+`cargo xtask data --check` (and `cargo test -p dfo-core --test generated_lock`)
+verifies every file against `dfo-core/src/generated/MANIFEST`, a sha256 per
+file plus the provenance line. A hand edit is recorded with
+`cargo xtask data --lock --hand-edited --reason <why>`; the lock then says so
+rather than borrowing the checked-out revision.
+
+The generator ran against the reference tree at the `last-js` tag; the
+committed files are the source of record.
+
+## The value codec
+
+`dfo-core::value` holds the dynamic record type the model reads (a character, an
+item, a scenario) and a canonical text codec the golden vectors use: one token
+per value, f64 as 16 hex digits of IEEE bits, integers decimal, `=>` between
+inputs and outputs. The grammar is documented on the module.
+
+## Test tiers
+
+| Tier | Where | What it proves |
+|---|---|---|
+| Unit and local-invariant tests | `dfo-core/tests`, `dfo-cli/tests` | Local rules, boundaries, guards and refusals |
+| Frozen golden sample | `tests/frozen/*.txt.gz` + `MANIFEST` | The Rust answer equals the recorded reference answer, bit for bit, on a committed deterministic sample |
+| Frozen oracle answers | `tests/frozen/oracle/` | The stdout of the three dfo-core differential scripts, replayed by `tests/planner_mutants.rs`, `probe.rs` and `sidebar.rs` |
+| CLI snapshots | `dfo-cli/tests/snapshots/*.snap` + `MANIFEST` | One recorded answer per differential target: stdout, stderr and exit code replay byte for byte |
+
+A missing, corrupt or short answer is a hard failure, never a skip. Every test
+runs with a PATH that holds only `sh` and `head` (`cargo xtask gate`), so a
+stray external spawn fails instead of passing.
+
+`cargo xtask gate` is the whole suite plus formatting, clippy, the generated
+lock, the frozen manifests and the snapshots' own integrity. `--quick` skips ten
+heavy suites by name (the run prints them); `--full` adds the opt-in
+`PLANNERS_SLOW` tier.
+
+### The full-vector tier
+
+The frozen sample is a deterministic subset. The full generated set is not
+committed; it is reproducible from the `last-js` tag, where the generator lives:
+
+```sh
+git checkout last-js
+node tools/rust-vectors.mjs      # writes tests/vectors/ from the synthetic spell book
+```
+
+Then check out this revision again and point the suite at the extracted files:
+
+```sh
+DFO_VECTORS_DIR=<extract>/vectors cargo test -p dfo-core
+```
+
+The generator used a synthetic spell book, so it needs no game files. The full
+tier is the only tier that is not committed; the sample is what a fresh checkout
+runs.
+
+### Snapshots and their identity
+
+A snapshot call is identified by test name and call number (`common/snapshot.rs`);
+its argv, cwd, extra environment, stdin and fixture contents must match. The
+Rust binary is the only recorder (`cargo xtask bless`, or
+`DFO_ORACLE=record-rust` in the harness). Re-recording an intended change
+requires `--moved <target>::<test> --reason <id>`, and the reason is kept in the
+`MANIFEST`. An undeclared move keeps its committed bytes, so a run over an
+unchanged tree touches no file. Two recordings of the same tree produce the same
+payload but not the same gzip container, so the recorder compares decoded
+per-test bytes.
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `DFO_VECTORS_DIR` | Read the full generated vector set instead of the frozen sample |
+| `DFO_FROZEN_DIR` | Read another copy of the frozen sample |
+| `DFO_ORACLE` | `record-rust` makes the CLI harness record instead of replay |
+| `DFO_SNAPSHOT_DIR`, `DFO_SNAPSHOT_STAGE` | Where a recording writes and stages its parts |
+| `DFO_ORACLE_STATS` | Print oracle-cache statistics from the CLI tests |
+| `DFO_REAL_SPELLS` | Use a real `SPELLS.STD` in tests that otherwise build a synthetic book |
+| `DFO_GUARD_DROP_CHILD` | Internal: the child side of the guard-in-`Drop` test |
+
+## Commands
+
+```sh
+cargo xtask gate                # fmt, clippy, locks, manifests, snapshots, the whole suite (hermetic PATH)
+cargo xtask gate --quick        # the fast tier: ten heavy suites skipped by name
+cargo xtask gate --full         # plus the opt-in PLANNERS_SLOW tier
+cargo xtask test <suite> [filter]   # build and run one tests/<suite>.rs, no gate steps
+cargo xtask bless [--only a,b] [--moved a,b::test --reason ID]   # re-record the CLI snapshots
+cargo xtask snapshots check     # the same pass, writing nothing
+cargo xtask frozen              # verify the golden sample against its MANIFEST
+cargo xtask frozen --oracle     # the same for the frozen oracle answers
+cargo xtask data --check        # the generated tables match their lock
+cargo xtask dist                # the dist pin records and the citations that use them
+cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped
+```
+
+`gate-timings.json` is the gate's own input: it orders the test queue
+longest-first, and `--record-timings` rewrites it. `cargo xtask gate --quick` is
+an iteration pass only; the full gate runs before a commit.
+
+## Known gaps in the test evidence
+
+The reference is committed rather than run, so these proofs do not exist in a
+Rust-reachable form:
+
+- comparing a **new** input with the upstream game, for every oracle suite;
+- the vendored hash/tamper/parity checks and the differential harness's own
+  negative controls (the comparator that detects drift is not part of this
+  tree);
+- the two source scans that proved no `Math.random`/`Date.now`/`crypto.` call in
+  the reference source.
+
+Everything else the suite asserts is a local invariant or a committed answer.
+A snapshot or frozen answer proves what the reference printed when it was
+recorded, not what the game does.

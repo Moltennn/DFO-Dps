@@ -222,7 +222,7 @@ fn doctor_prints_a_missing_or_bad_save_as_one_line() {
     same(&["doctor", "--save", "SAVE2"], &root);
 
     // Malformed JSON: exit 0 and one line either way, but the parser's own text differs (V8 vs serde_json), documented
-    // in rust/README.md. Compare the prefix and require a non-empty reason.
+    // in docs/BEHAVIOUR.md. Compare the prefix and require a non-empty reason.
     write(&dir.join("SaveData.txt"), "{ not json");
     let want = js(&["doctor"], &root);
     let got = rust(&["doctor"], &root);

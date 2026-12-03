@@ -1,13 +1,12 @@
-//! Ported from `test/build14631.test.js:297-316` (the `dist:` citation pin check, at the revision that still had it),
-//! widened to every `dist:` citation in the repository.
+//! Ported from `test/build14631.test.js:297-316` (the `dist:` citation pin check), widened to every `dist:` citation in
+//! the repository.
 //!
-//! LOCAL INVARIANT (AGENTS.md rule 1, "pin first"): a `dist:<chunk>:<sha16>:<offset>@<version>` citation is valid only
+//! LOCAL INVARIANT (a `dist:` citation is weak evidence): a `dist:<chunk>:<sha16>:<offset>@<version>` citation is valid only
 //! where a record under `dist-pins/` lists that chunk, its sha256 and its version. The JS check read only its own
-//! file; this one reads every tracked text file outside `vendor/` - `test/` included while it existed - so a citation
-//! added to a doc or a Rust comment is checked too. The pin record is the vendored file copied verbatim
-//! (`rust/BUILD-14631.md` says why), and the three citations that lived only in `test/build14631.test.js` are in that
-//! document now. `test/` and `vendor/` were deleted with the JavaScript (`last-js`), so the scan simply skips them and
-//! the floor is met by the Rust and Markdown homes. It is by hand until tooling exists — this test *is* that tooling.
+//! own file; this one reads every tracked text file outside `vendor/`, so a citation added to a doc or a Rust comment is
+//! checked too. The pin record is the vendored file copied verbatim (`docs/BUILD-14631.md` says why), and the three
+//! citations that lived only in `test/build14631.test.js` are in that document now. `vendor/` is skipped by the scan; the
+//! floor is met by the Rust and Markdown homes. It is by hand until tooling exists — this test *is* that tooling.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,8 +25,7 @@ fn is_text(path: &Path) -> bool {
 }
 
 /// Directories that are never scanned: the pinned build itself, build output, dependency trees, VCS data and a `dist/`
-/// payload. `test/` was scanned while it existed (its citations had to stay pinned too) and simply vanished with the
-/// JavaScript, so the floor is met by the Rust and Markdown homes now.
+/// payload.
 fn skip(name: &str) -> bool {
     matches!(name, "vendor" | "target" | "node_modules" | ".git" | "dist")
 }

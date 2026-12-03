@@ -3,8 +3,7 @@
 //! changes nothing is the base carried figure.
 //!
 //! LOCAL INVARIANTS on known values. The audited figures (499.89, 1016.39, 891.74) are the vendored cut's at
-//! `gameBuild: '14512'`; every literal here was printed by the JavaScript while `test/` still existed
-//! (`node /tmp/opencode/forge/pricing.mjs` against `src/maxprofile.js` and `src/model.js`).
+//! `gameBuild: '14512'`; every literal here was printed by the reference at `last-js`.
 
 mod ported_common;
 

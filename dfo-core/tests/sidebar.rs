@@ -272,7 +272,7 @@ fn the_public_composition_matches_the_vendored_numbers() {
 
 #[test]
 fn an_imported_save_keeps_unknown_terms_unknown() {
-    // LOCAL INVARIANT (the reviewer's point): a document with no maxima or permanent facts must not become 0.
+    // LOCAL INVARIANT: a document with no maxima or permanent facts must not become 0.
     let bare = obj([("health", Num(40.0))]);
     let facts = import_save(&bare, &build_of(&bare));
     assert_eq!(facts.max_health, Fact::Unknown);

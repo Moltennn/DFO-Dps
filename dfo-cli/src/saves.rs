@@ -5,7 +5,7 @@
 //!
 //! A save is discovered under the DFO user-data folder (`DAGGER_USER_DATA` first, then the client's platform folder),
 //! opened once for reading and parsed to a [`Value`]; nothing here writes, copies or retains the document. The
-//! character a save becomes is `dfo_core::save::character_from_save` (AGENTS.md rule 11: the core does no file I/O).
+//! character a save becomes is `dfo_core::save::character_from_save` (the core does no file I/O).
 //!
 //! HOSTILE INPUT: the read is bounded by [`MAX_SAVE_BYTES`], and `serde_json` refuses a document nested past its own
 //! recursion limit, so a runaway or crafted file is an ordinary error rather than an unbounded allocation or a stack

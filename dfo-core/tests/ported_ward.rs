@@ -2,7 +2,7 @@
 //! the elemental flat, the mastery channel, and the martial blow channel; it does NOT gate Potent Vs (a Strikes payload).
 //!
 //! LOCAL INVARIANTS on known values. The JS checked these against the vendored `lootBlow`/`weaponMasteryBlow`/`martialBlow`;
-//! the same local answers are recorded here (`node /tmp/opencode/forge/ward.mjs`).
+//! the same local answers are recorded here (printed by the reference at `last-js`).
 
 mod ported_common;
 

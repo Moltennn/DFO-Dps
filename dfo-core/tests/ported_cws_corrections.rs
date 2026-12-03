@@ -1,9 +1,7 @@
 //! Ported from `test/cwsCorrections.test.js`: the equipped-piece identity audit (D1, C1-C8), the payload abort, school
 //! potency, gear potency / Arcane Surge / Magnus's Gaze, the F4 effect stop, the F5 echo kill and the fight contract.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/cwsCorrections.mjs` against `src/cws.js`, `src/simulateFight.js` and
-//! `src/model.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

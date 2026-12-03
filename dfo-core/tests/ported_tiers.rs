@@ -129,9 +129,9 @@ fn the_fight_merge_key_cannot_collapse_different_eligibility() {
 
 // ── tierCache.test.js ─────────────────────────────────────────────
 
-// ORACLE-DERIVED: every literal below was printed by the JavaScript while `test/` still existed
-// (`node /tmp/opencode/forge/tiers2.mjs` against `src/simulateFight.js`). The batch/standalone equality is the JS
-// test's own invariant; the seed lists and the per-seed damage digests pin the port's stream to the JS's.
+// ORACLE-DERIVED: every literal below was printed by the reference at `last-js`.
+// The batch/standalone equality is the reference test's own invariant; the seed lists
+// and the per-seed damage digests pin the port's stream to it.
 
 /// `pairedFightSeeds(n, seed)` (`src/simulateFight.js`).
 fn seeds_for(count: f64, seed: f64) -> Vec<Value> {

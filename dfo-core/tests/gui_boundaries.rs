@@ -3,7 +3,7 @@
 //! JS function prices these inputs); the golden vectors and JS parity are untouched.
 //!
 //! Items that would differ from the JS on inputs the JS prices are fixed in the Rust-only Forge/API layer and documented
-//! in `rust/FORGE-API.md` (the empty sky, the second application of a tree, and `build_item`'s strict spec checks).
+//! in `docs/FORGE-API.md` (the empty sky, the second application of a tree, and `build_item`'s strict spec checks).
 
 use dfo_core::firmament::plan_summary;
 use dfo_core::firmament_law::Tree;

@@ -1,7 +1,7 @@
-//! The `dfo-core` generated-table lock, checked by a plain `cargo test` (no xtask, no Node).
+//! The `dfo-core` generated-table lock, checked by a plain `cargo test` (no xtask).
 //!
 //! `dfo-core/src/generated/MANIFEST` pins the sha256 of every committed generated `.rs` file. Regeneration is out
-//! of scope (its source is the JavaScript generator, gone with stage D): a hand edit is what this catches. Provenance
+//! of scope (its source is the reference generator, at `last-js`): a hand edit is what this catches. Provenance
 //! is the manifest's own header (the source revision and generator). `cargo xtask data --check` runs the same check.
 
 use std::collections::{BTreeMap, BTreeSet};

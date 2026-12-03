@@ -3,23 +3,23 @@
 //!
 //! A waiver is not a pass: it asserts a known divergence is STILL present, so a fix fails this test on purpose and the
 //! waiver must be removed and the fix recorded in `CHANGELOG-MECHANICS.md`. The waiver text (title, detail and
-//! evidence) is committed at `rust/WAIVERS.md`, the Rust-side home of `test/harness/waivers.mjs`; the test below reads
+//! evidence) is committed at `docs/WAIVERS.md`, the Rust-side home of `test/harness/waivers.mjs`; the test below reads
 //! it and fails if an id, its title or a quoted piece of its evidence goes missing, so removing a waiver is noticed. The
 //! `test/*.test.js` names in that text are historical (the JS suite at the revision that still had it). The oracle halves
 //! of those JS tests (the vendored `applyHit` replay, the 250,000-blow upstream sample) cannot be ported; they are
-//! listed in `rust/README.md` ("Known gaps in the test evidence").
+//! listed in `docs/ARCHITECTURE.md` ("Known gaps in the test evidence").
 
 mod ported_common;
 
 use dfo_core::spells::{spells_by_index_map, Spellbook};
 use ported_common::*;
 
-/// `rust/WAIVERS.md` still declares both ids with their title and evidence, so removing a waiver is noticed here.
+/// `docs/WAIVERS.md` still declares both ids with their title and evidence, so removing a waiver is noticed here.
 #[test]
 fn both_waivers_are_still_declared() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("rust")
+        .join("docs")
         .join("WAIVERS.md");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     for (id, title, evidence) in [
@@ -36,7 +36,7 @@ fn both_waivers_are_still_declared() {
     ] {
         assert!(
             text.contains(&format!("## {id}\n")),
-            "the waiver {id} is still declared in rust/WAIVERS.md"
+            "the waiver {id} is still declared in docs/WAIVERS.md"
         );
         assert!(
             text.contains(title),

@@ -299,7 +299,7 @@ pub fn power_ids_of(it: &Value) -> Vec<Value> {
 /// for `__proto__`); a `Value` cannot hold one, so it reads as an empty record. A JS function DOES have a `.name`
 /// (`Object.name` is `'Object'`, `Array.name` is `'Array'`), so `p?.name` reads that string where this port reads
 /// `undefined`; the one label a caller could print differs, but no NUMBER moves (every `.kind`, `.chance`, `.pct`,
-/// `.points` read is `undefined` on a function, the same as on an empty record). See `rust/README.md` ("an inherited
+/// `.points` read is `undefined` on a function, the same as on an empty record). See `docs/BEHAVIOUR.md` ("an inherited
 /// name"). Reachable from a save whose legendary item carries such an id.
 pub fn power_of(id: &Value) -> Value {
     let Some(s) = id.as_str() else {

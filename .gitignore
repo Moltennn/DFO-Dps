@@ -4,6 +4,6 @@
 
 # Cargo's build output (the workspace root's `target/`).
 target/
-# The opt-in full vector set: generated at the `last-js` tag and about 7 MB. The suite reads the committed
+# The opt-in full vector set: generated at the `last-js` tag and about 3.9 GB. The suite reads the committed
 # sample under `tests/frozen/` by default, or `DFO_VECTORS_DIR` when this set has been extracted.
 tests/vectors/

@@ -3,7 +3,7 @@
 //! false` adds nothing; a gear affix clamps
 //!
 //! LOCAL INVARIANTS on known values. The upstream `liveStat` values (the JS ran the vendored fold) are reproduced here as
-//! literals (`node /tmp/opencode/forge/statCap.mjs`).
+//! literals (printed by the reference at `last-js`).
 
 mod ported_common;
 

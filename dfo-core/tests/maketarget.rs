@@ -1,7 +1,7 @@
 //! The R3b golden vectors (`tests/vectors/maketarget.txt`, written by `tools/rust-vectors.mjs`): the target builders
 //! (`makeTarget`, `enemyTarget`, `standInTarget`, `mintRow`), `gearEnemy`, the small target helpers, and the enemy
 //! equipment arms, each driven through the real JS with a scripted roll sequence. The grammars are in
-//! `rust/README.md` (R3b) and mirror `tools/rust-vectors.mjs` token for token.
+//! `docs/ARCHITECTURE.md` and mirror `tools/rust-vectors.mjs` token for token.
 //!
 //! Each case's rolls are replayed here; the case must consume exactly the recorded number of them (a shorter or longer
 //! draw is a divergence in the order of the random draws, and fails the case). The expected target is the same

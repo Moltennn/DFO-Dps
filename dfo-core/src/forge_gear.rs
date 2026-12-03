@@ -217,7 +217,7 @@ fn template_name(template: f64) -> Option<&'static str> {
 /// template is whole or a material is one the item's group has. That is enough for a plan the game would have rolled and
 /// not enough for a record a GUI sends, so this adds the rest: a whole-number template, a material the group's ladder
 /// holds, and lines that are records with a finite, positive value. Every sentence here is the Forge's, not the JS's
-/// (the JS would mint these records); `rust/FORGE-API.md` lists exactly what is and is not added.
+/// (the JS would mint these records); `docs/FORGE-API.md` lists exactly what is and is not added.
 fn strict_spec(spec: &GearSpec, group: &str) -> Vec<String> {
     let mut bad = Vec::new();
     let t = number_to_string(spec.template);
@@ -250,7 +250,7 @@ fn strict_spec(spec: &GearSpec, group: &str) -> Vec<String> {
         }
         // Every generated band starts at 1, so a zero or negative line is not one the game rolled. The band's FLOOR and
         // the kind's `groups` are deliberately NOT enforced: the golden corpus prices lines the JS mints below a floor
-        // and an armour line on clothing, so refusing them would break JS parity (see `rust/FORGE-API.md`). A GUI offers
+        // and an armour line on clothing, so refusing them would break JS parity (see `docs/FORGE-API.md`). A GUI offers
         // only the kinds a slot rolls, from the affix registry.
         if value.to_number() < 1.0 {
             bad.push(format!(

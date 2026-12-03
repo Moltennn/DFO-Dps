@@ -9,7 +9,7 @@
 //! table is `RRI_CLASSES` (rriItems.js:581), whose keys are 513..=526 only: `customItemClass` answers for those
 //! ids alone, so the armour helpers below are exact for every template id outside 513..=526 (the general vectors stay
 //! there; the `rri_class` family in `tools/rust-vectors.mjs` covers the 14 rows under every switch mix; see
-//! `rust/README.md`).
+//! `docs/BEHAVIOUR.md`).
 //!
 //! JS `undefined` is `None`. A JS career index that is `undefined` is passed as NaN where a lookup is made, since
 //! no table key equals NaN and no key is `undefined` (the same miss in JS).

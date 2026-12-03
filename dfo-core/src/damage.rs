@@ -5,7 +5,7 @@
 //!
 //! Not ported (data-dependent): `swingFrameSeconds`, `swingHeft` and `swingHandling`
 //! (`src/model.js:381-399`) read the `SWING_*` tables of `src/data.js`; they move with the data
-//! loading milestone. See `rust/README.md`.
+//! loading milestone. See `docs/ARCHITECTURE.md`.
 
 use crate::round::{js_max, trunc};
 

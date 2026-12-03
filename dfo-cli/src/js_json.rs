@@ -8,7 +8,7 @@
 //!
 //! RESIDUAL DIFFERENCE: a save, `SaveInfo.txt`, `config.json` or capture whose string carries an unpaired surrogate
 //! escape loads on both sides, but the JS keeps the lone unit where this port prints U+FFFD. Every other byte of the
-//! document (including a valid pair) reads identically, so no number moves. Documented in `rust/README.md`.
+//! document (including a valid pair) reads identically, so no number moves. Documented in `docs/BEHAVIOUR.md`.
 
 use dfo_core::value::Value;
 use serde::de::DeserializeSeed;

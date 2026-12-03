@@ -7,139 +7,74 @@
 | Repository | `Lattymoy/daggerfall-js-source` (DFO Online, open-source edition) |
 | Commit | `a3eb1605ea1dc391b691fe314377458a7e63e483` |
 | Date | 2026-11-02 |
-| Licence | MIT, Copyright (c) 2026 Lattymoy — the text is in `NOTICE`; the verbatim file was `vendor/upstream/a3eb1605/LICENSE.upstream` |
-| Upstream README | was `vendor/upstream/a3eb1605/LICENSE.upstream.md` |
+| Licence | MIT, Copyright (c) 2026 Lattymoy — the text is in `NOTICE` |
+| Upstream README | states that live development continues in a **private repository** |
 
-The upstream README states that live development continues in a **private
-repository**. Everything after this snapshot is unverifiable from here; a
-mechanic that behaves differently live is a re-pin, not a silent edit.
+Everything after this snapshot is unverifiable from here; a mechanic that
+behaves differently live is a re-pin, not a silent edit.
 
 The port is itself derived from Daggerfall Unity (`Interkarma/daggerfall-unity`,
 MIT); upstream's own comments cite `FormulaHelper.cs` and friends. We cite the
 port, because the port is what the game runs.
 
-## Where that source lives now
+## How citations resolve
 
-The JavaScript tree and the vendored copy of this snapshot were removed from
-this repository with the JavaScript. Everything they said was turned into
-committed Rust before they went, and a citation still names them:
+Every `path:line` and `dist:` citation in this repository and its comments
+resolves in one of three ways:
 
-- a path such as `systems/loot/lootRarity.js:2085-2088` is relative to
-  `vendor/upstream/a3eb1605/src/` as it was, and a citation ending `@a3eb1605`
-  is the same snapshot in the short form;
-- the committed records are `dfo-core/src/generated/*` (the data tables,
-  each header naming its `// source: vendor/...` path), `dist-pins/` (the
-  shipped-build pin records), `tests/frozen/` (the sampled answers) and
-  `dfo-cli/tests/snapshots/` (the CLI answers);
-- the `last-js` tag is the last revision that still carried `src/`, `test/`,
-  `tools/` and `vendor/`. Check the tag out to read any cited file.
+1. **A path ending `@a3eb1605`** (for example `gateBrain.js:1298-1335@a3eb1605`)
+   is relative to the upstream source at
+   `a3eb1605ea1dc391b691fe314377458a7e63e483` in the public
+   `Lattymoy/daggerfall-js-source` repository. It also resolves in this
+   repository at tag `last-js`, under `vendor/upstream/a3eb1605/`.
+2. **A bare `src/*.js`, `test/*.test.js` or `tools/*.mjs` path** is this
+   project's former JavaScript, at tag `last-js`.
+3. **A `dist:` citation** (`dist:<chunk>:<sha16>:<offset>@<version>`) is a fact
+   read off a shipped, minified build, pinned by
+   `dist-pins/<version>.json`. It is **weak evidence**: valid for local-invariant
+   tests only, and it never closes an assumption.
 
-Nothing in the Rust CLI reads a client file: the tables are compiled in and the
-save is the only input.
+The committed records are `dfo-core/src/generated/*` (the data tables, each
+header naming its source), `dist-pins/` (the shipped-build pin records),
+`tests/frozen/` (the sampled answers) and `dfo-cli/tests/snapshots/` (the CLI
+answers). Nothing in the Rust CLI reads a client file: the tables are compiled in
+and the save is the only input.
 
-## What was vendored, and why
+## What the combat model took from upstream
 
-303 files out of roughly 900 modules in the client's combat import graph, plus
-the JSON data files those modules import whole. It was cut to the modules the
-simulator reimplements or needs to build the same inputs:
+The model reimplements what the simulator needs from the client's combat graph,
+over the modules it read and the data tables they import:
 
 | Area | Modules |
 |---|---|
 | Per-hit core | `combat/combatStats.js`, `combat/pcaao.js`, `combat/formulas.js`, `combat/playerWeapon.js` (the swing table) |
 | Cadence | `characters/weaponStates.js`, `combat/swingLaw.js`, `combat/twoHands/handsLaw.js`, `combat/bowBloom.js` |
 | Power ceilings | `systems/powerCeiling.js`, `systems/entityMods.js`, `systems/weaponMastery.js`, `systems/martialPowers.js`, `systems/martialPaths.js`, `systems/firmamentPowers.js`, `systems/loot/lootPowers.js`, `systems/loot/lootRarity.js`, `systems/loot/lootLevelGate.js` |
-| Spells | `systems/spellcast.js` (`savingChance`, `savingThrow`, `savingLands`, `careerTolerance`, `spellHasFlags`, `rollMagnitude`; vendored actual, not a stub). Its `player/motor.js` edge remained a stub for capsule/missile geometry; `savingChance` does not read those constants. |
+| Spells | `systems/spellcast.js` (`savingChance`, `savingThrow`, `savingLands`, `careerTolerance`, `spellHasFlags`, `rollMagnitude`) |
 | Stats and skills | `systems/statMods.js`, `systems/skills.js`, `systems/skillSoftcap.js`, `systems/masterSkills.js` |
-| Relay boss law | `net/gate/gateBrain.js`, `net/gate/gateMods.js` (with `textManager`). Added by the wider cut (re-pin of the same commit, parity unchanged): `scenes/gate/standInSpell.js` (a stand-in's spell claims: round summing, the `turned` gate), `scenes/gate/gateCourt.js` (the claim door `hit`, `COURT_ROUND_MS`), `net/wire.js` (the wire constants `COURT_ROUND_MS` reads) and `net/firmament/firmamentLaw.js` (the sky law, formerly a stub). Their imports into `scenes/`, `render/`, `ui/` and the rest of `net/` stayed stubs; the host scene `scenes/dungeonContext.js` was deliberately NOT vendored (it pulls in 148 files and cannot be called) and is cited as `full:`. |
-| Foes and gear | `systems/bossTraits.js`, `systems/equip.js`, `systems/armorMaterials.js`, `characters/equipTable.js`, `characters/weapons.js`, `characters/handWrapsIds.js`, `characters/thunderlockIds.js`, `characters/enemy/*`, `combat/enemyGroups.js`, `combat/enemyEquipment.js` (the enemy loadout and its ArmorValues pass), `systems/enemyExpansion/dexEquipment.js` and `combat/rriEnemyEquipment.js` (the booted delegate's class arm), `combat/clawMetal.js`, `combat/healthShare.js` |
-| Foe bodies (Stage 2.8) | `systems/enemyExpansion/dexInstall.js` (`dexClassicRow`, `installEnemyExpansion` — the classic rows Daggerfall Enemy Expansion and MUDEX leave, and the boot the oracle realm runs), `world/gate/gateBoss.js` (`bossStandIn`, `BOSS_ARMOR`: the one constructor of the Breach, Sky-ketch and Abyss bodies). The roots pull in the mod's tables and readers, `characters/meanerMonsters.js`, `combat/pcaaoMeanerMonsters.js` and `characters/mobile/mobileUnit.js`; their render, net and scene edges stayed stubs. |
-| Martial and enchantment dependencies (Stage 2.9) | `systems/sigil/sigilSets.js` + `systems/sigil/setReach.js` (`setsDueling`: `lootPowers.js:245` `wornPowers` returns nothing while it is true; the stub's inert truthy answer meant **no worn Legendary power or imprint ever fired in the oracle**; Stage 2.11a), `systems/sigil/sigil.js` (`sigilDueling`: `martialPowers.js:124` asks it before any path acts; the stub's inert truthy answer switched every path off in the oracle), `formats/magicDef.js` and its `formats/save/saveTreeFile.js` (`ENCHANTMENT_TYPES`: the stub keyed the payload registry by proxies, so no Strikes payload ran). Added as roots; vendor parity ran a held path's fold and a Potent Vs payload in both trees. |
+| Relay boss law | `net/gate/gateBrain.js`, `net/gate/gateMods.js`, `scenes/gate/standInSpell.js`, `scenes/gate/gateCourt.js`, `net/wire.js`, `net/firmament/firmamentLaw.js` |
+| Foes and gear | `systems/bossTraits.js`, `systems/equip.js`, `systems/armorMaterials.js`, `characters/equipTable.js`, `characters/weapons.js`, `characters/handWrapsIds.js`, `characters/thunderlockIds.js`, `characters/enemy/*`, `combat/enemyGroups.js`, `combat/enemyEquipment.js`, `systems/enemyExpansion/dexEquipment.js`, `combat/rriEnemyEquipment.js`, `combat/clawMetal.js`, `combat/healthShare.js` |
+| Foe bodies | `systems/enemyExpansion/dexInstall.js` (`dexClassicRow`, `installEnemyExpansion`) and `world/gate/gateBoss.js` (`bossStandIn`, `BOSS_ARMOR`), with `characters/meanerMonsters.js`, `combat/pcaaoMeanerMonsters.js` and `characters/mobile/mobileUnit.js` |
+| Martial and enchantment dependencies | `systems/sigil/sigilSets.js`, `systems/sigil/setReach.js`, `systems/sigil/sigil.js`, `formats/magicDef.js`, `formats/save/saveTreeFile.js` |
 | Items, wear, settings | `systems/item/itemTemplates.js`, `systems/item/itemFields.js`, `systems/item/itemInfo.js`, `systems/inventory.js`, `systems/conditionRepair.js`, `systems/enchantments.js`, `systems/modSettings.js`, `systems/settings/*`, `systems/powerBlows.js`, `systems/spell/spellPower.js`, `systems/online/onlineLane.js` |
 
-Everything the closure reached was copied **whole and unmodified**. Three of
-those (mod settings, settings, inventory) were added after the parity tool
-proved a stub was changing a measured answer.
+The Firmament tree and law and the item templates came from the same snapshot;
+the tree is generated into `dfo_core::generated::firmament` and the law is
+ported in `dfo_core::firmament_law`. `dist-pins/0.1.14631.json` is the shipped
+build's pin record.
 
-The Firmament tree and law (`vendor/firmament/`) and the item templates
-(`vendor/enchanting/`) came from the same snapshot; the tree is generated into
-`dfo_core::generated::firmament` and the law is ported in
-`dfo_core::firmament_law`. `vendor/dist-pins/0.1.14631.json` is copied verbatim
-at `dist-pins/0.1.14631.json`.
+The harness measured the **offline, un-modded client**: mod settings read their
+defaults, UI preferences read nothing, sigil sets and the online lane are asleep.
+Foe bodies are the one place the boot matters: the shipped defaults load
+Daggerfall Enemy Expansion with MUDEX, which owns the classic rows, and
+`dfo_core::boot` takes that switch set explicitly.
 
-## Stubbed edges (168 files)
-
-The combat graph reached UI, rendering, world geometry, baked assets, the
-network and player-movement code. Vendoring those would have copied a 27 MB
-client. Each such edge instead became a **stub at its upstream path**:
-
-- it was importable (upstream calls registration seams at import time);
-- calls were inert, because a registration must not throw at load;
-- anything read as a **number** yielded `NaN` and anything read as a **string**
-  yielded `[vendored stub]`;
-- simple constant exports (`export const X = 60`) kept their upstream literal.
-
-So a stub that leaked into a measured result was loud: the harness
-`assertFinite()` rejected it, and the differential suite compared against the
-real modules. `STUBS.md` (at `last-js`) recorded every stub, its reason and the
-bindings its importers asked for.
-
-The harness measured the **offline, un-modded client**, which is what every
-stub assumes: mod settings read their defaults, UI preferences read nothing,
-sigil sets and the online lane are asleep.
-
-Foe bodies are the one place the boot itself mattered: the shipped defaults load
-Daggerfall Enemy Expansion with MUDEX (`scenes/shared.js:1518`), which owns the
-classic rows. The oracle minted every body in its own realm after that boot, so
-the boot's in-place table edit and its equipment delegate never reached the
-simulator's own modules (the assumptions register A15).
-
-## The gate that proved the pruning changed no answer
-
-While both trees existed (at `last-js`):
-
-```bash
-node tools/vendor-parity.mjs --from /path/to/daggerfall-js-source
-```
-
-That loaded both the vendored subset and the **full** checkout and ran a fixed
-seeded battery through each (weapon tables, hands, types, skill families,
-damage modifiers, the card over 300 characters × 2 cores × 2 swings × 4 foes,
-12,000 seeded blows through `pcaaoAttackDamage` against the Warden's body, trait
-resistance, ceilings, bow laws, swing law; every classic foe's mint, the Enemy
-Expansion/MUDEX rows, `bossStandIn`, the boot itself and every booted mint,
-stand-in and class loadout; a held martial path's fold and `liveStat`, and a
-Potent Vs payload) and failed on any difference.
-
-Final result: **1855 checks, 1855 identical, 0 diverged**. The tool went with
-the JavaScript at `last-js`; the Rust suite now replays the answers it recorded
-(`tests/frozen/` and `dfo-cli/tests/snapshots/`), and
-`cargo xtask gate` proves no test reads the JavaScript.
-
-## Re-pinning upstream (no longer possible from this tree)
-
-The steps below were the procedure while the JavaScript existed. They need a
-checkout of the upstream client and the deleted generators, so a re-pin is now a
-**separate restoration task**: check out `last-js`, follow these steps there,
-and bring the regenerated tables, sample and citations back as their own change.
-
-1. Check out the new commit in the upstream clone; note that it must be clean.
-2. Update `UPSTREAM` in `tools/vendor-upstream.mjs` and `COMMIT` in
-   `test/harness/upstream.mjs` (both at `last-js`).
-3. `node tools/vendor-upstream.mjs --from <checkout>` — refuses a dirty tree or
-   the wrong commit.
-4. `node tools/vendor-parity.mjs --from <checkout>` — must be 0 diverged.
-5. Re-derive the golden fixtures in `test/golden-upstream.test.js` from the
-   new commit's tests; update the waiver table (also at `last-js`).
-6. Run the suite, then record the re-pin and any behaviour change in
-   `CHANGELOG-MECHANICS.md`.
-
-## Source mapping (simulator → game)
+## The source mapping (simulator → game)
 
 The left column names the module that implements the rule now (`dfo-core` or
-`dfo-cli`); the right column names the JavaScript as it was at `@a3eb1605`.
-A path without a crate prefix is under `vendor/upstream/a3eb1605/src/`.
+`dfo-cli`); the right column names the reference as it is at `@a3eb1605`
+(see [How citations resolve](#how-citations-resolve)).
 
-| Simulator | Game | Notes |
 |---|---|---|
 | `dfo_core::model_blow` hit card | `combat/combatStats.js` `hitModel`, `combat/pcaao.js` `pcaaoSuccessfulHit` | verified: hit chance matches exactly |
 | `dfo_core::model_blow` / `weapon_blow` | `combat/combatStats.js` `damageModel`, `combat/pcaao.js` `pcaaoWeaponAttackDamage`, `systems/entityMods.js` (blow modifiers) | verified per-weapon; elemental and the missing reduction are waived |

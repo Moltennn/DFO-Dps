@@ -1,7 +1,7 @@
 //! Ported from `test/postBreakSchedule.test.js` §126-158, §194-206 and §222-245: the local half of the post-break schedule —
 //! the exact five-tick gap from a break to the survivor's next blow, the swing in flight completing, the single-schedule
-//! control, and durability on = off. The machine comparison (the vendored game) is lost; every literal here was printed by
-//! the JavaScript's production `simulateFight` (`node /tmp/opencode/forge/postBreak.mjs`, `pb4.mjs`, `pb5.mjs`).
+//! control, and durability on = off. The machine comparison (the vendored game) is lost; every literal here was
+//! printed by the production fight at `last-js`.
 
 mod ported_common;
 

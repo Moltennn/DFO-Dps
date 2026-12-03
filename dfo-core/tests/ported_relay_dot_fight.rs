@@ -3,8 +3,8 @@
 //! off hand casts with its own item; `outputDps` uses the last billed claim; a no-CWS build keeps the historical floor
 //! literals (524 damage, 32 claims, time 30).
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/relayDotFight.mjs` against `src/relayFight.js`). The claim-for-claim replay through
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
+//! The claim-for-claim replay through
 //! the vendored relay is lost with the oracle.
 
 mod ported_common;

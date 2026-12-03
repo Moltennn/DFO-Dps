@@ -3,7 +3,7 @@
 //! is kept here.
 //!
 //! LOCAL INVARIANTS on the game authors' own pins (combatStats, pcaao, twohands, bowbloom, powerceiling, mudex1). Every
-//! literal was printed by the JavaScript while `test/` still existed (`node /tmp/opencode/forge/golden.mjs`).
+//! literal was printed by the reference at `last-js`.
 
 mod ported_common;
 

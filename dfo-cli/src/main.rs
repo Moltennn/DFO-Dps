@@ -79,7 +79,7 @@
 //! invalidate); a plan's numbers are identical either way.
 //!
 //! The save is imported READ-ONLY by [`saves`]: discovery and parsing live there, the character normalisation is
-//! `dfo_core::save::character_from_save`, and nothing is retained or written (AGENTS.md rule 11). A flag a command does
+//! `dfo_core::save::character_from_save`, and nothing is retained or written (the core does no file I/O). A flag a command does
 //! not price is refused by name instead of being accepted and ignored - except the flags the JS itself accepts and
 //! ignores on that path (`--objective` outside `objective`/`loadout --shortlist`, and the placeholders a branch never
 //! reads), which this CLI also accepts and ignores so the shared command lines behave the same.
@@ -171,9 +171,9 @@ the same way. `compare` prices the same build twice, before and after the `--sta
 one channel's DPS curve to its cap (`--stat`, `--skill`, `--gear-skill`), text `printScale` or the `--json` rows, or
 `--all`'s current-to-cap summary (text only). `build` prints the JS `printBuild` card; with `--json` it prints
 `summary()` instead. `rank` text is the JS card, `--json` is
-`{ character, weapons, current }`. `probe` reads a Combat Probe capture (the newest under
-~/.local/share/dfo-tools/probe-mod/captures, or a named file), text or `--json`, and writes the report page the JS
-writes (`probe.html`, or `--out <file>`): text mode also prints the JS `probe page written:` line. The page is
+`{ character, weapons, current }`. `probe` reads a Combat Probe capture (the newest in the mod's capture folder, or a named file), text or
+`--json`, and writes the report page the reference writes (`probe.html`, or `--out <file>`): text mode also prints
+the `probe page written:` line. The page is
 create-only: an existing file (the capture, a save, a report, any alias) is refused and left untouched, so choose a
 new path. `graph` prices one channel per `--series` spec (`stat:<name>`, `skill:<id>`, `gear:<id>` or `star:<name>`)
 across `--from`..`--to` by `--step`, writes `graph.html` (or `--out`, also create-only) and prints the JS
@@ -3685,7 +3685,7 @@ fn compare(values: &Values) -> Result<String, CliError> {
 /// The CLI's `--trials` flag ceiling: the JS's own 1,000,000 (`src/cli.js:574`), so the usage message stays byte-identical
 /// to the JS. The EFFECTIVE sampled-batch ceiling is lower and lives in the core (`simulate_fight::MAX_FIGHT_SEEDS`,
 /// 100,000): every trial keeps a full row, so a million-trial batch is many GB. A `--trials` between the two is accepted
-/// by the flag check and refused by the core with its own message (`rust/FORGE-API.md` section 9). This split keeps the
+/// by the flag check and refused by the core with its own message (`docs/FORGE-API.md` section 9). This split keeps the
 /// JS wording for the flag refusal that the CLI differentials pin.
 const MAX_STOCHASTIC_TRIALS: f64 = 1_000_000.0;
 
@@ -4203,7 +4203,7 @@ fn build_summary(
 }
 
 /// `loadCharacter` (`src/cli.js:401-449`): the level-45 theory character with `--theory`, otherwise the character the
-/// imported save describes. The save is read-only and dropped after the character is built (AGENTS.md rule 11).
+/// imported save describes. The save is read-only and dropped after the character is built (Forge is not a save editor).
 fn character(values: &Values, book: &Spellbook) -> Result<Value, CliError> {
     if !values.theory {
         // The string-`_mods` refusal lives in `saves::load_save`, so this path and `doctor` both get it.

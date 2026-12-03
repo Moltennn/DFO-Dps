@@ -1,7 +1,7 @@
 //! Ported from `test/weaponWear14631.test.js` and `test/build14631.test.js`'s Retribution case: the 0.1.14631
 //! weapon-wear ratio (drift finding WEAR-14631) and the `retributions-call` power record (BRAND-14631).
 //!
-//! LOCAL INVARIANTS, cited from the shipped `dist:` build 0.1.14631 (weak evidence, AGENTS.md rule 1/10): the game
+//! LOCAL INVARIANTS, cited from the shipped `dist:` build 0.1.14631 (weak evidence: a `dist:` citation never closes an assumption): the game
 //! hands `damageEquipment` `trunc(T * s)` with `s = a > 0 ? max(0,raw)/max(1,raw+a) : 1` (`Sy`), `T` the blow after the
 //! target's defence and the off-hand share, and the 20% floor's gate is `T > 0` alone. The offsets are in
 //! `CHANGELOG-MECHANICS.md` WEAR-14631 and pinned in `dist-pins/0.1.14631.json`. These pin the port's own laws;

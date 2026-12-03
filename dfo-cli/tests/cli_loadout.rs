@@ -582,7 +582,7 @@ fn usage_refusals_match_the_js() {
 
 #[test]
 fn a_trial_count_above_the_port_ceiling_is_refused_before_the_shortlist_runs() {
-    // DELIBERATE DIFFERENCE (`rust/FORGE-API.md` section 9): the JS accepts up to 1,000,000 trials; the port's batch
+    // DELIBERATE DIFFERENCE (`docs/FORGE-API.md` section 9): the JS accepts up to 1,000,000 trials; the port's batch
     // ceiling is the core's 100,000 (a retained row per trial is many GB). The JS runs this input, so the refusal is a
     // local invariant, not a differential: exit 2, the cap named, no page written.
     let root = temp_root("shortlist-ceiling");

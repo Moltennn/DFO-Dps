@@ -460,7 +460,7 @@ fn parse(mut at: &[u8]) -> Option<Entries> {
 /// The stored JS answer: output, exit status and written files. Spawns nothing.
 pub fn replay(call: &Call) -> Output {
     let (test, index) = next_call();
-    let regenerate = "see `cargo xtask bless` in rust/README.md";
+    let regenerate = "see `cargo xtask bless` in docs/ARCHITECTURE.md";
     let entries = match entries() {
         Ok(entries) => entries,
         Err(why) => panic!("snapshot replay: {why}; {regenerate}"),

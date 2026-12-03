@@ -2,7 +2,7 @@
 //! keep the per-hit TTK, and the allowance is per player (a group scales the pool, not the allowance).
 //!
 //! LOCAL INVARIANTS on known values. The JS measured these on the GEARED theory build; the same local answers are
-//! recorded here (`node /tmp/opencode/forge/allowanceHeadline.mjs`). The relay law itself is frozen in tests/allowance.rs.
+//! recorded here (printed by the reference at `last-js`). The relay law itself is frozen in tests/allowance.rs.
 
 mod ported_common;
 

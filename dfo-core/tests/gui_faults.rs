@@ -105,7 +105,7 @@ fn a_trial_count_past_the_cap_is_a_range_error_not_an_allocation() {
     let fault = guard(|| dfo_core::simulate_fight::paired_fight_seeds(&Num(1e12), &Num(0.0)));
     assert!(matches!(fault, Err(CoreFault::Range(_))), "{fault:?}");
     // The CLI's own ceiling is accepted by the core, so a GUI can pass what the CLI passes. The value is the batch's
-    // deliberate 100,000 (a million retained rows is many GB; see `rust/FORGE-API.md` section 9), not the JS's 1,000,000.
+    // deliberate 100,000 (a million retained rows is many GB; see `docs/FORGE-API.md` section 9), not the JS's 1,000,000.
     assert_eq!(
         dfo_core::simulate_fight::paired_fight_seeds(
             &Num(dfo_core::simulate_fight::MAX_FIGHT_SEEDS),
@@ -126,7 +126,7 @@ fn a_shortlist_trial_count_the_cli_accepts_is_not_refused_by_the_core() {
     use dfo_core::loadout_shortlist::{shortlist_loadouts, ShortlistOpts};
     // The CLI's `--trials` flag check is the JS's 1,000,000 (`dfo-cli`'s `MAX_STOCHASTIC_TRIALS`), so a count the CLI's
     // flag accepts can still be past the core's BATCH ceiling of 100,000 (`simulate_fight::MAX_FIGHT_SEEDS`, a deliberate
-    // difference from the JS: see `rust/FORGE-API.md`). The shortlist applies that same core cap, so one past it is the
+    // difference from the JS: see `docs/FORGE-API.md`). The shortlist applies that same core cap, so one past it is the
     // boundary that must refuse (the guard runs before any fight is sampled, so this is cheap).
     let cap = dfo_core::simulate_fight::MAX_FIGHT_SEEDS;
     assert_eq!(cap, 100_000.0);

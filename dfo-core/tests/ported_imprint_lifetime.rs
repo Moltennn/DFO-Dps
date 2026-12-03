@@ -2,8 +2,7 @@
 //! and dies with the main-hand carrier; an off-hand break leaves the main carrier's; character-level scenario inputs
 //! survive. And the known limitation that a priced CWS spell-power edit is not read.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/imprintLifetime.mjs` against `src/simulateFight.js`).
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

@@ -1,8 +1,8 @@
 //! Ported from `test/armour.test.js`: a piece lands on its own body part, a weapon in the left hand is not a shield, the
 //! reduction row is the piece's material value / 2, and condition moves the band.
 //!
-//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the JavaScript while `test/` still
-//! existed (`node /tmp/opencode/forge/armour.mjs` against `src/target.js`). The hide / natural-resistance part of the JS
+//! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
+//! The hide / natural-resistance part of the reference
 //! file is a differential against the vendored body, whose numbers are frozen in `tests/target.rs` vectors; it is not
 //! re-derived here.
 
@@ -529,7 +529,7 @@ fn a_pair_of_stats_moves_the_chance_and_the_block_stays_an_expected_value() {
 // ── boss armour and integration (armour.test.js 154-161) ────────────────────
 //
 // The targets are the JavaScript's own `gateTarget(45)` / `enemyTarget(mobile, { level })` after `equipArmour`, rebuilt
-// field for field from the JS print at `node /tmp/opencode/forge/dump.mjs` (armorValues included, which a hand-built
+// field for field from the reference print at `last-js` (armorValues included, which a hand-built
 // `Target` would have to repeat).
 
 /// The blown-up target Value the blow path reads: the seven worn slots and the minted armorValues.

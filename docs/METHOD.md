@@ -5,13 +5,10 @@ The source is the open-source DFO Online client at
 `Lattymoy/daggerfall-js-source` (MIT), snapshot `a3eb1605…` (2026-11-02),
 plus Daggerfall Unity's `FormulaHelper.cs` (MIT, Daggerfall Workshop).
 
-Source paths in this file name the JavaScript implementation and the vendored
-client copy as they were at that snapshot: `src/...` and `.../` paths were the
-project's own modules, and `vendor/upstream/a3eb1605/...` the pinned copy of the
-client. Both were removed from this repository with the JavaScript; the `last-js`
-tag still holds them, and a citation ending `@a3eb1605` is that same snapshot. The
-Rust code that carries each rule is named in `rust/README.md` and
-`rust/FORGE-API.md`.
+Source paths in this file are provenance citations; see
+[`SOURCES.md`](SOURCES.md), "How citations resolve". The Rust code that carries
+each rule is named in [`ARCHITECTURE.md`](ARCHITECTURE.md) and
+[`FORGE-API.md`](FORGE-API.md).
 
 ## Per hit
 
@@ -122,7 +119,7 @@ The sampled fights use live held-item percentage remainders starting at zero
 per fight; `--no-carry` (`carry: false` in the library) preserves the old
 floor sampler. The deterministic objectives and plain card do not track
 live remainders.
-See the [README](README.md) and [docs/USAGE.md](docs/USAGE.md) for the
+See the [README](../README.md) and [USAGE.md](USAGE.md) for the
 commands and target flags.
 
 ## The level-45 theory character
@@ -266,10 +263,10 @@ TTK model.
 hook is only read for a Breach fight; a Sky-ketch or Abyss capture never
 inherits the previous breach's gate or chart.
 
-`probe` reads a local Combat Probe capture (the mod is not in the mods repo;
-its source is in `~/.local/share/dfo-tools/probe-mod`). The probe starts on
-load, records each boss bar automatically, and writes the fight at the fall
-to `~/.local/share/dfo-tools/probe-mod/captures/<user>-<level>-<activity>-<yyyy-mm-dd-hh-mm>.json`
+`probe` reads a local Combat Probe capture (the mod is separate from this
+project). The probe starts on load, records each boss bar automatically, and
+writes the fight at the fall to its capture folder
+(`<capture-folder>/<user>-<level>-<activity>-<yyyy-mm-dd-hh-mm>.json`)
 through a local sink, with no save dialog. It samples the boss bar every
 100 ms and records the content, the main fill, the `.wb-boss-half` split
 fills, the no-damage gaps, the callout/move/marks/ward state, the full
@@ -351,9 +348,8 @@ on load; this project rebuilds the channels the combat model reads:
 - Master Skills: online is always active; offline `masterSkills` decides
 - `masteredSkills` gates which skills may read past 100
 
-The verification oracle is the pinned upstream source as it answered when the
-suites were recorded; those answers are committed and replayed without the
-JavaScript (see `rust/README.md`). The in-game Combat
+The verification oracle is the recorded reference answers, committed and
+replayed without external tooling (see [`ARCHITECTURE.md`](ARCHITECTURE.md)). The in-game Combat
 Stats card is a useful reference, not the oracle: it can include opening
 effects (First Blood) and a different live gear state, so a disagreement is a
 reason to check the import and the scenario, not proof that the model is

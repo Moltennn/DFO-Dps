@@ -5,15 +5,12 @@ the audit's evidence. Every waived differential case asserts the disagreement st
 fails and the entry must be removed (and the fix recorded in `CHANGELOG-MECHANICS.md`). Nothing in this file may be used
 to excuse a new divergence.
 
-This file is the Rust-side home of the waiver text that lived in `test/harness/waivers.mjs` while the JavaScript was
-present. `dfo-core/tests/ported_waivers.rs` reads it and fails if an id, its title or a quoted piece of its evidence
-goes missing, so removing a waiver is noticed. The detail and evidence below are carried over from that file as it stood
-at the revision that still had it (2026-11-28, stage C), with the house punctuation (`'` for `’`) and the `->` arrows
-normalised; nothing else is edited. The tests are the ported pins in `ported_waivers.rs`.
+`dfo-core/tests/ported_waivers.rs` reads this file and fails if an id, its title or a quoted piece of its evidence goes
+missing, so removing a waiver is noticed.
 
-The `test/*.test.js` names inside the detail and evidence below are HISTORICAL: they cite the JavaScript suite at that
-revision, not files this branch ships. They are kept because the evidence a waiver rests on must stay auditable, and
-because a reader looking for the original pin needs to know which file it was.
+The `test/*.test.js` and `src/*.js` names inside the detail and evidence below are citations; they resolve at the
+`last-js` tag (see `SOURCES.md`, "How citations resolve"). They are kept because the evidence a waiver rests on must stay
+auditable.
 
 ## W-PROC-BUDGET
 
@@ -60,10 +57,7 @@ z > 3), §6 preserves the original floor trace, and §7 asserts the relay floor 
 comparisons and historical seeded replay. Use the default sampled fights for live carry or the carried mean for
 pricing.
 
-## The JS-side rule the text came from
+## What the waiver pins enforce
 
-`WAIVERS` is frozen and `waiverIds()` lists its keys; `expectKnownDiscrepancy(assert, id, condition, observed)` throws
-`unknown waiver <id>` for an id not declared, and otherwise asserts the condition with the waiver's title in the failure
-message, ending `Remove the waiver from test/harness/waivers.mjs and record the fix in CHANGELOG-MECHANICS.md.` (that
-file is gone; this document is its home now). What the ported pins reproduce of that contract: the two ids are declared
-in this file and checked, and each pin fails when its discrepancy disappears, so a stale waiver cannot survive.
+The two ids are declared in this file and checked by `ported_waivers.rs`, and each pin fails when its discrepancy
+disappears, so a stale waiver cannot survive. `CHANGELOG-MECHANICS.md` records the fix that removes one.

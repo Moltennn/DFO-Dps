@@ -1,8 +1,8 @@
 //! Ported from `test/lootCarry.test.js` §247-270: `carry:false` preserves the pre-change seeded floor stream (the literal
 //! captured before the carry change), and `carry:true` (the default) differs from it.
 //!
-//! LOCAL INVARIANT on the recorded seeded stream. The JS compared against `LITERAL` (a run captured before the change);
-//! the same literal is reproduced here (`node /tmp/opencode/forge/lootCarry.mjs`).
+//! LOCAL INVARIANT on the recorded seeded stream. The reference compared against `LITERAL` (a run captured before the change);
+//! the same literal is reproduced here (printed by the reference at `last-js`).
 
 mod ported_common;
 

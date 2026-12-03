@@ -585,7 +585,7 @@ fn objective_from_an_imported_save_matches_the_js_cli() {
 
 #[test]
 fn a_trial_count_above_the_port_ceiling_is_refused_where_the_js_still_runs() {
-    // DELIBERATE DIFFERENCE, documented in `rust/FORGE-API.md` section 9: the JS accepts up to 1,000,000 trials, and a
+    // DELIBERATE DIFFERENCE, documented in `docs/FORGE-API.md` section 9: the JS accepts up to 1,000,000 trials, and a
     // batch keeps every full row (many GB). The FLAG check keeps the JS wording for its own ceiling; the EFFECTIVE
     // batch ceiling is the core's 100,000 (`simulate_fight::MAX_FIGHT_SEEDS`), so the refusal arrives from the core with
     // its own "at most ... priced" line, exit 2. The JS RUNS this input, which is why this is a local invariant.

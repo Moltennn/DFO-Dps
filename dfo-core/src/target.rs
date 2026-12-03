@@ -4,7 +4,7 @@
 //!
 //! Ported in JS order from `src/target.js:53-523` (R3a), with `liveStat` from `src/save.js:167-181` and `NUM` from
 //! `src/save.js:107`. The rest of the file is R3b: the builders and the gear are in `mint.rs` and `gear.rs`, and
-//! `equip_armour_with` takes the RRI switches for the custom armour classes (see `rust/README.md`, R3b).
+//! `equip_armour_with` takes the RRI switches for the custom armour classes (see `docs/ARCHITECTURE.md`).
 //!
 //! The target value: each struct keeps only the fields these functions read, and its doc names the JS property.
 //! JS `undefined` and `null` are `None`, except where the JS tests the value itself (`=== false`, `??`, `!!`); the

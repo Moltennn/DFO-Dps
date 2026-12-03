@@ -576,7 +576,7 @@ fn totals_value(totals: &Totals) -> Value {
 ///   NO `PRICES` symbol, so it pays NO price - its entries are read as they are (`{weaponDmg: 34}` caps at 30, no -9).
 ///   A `Value` cannot tell "a copied `treeStats` average missing its symbol" from "a literal" (the symbol is dropped by
 ///   every round-trip), so the port re-derives the prices whenever the entries EQUAL `treeStats(tree)`; a copied
-///   totals object that kept the entries but lost the symbol is the one residual (`rust/README.md`).
+///   totals object that kept the entries but lost the symbol is the one residual (`docs/BEHAVIOUR.md`).
 pub fn plan_totals(plan: &Value) -> Totals {
     let entries: Vec<(String, f64)> = plan
         .get("totals")

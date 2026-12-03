@@ -2,8 +2,7 @@
 //! change priced are ONE calculation (`equipped == with(edit)`), for every power kind and configuration; two powers share
 //! ONE pct.
 //!
-//! LOCAL INVARIANTS on the same-values identity. Every literal marked ORACLE-DERIVED was printed by the JavaScript while
-//! `test/` still existed (`node /tmp/opencode/forge/equippedBuild.mjs` against `src/model.js`).
+//! LOCAL INVARIANTS on the same-values identity. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

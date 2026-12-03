@@ -1,7 +1,6 @@
-# dfo-core frozen golden vectors | written by tools/vector-freeze.mjs | format: v2
-# A deterministic sample of rust/tests/vectors/ (generated from the JS by tools/rust-vectors.mjs). Expected
-# outputs are the JS answers, copied byte for byte. The full set is archived outside the repository: see
-# rust/tests/frozen/README.md.
+# dfo-core frozen golden vectors | written by the reference vector generator at last-js | format: v2
+# A deterministic sample of the full generated vector set. The expected outputs are recorded reference answers,
+# copied byte for byte. The full set is reproducible: see tests/frozen/README.md.
 #
 # module <name> gzip-sha256 raw-sha256 raw-bytes cases
 # kind <name> <kind> kept/total <hand-picked|sampled>

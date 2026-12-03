@@ -4,7 +4,7 @@
 //! surrogate escape as a lone UTF-16 unit. `serde_json` refused both, so a save the JS loads made this CLI exit 2. The
 //! port now decodes lossily and replaces unpaired surrogate escapes, and every case here is a differential against the
 //! real JS CLI: the *load* must succeed on both, and every other byte of the card must match. A lone surrogate itself
-//! prints as U+FFFD here where the JS prints the raw unit, the one residual difference (rust/README.md).
+//! prints as U+FFFD here where the JS prints the raw unit, the one residual difference (docs/BEHAVIOUR.md).
 //!
 //! The malformed-record cases are the other direction: the JS throws on some of them and the port stays lenient. Those
 //! are documented known differences with a pinning case, not a differential.
@@ -231,7 +231,7 @@ fn a_capture_lone_surrogate_escape_loads() {
     fs::remove_dir_all(&root).expect("cleanup");
 }
 
-/// KNOWN DIFFERENCE (rust/README.md): the JS THROWS on these malformed records and the port stays lenient. Each case is
+/// KNOWN DIFFERENCE (docs/BEHAVIOUR.md): the JS THROWS on these malformed records and the port stays lenient. Each case is
 /// pinned here so the divergence is a decision, not an accident: the port must exit 0 and print its card.
 #[test]
 fn malformed_records_the_js_throws_on_stay_lenient() {

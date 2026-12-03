@@ -175,7 +175,7 @@ const MAX_PROBE_PLAYERS: f64 = 1_000_000.0;
 ///
 /// An EMPTY list is `null`, as `summarizeProbe` answers a fight with no samples: the JS reads `samples[0].t` and throws a
 /// `TypeError` there, so this is a divergence only on an input the JS refuses (a GUI may hand over a capture whose only
-/// fight is empty). See `rust/FORGE-API.md`.
+/// fight is empty). See `docs/FORGE-API.md`.
 ///
 /// shortcut: an empty fight is `null` rather than a typed fault; upgrade if a GUI must show why a capture had no samples.
 pub fn fight_summary(samples: &[Value], opts: &Value) -> Value {

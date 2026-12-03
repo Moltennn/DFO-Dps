@@ -8,11 +8,10 @@ so the GUI can hold the player's build and show the result without applying it.
 There are two halves. Firmament editing is sections (1)–(4); gear is section (5) ([`build_item`],
 [`preview_equip_main_hand`], [`can_wear_main_hand`]).
 
-Paths such as `vendor/upstream/a3eb1605/...` and `vendor/firmament/...` in this file name files of the JavaScript tree
-at the `last-js` tag, which is also the pinned client snapshot `@a3eb1605`. They are provenance citations, not files in
-this tree.
+Paths such as `vendor/upstream/a3eb1605/...` and `vendor/firmament/...` in this file are provenance citations; see
+[`SOURCES.md`](SOURCES.md), "How citations resolve".
 
-The rules are the game's own, ported verbatim from `firmamentLaw.js` at `@a3eb1605` (the `last-js` tag) into
+The rules are the game's own, taken verbatim from `firmamentLaw.js` at `@a3eb1605` (the `last-js` tag) into
 `dfo_core::firmament_law` (`pathTo`, `treeFault`, `fits`, `pointsLeft`, `refundTakes`, `cleanKeys`, `treeDiff`,
 `totals`, `starsFor`, `craftPointsFor`, `refundSilver`). The GUI must not restate them: call these.
 
@@ -85,7 +84,7 @@ sorts the lot — so the refunded star is not necessarily first.
 Changing sign is the respec, and is its own call: `preview_respec(&tree)` answers
 `RespecPreview { removed, resulting_tree: empty, gold: FIRM_RESPEC_GOLD, refund_silver: 0 }`. The vendored law
 documents that record beside `refundTakes` but has no function for it, so this is the reading of the record, not a
-ported JS call — the one place here that is not bit-checked against a JS function (its vectors compare against the
+ported function — the one place here that is not bit-checked against the reference (its vectors compare against the
 same reading, so the parity test pins the shape and the constants, not an independent implementation).
 
 ## (3) A tree on a character
@@ -569,8 +568,9 @@ throws on most of them), so they pin the guard's shape and the cap's edge, not a
 ## How parity is checked
 
 `tools/rust-forge-vectors.mjs` wrote `tests/vectors/forge.txt` (**41,135** cases) from the **real** vendored law
-and `src/realBuild.js`/`src/model.js` while the JavaScript existed, and `dfo-core/tests/forge.rs` replays the
-committed sample of it (`tests/frozen/forge.txt.gz`):
+and `src/realBuild.js`/`src/model.js`, and `dfo-core/tests/forge.rs` replays the
+committed frozen sample of it (`tests/frozen/forge.txt.gz`). The expected values are **recorded reference answers**,
+copied byte for byte:
 
 - `allocate` — 13,668 cases: every star of thirteen trees (three planned, ten hand-made shapes) at two purses, plus  budget edges; a case is the preview (path, cost, purses left, resulting tree) or its fault word, and the
   `OverBudget` arm, its own four numbers.
@@ -597,7 +597,8 @@ prices unreachable from the sky; the refund's clamp floor; `pathTo`'s fast path 
 ## The gear half: parity
 
 `tools/rust-forge-gear-vectors.mjs` wrote `tests/vectors/forge_gear.txt` (382 cases) from the **real** engine, and
-`dfo-core/tests/forge_gear.rs` replays the committed sample of it (`tests/frozen/forge_gear.txt.gz`):
+`dfo-core/tests/forge_gear.rs` replays the committed sample of it (`tests/frozen/forge_gear.txt.gz`); the values are
+recorded reference answers:
 
 - `gearbuild` — 90: legal Magic, Rare and Legendary specs across every group (weapons, armour, shields, jewellery,
   clothing, Hand Wraps), every Legendary record the long blade and every other probed template takes, and the band edges

@@ -3,7 +3,7 @@
 //! material requirement is a damage multiplier.
 //!
 //! LOCAL INVARIANTS on known values. The JS compared these to the vendored body; the values below were printed by the
-//! JavaScript and re-derived from the same `enemyTarget` mobile (`node /tmp/opencode/forge/target.mjs`). The frozen
+//! reference and re-derived from the same `enemyTarget` mobile, at `last-js`. The frozen
 //! `tests/target.rs` vectors sample about 17% of the bodies; these pin the named hides and tolerances.
 //!
 //! The tail (this file's last four tests) is ported from `test/targetBody.test.js` §135-203: F6's level refusals and F8's

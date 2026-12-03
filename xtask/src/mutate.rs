@@ -422,7 +422,7 @@ pub fn run(args: &Args) -> i32 {
         );
         return 2;
     };
-    // Item 1: the name is a path INSIDE `dfo-core/src`. `Path::join` replaces its base on an absolute path, so an
+    // The name is a path INSIDE `dfo-core/src`. `Path::join` replaces its base on an absolute path, so an
     // unchecked name would let `--file /etc/passwd` (or `../../dfo-cli/src/main.rs`) read — and a mutant write — a real
     // file outside the crate. `inside` accepts only normal relative components.
     let src = root().join("dfo-core").join("src");
@@ -541,7 +541,7 @@ pub fn run(args: &Args) -> i32 {
         }
         None => None,
     };
-    // Item 16: a cap larger than the machine's RAM is a planning mistake, not a bigger box.
+    // A cap larger than the machine's RAM is a planning mistake, not a bigger box.
     if let Some(size) = max_mem_opt {
         if size > total {
             eprintln!(
@@ -602,7 +602,7 @@ pub fn run(args: &Args) -> i32 {
             return 2;
         }
     };
-    // Item 8: each worker's own target directory, so a mutant's timeout never pays for (or is spent on) another worker's
+    // Each worker's own target directory, so a mutant's timeout never pays for (or is spent on) another worker's
     // build, and an inherited `CARGO_TARGET_DIR` cannot point every worker at the same tree.
     let target_dirs: Vec<PathBuf> = dirs.iter().map(|dir| dir.join("target")).collect();
     let cargo_args: Vec<String> = ["test", "-q"]
@@ -698,7 +698,7 @@ pub fn run(args: &Args) -> i32 {
                 let m = &picked[i];
                 let mutated = applied(original, m);
                 let copy = dir.join(rel);
-                // Item 5: a write that fails is a failed mutant, never a silent skip that leaves an empty verdict.
+                // A write that fails is a failed mutant, never a silent skip that leaves an empty verdict.
                 if let Err(e) = fs::write(&copy, &mutated) {
                     failures.lock().unwrap().push(format!(
                         "{}:{}: write {copy:?}: {e}",
@@ -734,7 +734,7 @@ pub fn run(args: &Args) -> i32 {
 
     let verdicts = verdicts.into_inner().unwrap();
     let failures = failures.into_inner().unwrap();
-    // Item 5/3: one verdict per queued mutant, and none empty: a short list is a broken run, not a pass.
+    // One verdict per queued mutant, and none empty: a short list is a broken run, not a pass.
     let blank: Vec<String> = picked
         .iter()
         .zip(&verdicts)
@@ -777,7 +777,7 @@ pub fn run(args: &Args) -> i32 {
     let mut sorted = survivors;
     sorted.sort_by_key(|m| m.line);
     for m in sorted {
-        // Item 16: the survivor keeps the mutation description as well as the source line.
+        // The survivor keeps the mutation description as well as the source line.
         let text = original.split('\n').nth(m.line).unwrap_or("").trim();
         println!("  SURVIVOR {file}:{}  {}\n      {text}", m.line + 1, m.what);
     }
@@ -946,7 +946,7 @@ mod tests {
         assert_eq!(line_ranges(&args).unwrap(), [(1, 2), (3, 3)]);
     }
 
-    /// Item 6/16: malformed `--lines` is refused, never silently an empty scope.
+    /// Malformed `--lines` is refused, never silently an empty scope.
     #[test]
     fn a_malformed_lines_option_is_refused() {
         for bad in ["x", "1-", "-2", "0", "3-1", "1-2-3", "1.5"] {
@@ -957,7 +957,7 @@ mod tests {
         assert_eq!(line_ranges(&ok).unwrap(), [(7, 7), (9, 11)]);
     }
 
-    /// Item 16: a non-ASCII character before the literal must not shift the byte column, or `applied` would corrupt the
+    /// A non-ASCII character before the literal must not shift the byte column, or `applied` would corrupt the
     /// line (it slices bytes).
     #[test]
     fn a_non_ascii_line_keeps_its_byte_columns() {

@@ -2,9 +2,8 @@
 //! A surviving weapon carrying the SAME echo power ID still rolls the echo; a different power, no survivor, or a
 //! what-if-only imprint on the striker does not.
 //!
-//! LOCAL INVARIANTS on known values. The JS's own "upstream and local agree" case is lost with the oracle; the local
-//! side of every other case is ported here. Every literal marked ORACLE-DERIVED was printed by the JavaScript while
-//! `test/` still existed (`node /tmp/opencode/forge/echoDuplicate.mjs` against `src/simulateFight.js`).
+//! LOCAL INVARIANTS on known values. The reference's own "upstream and local agree" case is lost with the oracle; the local
+//! side of every other case is ported here. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
 mod ported_common;
 

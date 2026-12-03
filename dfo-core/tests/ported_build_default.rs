@@ -1,8 +1,6 @@
 //! Ported from `test/build14631.test.js`: the default build is the live one, and only an explicit `14512` selects the
 //! vendored cut. LOCAL INVARIANTS on the card.
 //!
-//! NOTE: this file should be named `ported_build_default.rs`; it carries that content under a leftover scratch name
-//! because the session's shell rules do not allow deleting or renaming a repository file. Rename it before the commit.
 
 mod ported_common;
 
@@ -307,7 +305,7 @@ fn the_card_equals_the_tier_under_a_binding_cap() {
     );
     assert_eq!(f(card.damage.get("min")), 148.0);
     assert_eq!(f(card.damage.get("max")), 298.0);
-    // The reviewer's fixture: curbing at 200 HP is a 10 cap, under every blow, so the claim is 10 x the hit chance.
+    // The 200 HP fixture: curbing at 200 HP is a 10 cap, under every blow, so the claim is 10 x the hit chance.
     let tiny_target = dfo_core::analyze::boss_target(&obj([
         ("level", n(45.0)),
         ("health", n(200.0)),

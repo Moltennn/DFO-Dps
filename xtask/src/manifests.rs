@@ -151,7 +151,7 @@ pub fn write_generated(provenance: &str) -> Result<String, String> {
         format!("hand-edited: {provenance}")
     };
     out.push_str(&format!(
-        "# {header}\n# generator: tools/rust-data.mjs (the output this was generated from)\n"
+        "# {header}\n# generator: tools/rust-data.mjs at last-js (the output this was generated from)\n"
     ));
     for (name, sha) in &rows {
         out.push_str(&format!("{name} {sha}\n"));
@@ -428,7 +428,7 @@ pub fn verify_oracle(dir: &Path) -> Result<String, String> {
 /// writing the manifest back. `kind ... total` and `branch` are left exactly as they are: they describe the full
 /// generated set, which no longer exists.
 ///
-/// Item 15: an update names its reason (kept as a `# moved` header line), and a module that lost cases is refused unless
+/// An update names its reason (kept as a `# moved` header line), and a module that lost cases is refused unless
 /// `allow_fewer` is set — a silently shortened sample would pass every vector test with fewer answers.
 pub fn update_sample(
     dir: &Path,
@@ -731,7 +731,7 @@ mod tests {
         assert!(verify_sample(&dir).is_ok());
         let after = fs::read_to_string(dir.join("MANIFEST")).unwrap();
         assert!(after.contains("kind demo a 1/2 sampled"));
-        // Item 15: the reason is recorded as a header line.
+        // The reason is recorded as a header line.
         assert!(
             after.contains("# moved demo: module rows recomputed"),
             "{after}"
@@ -739,7 +739,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Item 15: a module that lost cases is refused unless `--allow-fewer` is explicit.
+    /// A module that lost cases is refused unless `--allow-fewer` is explicit.
     #[test]
     fn a_shortened_sample_needs_the_explicit_flag() {
         let dir = temp("sample-shorter");
@@ -762,7 +762,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Item 15: the `kind`/`branch` record has its own lock, so a hand edit of the history is a digest change.
+    /// The `kind`/`branch` record has its own lock, so a hand edit of the history is a digest change.
     #[test]
     fn the_kind_and_branch_record_has_its_own_digest() {
         let dir = temp("sample-lock");
@@ -820,7 +820,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Item 15: a generated-table lock covers a subdirectory and a non-`.rs` file too.
+    /// A generated-table lock covers a subdirectory and a non-`.rs` file too.
     #[test]
     fn the_generated_lock_covers_subdirectories_and_non_rust_files() {
         let dir = temp("genlock-deep");
@@ -837,7 +837,7 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Item 15: `data --lock` writes the provenance it is given, and a hand-edited lock says so.
+    /// `data --lock` writes the provenance it is given, and a hand-edited lock says so.
     #[test]
     fn the_generated_header_records_the_provenance_it_is_given() {
         let dir = temp("genlock-header");
@@ -845,7 +845,7 @@ mod tests {
         let text = format!(
             "{}{}",
             GENERATED_HEADER,
-            "# hand-edited: a fixed 14512 row\n# generator: tools/rust-data.mjs\n"
+            "# hand-edited: a fixed 14512 row\n# generator: tools/rust-data.mjs at last-js\n"
         );
         fs::write(dir.join("MANIFEST"), text).unwrap();
         let read = fs::read_to_string(dir.join("MANIFEST")).unwrap();
@@ -892,7 +892,7 @@ mod tests {
         assert!(update_oracle(&dir, "same", false).is_ok());
         fs::write(dir.join("demo.txt.gz"), gzip(b"line one\n")).unwrap();
         assert!(verify_oracle(&dir).is_err());
-        // Item 15: a shorter answer needs the explicit flag.
+        // A shorter answer needs the explicit flag.
         assert!(update_oracle(&dir, "short", false).is_err());
         assert!(update_oracle(&dir, "short", true).is_ok());
         fs::remove_dir_all(&dir).unwrap();

@@ -183,7 +183,7 @@ the family skill curves. It includes dual-wield pairs and the Hand Wraps fist
 row. The default output is `weapons.html` (`skills.html` for `skills`).
 
 The page is a ceiling model: the cap, the legal gear frontier and the planner
-assumptions are visible in the columns and in `METHOD.md`.
+assumptions are visible in the columns and in [`METHOD.md`](METHOD.md).
 
 ## 7. Imprints and enchant planning
 
@@ -314,10 +314,10 @@ limitations in the README and the `W-PROC-BUDGET` waiver.
 `stat:name`, `skill:id`, `gear:id` or `star:name`. The Y axis is capped DPS
 unless `--uncapped` is passed.
 
-`probe` reads a capture produced by the separate Combat Probe mod under
-`~/.local/share/dfo-tools/probe-mod`. It is not shipped in this repository.
-`--old` reads `captures/old/`; the default reads only the live capture folder.
-See `METHOD.md` for the capture fields and the estimate rules.
+`probe` reads a capture produced by the separate Combat Probe mod. It is not
+part of this project. `--old` reads `captures/old/`; the default reads only the
+live capture folder. See `docs/METHOD.md` for the capture fields and the
+estimate rules.
 
 ## 11. Score one build with `objective`
 
@@ -402,7 +402,7 @@ per power on a positive blow, resisted separately and, on a relay body, included
 in the **same** claim. A synthetic two-echo build is refused. Bows and guns are
 refused until their release/landing timing is modelled, and a build with Many
 Endings requires a relay body before the first attack. The relay's own law, its
-constants and the health-dependent claim are in `METHOD.md`; the model's
+constants and the health-dependent claim are in [`METHOD.md`](METHOD.md); the model's
 declared gaps are the waivers in the README.
 
 ## 13. Outputs and JSON
