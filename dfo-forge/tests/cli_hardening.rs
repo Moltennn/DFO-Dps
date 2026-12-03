@@ -602,8 +602,10 @@ fn a_closed_stdout_keeps_the_js_exit_status() {
     let pipeline = || {
         std::process::Command::new("sh")
             .arg("-c")
+            // POSIX sh has no `PIPESTATUS`: the producer's own status is written to a file inside the subshell, which
+            // `head` closing the pipe does not touch, and read back after the pipeline. `cat` is not on the gate's PATH.
             .arg(format!(
-                "{rust} rank --theory --top 1000 --json | head -c1 >/dev/null; exit ${{PIPESTATUS[0]}}"
+                "( {rust} rank --theory --top 1000 --json; echo $? > status ) | head -c1 >/dev/null; read s < status; exit \"$s\""
             ))
             .current_dir(&root)
             .env("HOME", common::home_root())
