@@ -1,4 +1,4 @@
-//! The lootRarity readers the item model calls (R4a), and `foeGroup` (lootPowers.js). Ported from
+//! The lootRarity readers the item model calls, and `foeGroup` (lootPowers.js). Ported from
 //! `vendor/upstream/a3eb1605/src/systems/loot/lootRarity.js` (the call tree of `readLines`, `validAffix`, `gemLine`,
 //! `socketGems`, `socketsOf`, `socketMax`, `countedPieces`, `powerIdsOf`, `powerOf`) and `systems/loot/lootPowers.js`
 //! (`foeGroup`, :142-155). Each function cites its lines. The tables come from `crate::generated` (`tools/rust-data.mjs`):
@@ -8,7 +8,7 @@
 //! Registries are empty on the port's import path, as in `vendored.rs`: no legendary record carries a `power` field
 //! (the generator checks it), the gilded registry is unset, and no custom legendary is registered. A piece's items are
 //! read as the JS reads them (see `Value`); a non-array `affixes` or `sockets` is an empty list, as the JS reads it.
-//! The vectors pass only the shapes the model produces (the README lists what is not representable).
+//! The vectors pass only the shapes the model produces; the rest is listed in `docs/ARCHITECTURE.md`.
 
 use crate::generated::data::SKILLS;
 use crate::generated::enemy_groups::ENEMY_GROUPS;
@@ -292,7 +292,7 @@ pub fn power_ids_of(it: &Value) -> Vec<Value> {
 ///    `systems/gilded.js`), so the cut answers `null` there. The shipped 0.1.14631 build has one Gilded weapon whose power
 ///    the model reads - `retributions-call` mints `Retribution`, a fire `brand` of flat 8 - and this file's
 ///    [`retributions_call`] is its record. The `brand` damage arm that consumes it is
-///    `model_blow::loot_power_terms` (drift finding BRAND-14631, `CHANGELOG-MECHANICS.md`). It is 14631-only because
+///    `model_blow::loot_power_terms` (drift finding BRAND-14631, `docs/BUILD-14631.md`). It is 14631-only because
 ///    that arm is. The rest of the registry stays unmodelled.
 ///
 /// An inherited name in `LEGENDARY_POWERS` is the Object.prototype member in JS (a function, or the prototype object
@@ -323,7 +323,8 @@ pub fn power_of(id: &Value) -> Value {
     Value::Null
 }
 
-/// `powers/gilded`'s `retributions-call` power record (drift finding BRAND-14631): `Retribution`, kind `brand`, element
+/// `powers/gilded`'s `retributions-call` power record (drift finding BRAND-14631, `docs/BUILD-14631.md`): `Retribution`,
+/// kind `brand`, element
 /// `fire`, flat 8. The text fields are the record's own strings for a caller that prints a power.
 fn retributions_call() -> Value {
     Value::Obj(vec![

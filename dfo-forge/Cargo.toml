@@ -1,6 +1,6 @@
 [package]
 # The package is the crate; the installed command is `dfo-forge`, the product name (DFO Forge).
-name = "dfo-cli"
+name = "dfo-forge"
 version = "0.1.0"
 edition = "2021"
 # `slice::as_chunks` (dfo-core's SPELLS.STD reader) is the newest std call in the workspace: 1.88.
@@ -9,7 +9,7 @@ description = "DFO Forge: DFO Online combat DPS and build lab, the command line 
 license = "MIT"
 publish = false
 
-# `cargo install --path dfo-cli` puts this name on PATH.
+# `cargo install --path dfo-forge` puts this name on PATH.
 [[bin]]
 name = "dfo-forge"
 path = "src/main.rs"

@@ -15,16 +15,16 @@ use std::time::{Duration, Instant};
 /// `planners.rs`, so a bare name would skip the wrong one). Measured from `--record-timings` on a warm cache: together
 /// they are most of the gate's wall time, and each one's cases are still covered by the full tier.
 const QUICK_SKIP: [&str; 10] = [
-    "dfo-cli/tests/cli_loadout.rs",
-    "dfo-cli/tests/loadout.rs",
+    "dfo-forge/tests/cli_loadout.rs",
+    "dfo-forge/tests/loadout.rs",
     "dfo-core/tests/real_build.rs",
     "dfo-core/tests/planner_shortlist.rs",
-    "dfo-cli/tests/planner_shortlist.rs",
-    "dfo-cli/tests/weapons.rs",
-    "dfo-cli/tests/cli_flag_matrix.rs",
-    "dfo-cli/tests/cli_tradeoff.rs",
-    "dfo-cli/tests/cli_imprints.rs",
-    "dfo-cli/tests/cli_enchant_plan.rs",
+    "dfo-forge/tests/planner_shortlist.rs",
+    "dfo-forge/tests/weapons.rs",
+    "dfo-forge/tests/cli_flag_matrix.rs",
+    "dfo-forge/tests/cli_tradeoff.rs",
+    "dfo-forge/tests/cli_imprints.rs",
+    "dfo-forge/tests/cli_enchant_plan.rs",
 ];
 
 struct Report {
@@ -93,7 +93,7 @@ fn usable_cores() -> usize {
 /// A test binary and the workspace-relative test file it was built from.
 struct Exe {
     path: PathBuf,
-    /// `dfo-cli/tests/cli_theory.rs`: unique across crates (five names exist in both).
+    /// `dfo-forge/tests/cli_theory.rs`: unique across crates (five names exist in both).
     name: String,
 }
 
@@ -157,7 +157,7 @@ fn snapshot_coverage(
         Ok(calls) => calls,
         Err(e) => return (false, e, Vec::new()),
     };
-    // `ran` holds the source path (`dfo-cli/tests/cli_theory.rs`); the MANIFEST keys by target (`cli_theory`).
+    // `ran` holds the source path (`dfo-forge/tests/cli_theory.rs`); the MANIFEST keys by target (`cli_theory`).
     let ran: BTreeSet<&str> = ran
         .iter()
         .filter_map(|name| name.rsplit('/').next().and_then(|f| f.strip_suffix(".rs")))
@@ -224,7 +224,7 @@ pub fn narrow_targets(only: &[String], names: &BTreeSet<String>) -> Result<(), S
 
 /// `.snap` file name -> the stored call count, from the snapshot MANIFEST.
 fn snapshot_calls() -> Result<BTreeMap<String, usize>, String> {
-    let path = root().join("dfo-cli/tests/snapshots/MANIFEST");
+    let path = root().join("dfo-forge/tests/snapshots/MANIFEST");
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut calls = BTreeMap::new();
     for line in text
@@ -643,7 +643,7 @@ const GATE_OPTS: [&str; 3] = ["lines", "test-jobs", "tests"];
 /// environment is the gate's, so a snapshot-using suite answers from the committed files exactly as the gate does. It is
 /// not a gate and proves nothing about the rest of the tree; run `cargo xtask gate` before a commit.
 ///
-/// `<suite>` is a `tests/<name>.rs` target in dfo-core or dfo-cli; a name both crates have (`probe`, `planners`,
+/// `<suite>` is a `tests/<name>.rs` target in dfo-core or dfo-forge; a name both crates have (`probe`, `planners`,
 /// `theory`, ...) runs both, as `gate --tests` does. `[filter]` is passed to libtest, as `cargo test -- <filter>`.
 pub fn run_test_loop(args: &crate::Args) -> i32 {
     if let Err(why) = args.validate("test", &[], &[], 2) {
@@ -660,14 +660,14 @@ pub fn run_test_loop(args: &crate::Args) -> i32 {
     let mut targets: Vec<(&str, String)> = Vec::new();
     for (krate, dir) in [
         ("dfo-core", root().join("dfo-core/tests")),
-        ("dfo-cli", root().join("dfo-cli/tests")),
+        ("dfo-forge", root().join("dfo-forge/tests")),
     ] {
         if dir.join(format!("{suite}.rs")).is_file() {
             targets.push((krate, suite.to_string()));
         }
     }
     if targets.is_empty() {
-        eprintln!("test: no test target named \"{suite}\" in dfo-core/tests or dfo-cli/tests");
+        eprintln!("test: no test target named \"{suite}\" in dfo-core/tests or dfo-forge/tests");
         return 2;
     }
     let started = Instant::now();
@@ -753,7 +753,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
         return 2;
     }
     let quick = args.flag("quick");
-    // `--full` is the opt-in PLANNERS_SLOW tier (minutes each, as `gate.mjs --full`). The default run is the full
+    // `--full` is the opt-in PLANNERS_SLOW tier (minutes each). The default run is the full
     // tier of the ordinary suites, and `--quick` drops the ten heavy ones by name.
     let slow = args.flag("full");
     let keep_going = args.flag("keep-going");
@@ -787,7 +787,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     // fmt/clippy. The target names are the dfo-*/tests/*.rs files themselves.
     if !only.is_empty() {
         let mut known = BTreeSet::new();
-        for dir in [root().join("dfo-cli"), root().join("dfo-core")] {
+        for dir in [root().join("dfo-forge"), root().join("dfo-core")] {
             if let Ok(entries) = fs::read_dir(dir.join("tests")) {
                 let crate_name = dir
                     .file_name()
@@ -1179,7 +1179,7 @@ mod tests {
         let stats_file = stats.join("stats.txt");
         fs::write(&stats_file, "").unwrap();
         let mut ran = BTreeSet::new();
-        ran.insert("dfo-cli/tests/round.rs".to_owned());
+        ran.insert("dfo-forge/tests/round.rs".to_owned());
         let (full_ok, _, full_bad) = snapshot_coverage(&stats_file, &ran, false, false);
         assert!(!full_ok, "a full run that missed cli_theory must fail");
         assert!(
@@ -1192,7 +1192,9 @@ mod tests {
     /// A `--tests` name that matches nothing is refused.
     #[test]
     fn an_unknown_test_target_is_refused() {
-        let names: BTreeSet<String> = ["dfo-cli/tests/round.rs".to_owned()].into_iter().collect();
+        let names: BTreeSet<String> = ["dfo-forge/tests/round.rs".to_owned()]
+            .into_iter()
+            .collect();
         assert!(narrow_targets(&["round".to_owned()], &names).is_ok());
         let err = narrow_targets(&["typo".to_owned()], &names).unwrap_err();
         assert!(err.contains("no test target named \"typo\""), "{err}");

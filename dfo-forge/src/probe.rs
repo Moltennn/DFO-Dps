@@ -1,7 +1,7 @@
-//! `dfo-forge probe`: the capture discovery, terminal card, HTML page and `--json` output of `src/cli.js:1266-1386`.
+//! `dfo-forge probe`: the terminal card, HTML page and `--json` output of one named capture file.
 //!
-//! The rules are all in `dfo_core::probe` (`src/probe.js`); this module owns only the I/O the core refuses: the newest
-//! capture in the Combat Probe mod's capture folder (or its `old/` folder with `--old`), `JSON.parse`, the
+//! The rules are all in `dfo_core::probe` (`src/probe.js`); this module owns only the I/O the core refuses: reading the
+//! capture file the caller names (there is no automatic discovery), `JSON.parse`, the
 //! text card, `JSON.stringify(summary, null, 2)` and the report page. The page's markup is assembled here exactly as
 //! `src/cli.js:1329-1384` does, from the shared renderer (`crate::graph`, a port of `src/graph.js`). As the reference does, the
 //! page is written in BOTH modes (`probe.html` by default, `--out <file>` otherwise) and only the text mode prints the
@@ -19,10 +19,7 @@
 //! - `path.resolve` is normalised here with `Components`; a `..` that climbs above the root is dropped instead of
 //!   clamped the Node way. The produced page for a fresh path is byte-identical to the JS's.
 //!
-//! Discovery reads `capturedAt` the same way `Date.parse(...) || mtime` does, but the parser here understands only the
-//! ISO-8601 shapes a capture writes: a timezone-less stamp is read as UTC (V8 reads the host's local zone), and a shape
-//! V8 would also parse but this does not (a bare year such as `2026`, a numeric stamp) keeps the file's mtime. A
-//! malformed capture's `JSON.parse` message is `serde_json`'s, not V8's, as everywhere else in this CLI, and a write
+//! A malformed capture's parse message is `serde_json`'s, not V8's, as everywhere else in this CLI, and a write
 //! failure's OS text is Rust's where Node's wording differs.
 
 use std::fs::{self, OpenOptions};
@@ -35,27 +32,27 @@ use dfo_core::value::{number_to_string, Value};
 use crate::graph::{self, escape, LineChart, Point, Section, Series};
 use crate::{fmt, json, pc, saves, table, CliError};
 
-/// `probe [capture.json]`, `--data <capture>`, `--old`, `--level`, `--players`, `--json`, `--out <file>`.
+/// `probe <capture.json>`, `--data <capture>`, `--level`, `--players`, `--json`, `--out <file>`.
 ///
-/// `level`/`players` are `Some` only when the flag was given, as the JS `levelOverride`/`playersOverride` reads them
-/// from `argv` rather than from the parsed defaults.
+/// A capture file is REQUIRED: there is no automatic discovery. `--old` (once a folder scan) is accepted and ignored.
+///
+/// `level`/`players` are `Some` only when the flag was given.
 pub fn command(
     positional: Option<&str>,
     data_flag: Option<&str>,
-    old: bool,
     level: Option<f64>,
     players: Option<f64>,
     as_json: bool,
     out_flag: Option<&str>,
 ) -> Result<String, CliError> {
-    // `parsed.positionals[1] ?? values.data`, then `if (!file)`: an empty string is falsy in JS, so it falls through
-    // to discovery rather than reading the working directory.
     let named = positional.or(data_flag).filter(|f| !f.is_empty());
-    let file = match named {
-        Some(file) => file.to_owned(),
-        None => latest_capture(old)?,
-    };
-    let path = absolute(&file);
+    let file = named.ok_or_else(|| CliError {
+        message:
+            "probe: a capture file is required: pass the path as the argument or with --data <file>"
+                .into(),
+        code: 2,
+    })?;
+    let path = absolute(file);
     let capture = read_json(&path).map_err(|e| CliError {
         message: format!("probe: cannot read {file}: {e}"),
         code: 2,
@@ -306,88 +303,6 @@ fn absolute(p: &str) -> PathBuf {
     }
 }
 
-/// `os.homedir()`: `HOME` as libuv reads it (an empty value is that empty path), else the OS user database; Windows
-/// reads `USERPROFILE`. `HOME` unset must not leave a relative capture folder under the working directory.
-fn home() -> PathBuf {
-    let var = if cfg!(target_os = "windows") {
-        "USERPROFILE"
-    } else {
-        "HOME"
-    };
-    if let Some(value) = std::env::var_os(var) {
-        return PathBuf::from(value);
-    }
-    std::env::home_dir().unwrap_or_default()
-}
-
-/// The Combat Probe mod's capture folder (its historical name is kept for compatibility).
-fn captures_dir() -> PathBuf {
-    home()
-        .join(".local")
-        .join("share")
-        .join("dfo-tools")
-        .join("probe-mod")
-        .join("captures")
-}
-
-/// The newest `.json` in the live capture folder, or in `old/` with `--old` (`src/cli.js:1291-1312`): a capture's
-/// `capturedAt` (via [`date_parse`]) outranks the file's mtime; an unreadable or unstamped file keeps its mtime. Names
-/// are sorted first because Node's `readdirSync` returns them in `alphasort` order (libuv's `uv__fs_scandir_sort`), and
-/// the JS `.sort((a, b) => b.at - a.at)` is stable: two captures with the same stamp keep that name order, so the first
-/// name wins here too.
-fn latest_capture(old: bool) -> Result<String, CliError> {
-    let live = captures_dir();
-    let dir = if old { live.join("old") } else { live };
-    let mut names: Vec<String> = match fs::read_dir(&dir) {
-        Ok(entries) => entries
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    names.sort();
-    let mut latest: Option<(String, f64)> = None;
-    for name in names {
-        if !name.ends_with(".json") {
-            continue;
-        }
-        let full = dir.join(&name);
-        let mut at = mtime_ms(&full);
-        if let Ok(capture) = read_json(&full) {
-            let stamp = capture.get("capturedAt");
-            // `Date.parse(...) || at`: a zero stamp (epoch) also keeps the mtime, and so does an unparsed one.
-            if let Some(parsed) = date_parse(&stamp.to_js_string()).filter(|p| *p != 0.0) {
-                at = parsed;
-            }
-        }
-        if latest.as_ref().is_none_or(|(_, best)| at > *best) {
-            latest = Some((full.to_string_lossy().into_owned(), at));
-        }
-    }
-    latest.map(|(file, _)| file).ok_or_else(|| CliError {
-        message: format!(
-            "probe: no capture in {}{}",
-            dir.display(),
-            if old {
-                ""
-            } else {
-                " (try --old for captures/old)"
-            }
-        ),
-        code: 2,
-    })
-}
-
-/// `statSync(file).mtimeMs`, computed the way Node does.
-fn mtime_ms(path: &Path) -> f64 {
-    fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as f64 * 1000.0 + f64::from(d.subsec_nanos()) / 1e6)
-        .unwrap_or(0.0)
-}
-
 /// The largest capture read, as `saves::MAX_SAVE_BYTES`: a real capture is a few MiB, a runaway is refused.
 const MAX_CAPTURE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -421,103 +336,6 @@ fn node_error(e: &std::io::Error, path: &Path) -> String {
         }
         _ => e.to_string(),
     }
-}
-
-/// `Date.parse(text)` for a capture's `capturedAt`: `YYYY-MM-DD`, then an optional `T`/space time `HH:MM[:SS[.fff]]`
-/// with an optional `Z` or `±HH:MM` offset. Anything else is `None`, and the caller keeps the mtime (as `|| at` does).
-/// A stamp without an offset is read as UTC; V8 reads the host's local zone - documented in this module's header.
-/// shortcut: only the ISO shapes a capture writes; a format V8 parses and this rejects falls back to the mtime, which
-/// only reorders discovery. Upgrade if a capture format ever writes another stamp shape.
-fn date_parse(text: &str) -> Option<f64> {
-    let text = text.trim();
-    // Byte slicing below assumes ASCII; `Date.parse` understands only ASCII date shapes anyway.
-    if !text.is_ascii() || text.len() < 10 {
-        return None;
-    }
-    let date = &text[..10];
-    let rest = &text[10..];
-    let (y, m, d) = (
-        int_part(&date[..4])?,
-        int_part(&date[5..7])?,
-        int_part(&date[8..10])?,
-    );
-    if date.as_bytes()[4] != b'-' || date.as_bytes()[7] != b'-' || !(1..=12).contains(&m) {
-        return None;
-    }
-    let (mut hour, mut minute, mut second, mut millis, mut offset_ms) = (0, 0, 0, 0, 0);
-    if !rest.is_empty() {
-        let rest = rest.strip_prefix('T').or_else(|| rest.strip_prefix(' '))?;
-        if rest.len() < 5 {
-            return None;
-        }
-        hour = int_part(&rest[..2])?;
-        minute = int_part(&rest[3..5])?;
-        if rest.as_bytes()[2] != b':' || hour > 23 || minute > 59 {
-            return None;
-        }
-        let mut tail = &rest[5..];
-        if let Some(after) = tail.strip_prefix(':') {
-            if after.len() < 2 {
-                return None;
-            }
-            second = int_part(&after[..2])?;
-            tail = &after[2..];
-            if second > 59 {
-                return None;
-            }
-        }
-        if let Some(after) = tail.strip_prefix('.') {
-            let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-            if digits.is_empty() {
-                return None;
-            }
-            millis = int_part(&format!("{digits:0<3}")[..3])?;
-            tail = &after[digits.len()..];
-        }
-        if tail == "Z" || tail == "z" {
-            tail = "";
-        } else if let Some(after) = tail.strip_prefix(['+', '-']) {
-            let sign = if tail.starts_with('-') { -1 } else { 1 };
-            let (oh, om) = match after.len() {
-                2 => (int_part(after)?, 0),
-                5 if after.as_bytes()[2] == b':' => {
-                    (int_part(&after[..2])?, int_part(&after[3..5])?)
-                }
-                _ => return None,
-            };
-            offset_ms = sign * (oh * 3_600_000 + om * 60_000);
-            tail = "";
-        }
-        if !tail.is_empty() {
-            return None;
-        }
-    }
-    let days = days_from_civil(y, m, d);
-    Some(
-        days as f64 * 86_400_000.0
-            + hour as f64 * 3_600_000.0
-            + minute as f64 * 60_000.0
-            + second as f64 * 1000.0
-            + millis as f64
-            - offset_ms as f64,
-    )
-}
-
-fn int_part(s: &str) -> Option<i64> {
-    (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-        .then(|| s.parse().ok())
-        .flatten()
-}
-
-/// Days since 1970-01-01 for a proleptic-Gregorian date (Howard Hinnant's `days_from_civil`).
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = y - i64::from(m <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 /// The `--json` or text output of `src/cli.js:1293-1301`.
@@ -874,31 +692,4 @@ fn html_table(f: &Value) -> String {
     format!(
         "<div class=\"table\"><table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>{rows}</tbody></table></div>"
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Local invariants of the two helpers the discovery depends on (no JS oracle here; the CLI differential in
-    /// `tests/probe.rs` covers the whole path).
-    #[test]
-    fn date_parse_reads_the_capture_stamp_shapes() {
-        assert_eq!(date_parse("1970-01-01T00:00:00.000Z"), Some(0.0));
-        assert_eq!(
-            date_parse("2024-02-29T23:59:59.999Z"),
-            Some(1_709_251_199_999.0)
-        );
-        assert_eq!(date_parse("2024-02-29"), Some(1_709_164_800_000.0));
-        // A `+02:00` stamp is that many hours before its UTC reading.
-        assert_eq!(
-            date_parse("2024-02-29T23:59:59.999+02:00"),
-            Some(1_709_251_199_999.0 - 7_200_000.0)
-        );
-        assert_eq!(date_parse("0"), None);
-        assert_eq!(date_parse("not a date"), None);
-        // Non-ASCII text is not a stamp (and byte slicing never panics on it).
-        assert_eq!(date_parse("20é4-02-29T23:59:59.999Z"), None);
-        assert_eq!(date_parse("2024-02-29Ta:59:59"), None);
-    }
 }

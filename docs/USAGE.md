@@ -6,11 +6,11 @@ start; `--help` is the complete flag list.
 Install once with Rust 1.88+ (nothing else is needed):
 
 ```bash
-cargo install --locked --path dfo-cli
+cargo install --locked --path dfo-forge
 dfo-forge --help
 ```
 
-From a checkout, `./dfo-forge` does the same through the wrapper (it runs
+From a checkout, `./dfo-forge.sh` does the same through the wrapper (it runs
 `cargo build --release` first when the binary is missing or stale). Differences
 a user notices are listed in the README (pages are create-only, stricter
 flags, no Firmament cache).
@@ -18,9 +18,9 @@ flags, no Firmament cache).
 ## 1. Saves and character input
 
 ```bash
-./dfo-forge saves
-./dfo-forge doctor
-./dfo-forge doctor --save SAVE4
+./dfo-forge.sh saves
+./dfo-forge.sh doctor
+./dfo-forge.sh doctor --save SAVE4
 ```
 
 `--save` takes a slot (`SAVE4`, `4`), a save folder, or a `SaveData.txt` path.
@@ -35,7 +35,7 @@ A save is a snapshot. If the character's gear or gems changed in game, export a
 live snapshot from the debug client and pass it as a JSON file:
 
 ```bash
-./dfo-forge build --save /tmp/live.json --first-blow
+./dfo-forge.sh build --save /tmp/live.json --first-blow
 ```
 
 The live shape the importer understands uses `equipSlots` and `_enchantMods`.
@@ -47,10 +47,10 @@ separate Assassin/Opening Strike scenario).
 ## 2. Rules and targets
 
 ```bash
-./dfo-forge build --save SAVE4
-./dfo-forge build --save SAVE4 --target tough
-./dfo-forge build --save SAVE4 --target breach
-./dfo-forge build --save SAVE4 --target boss --health 20000 --armor 60 --traits curbing,warded
+./dfo-forge.sh build --save SAVE4
+./dfo-forge.sh build --save SAVE4 --target tough
+./dfo-forge.sh build --save SAVE4 --target breach
+./dfo-forge.sh build --save SAVE4 --target boss --health 20000 --armor 60 --traits curbing,warded
 ```
 
 - `soft`, `tough`, `armoured`, `human` are reference foes.
@@ -68,14 +68,14 @@ separate Assassin/Opening Strike scenario).
 Common combat switches:
 
 ```bash
-./dfo-forge build --save SAVE4 --core classic
-./dfo-forge build --save SAVE4 --offline
-./dfo-forge build --save SAVE4 --no-rri
-./dfo-forge build --save SAVE4 --swing StrikeUp
-./dfo-forge build --save SAVE4 --behind
-./dfo-forge build --save SAVE4 --backstab 0.5
-./dfo-forge build --save SAVE4 --health-share 0.4
-./dfo-forge build --save SAVE4 --self-health-share 0.4
+./dfo-forge.sh build --save SAVE4 --core classic
+./dfo-forge.sh build --save SAVE4 --offline
+./dfo-forge.sh build --save SAVE4 --no-rri
+./dfo-forge.sh build --save SAVE4 --swing StrikeUp
+./dfo-forge.sh build --save SAVE4 --behind
+./dfo-forge.sh build --save SAVE4 --backstab 0.5
+./dfo-forge.sh build --save SAVE4 --health-share 0.4
+./dfo-forge.sh build --save SAVE4 --self-health-share 0.4
 ```
 
 `--swing` defaults to the game's six-way click/hold draw; a single direction
@@ -95,7 +95,7 @@ Every other command (`firmament`, `probe`, `spells`, `spell`, `saves`,
 `doctor`) rejects it rather than ignoring it. `14512` is the vendored cut the
 port was first proved against: the weapon gear is a mastery percent, Axe/Blunt
 keep their half-line branch, and the `brand` loot power adds nothing. `14631`,
-the drift finding in CHANGELOG-MECHANICS.md, replaces that percent with a flat
+the drift finding in [`BUILD-14631.md`](BUILD-14631.md), replaces that percent with a flat
 add on the roll and has a `brand` loot-power formula. That `brand` arm is
 modelled, but the one shipped item that carries it (the Gilded
 `retributions-call`) is not modelled as an item, so a real wearer adds nothing
@@ -110,12 +110,12 @@ CLI. `--build` is a different flag (the firmament build id). Pass
 ## 3. Build, rank, report, compare
 
 ```bash
-./dfo-forge build --save SAVE4 --target breach
-./dfo-forge build --save SAVE4 --target breach --json
-./dfo-forge rank weapons --save SAVE4 --target breach --top 10
-./dfo-forge report --save SAVE4 --target breach --out breach.html
-./dfo-forge compare --save SAVE4 --stat strength=110
-./dfo-forge compare --save SAVE4 --weapon 121:9
+./dfo-forge.sh build --save SAVE4 --target breach
+./dfo-forge.sh build --save SAVE4 --target breach --json
+./dfo-forge.sh rank weapons --save SAVE4 --target breach --top 10
+./dfo-forge.sh report --save SAVE4 --target breach --out breach.html
+./dfo-forge.sh compare --save SAVE4 --stat strength=110
+./dfo-forge.sh compare --save SAVE4 --weapon 121:9
 ```
 
 `build` prints the per-hit card, hit/crit, damage range, per-swing, DPS,
@@ -127,10 +127,10 @@ change against the same scenario.
 ## 4. Scale and tradeoff
 
 ```bash
-./dfo-forge scale --save SAVE4 --stat strength
-./dfo-forge scale --save SAVE4 --skill 29 --from 100 --to 200 --step 10
-./dfo-forge scale --save SAVE4 --all
-./dfo-forge tradeoff --save SAVE4
+./dfo-forge.sh scale --save SAVE4 --stat strength
+./dfo-forge.sh scale --save SAVE4 --skill 29 --from 100 --to 200 --step 10
+./dfo-forge.sh scale --save SAVE4 --all
+./dfo-forge.sh tradeoff --save SAVE4
 ```
 
 `scale` walks one channel from its current value to its cap, or summarizes
@@ -141,12 +141,12 @@ target-dependent; keep the same target when comparing runs.
 ## 5. Theory and the legal gear frontier
 
 ```bash
-./dfo-forge theory
-./dfo-forge theory --blade 121 --race redguard
-./dfo-forge theory --vampire
-./dfo-forge theory --firmament
-./dfo-forge theory --gear-lb 250 --gear-cs 370 --blade 123
-./dfo-forge theory --json
+./dfo-forge.sh theory
+./dfo-forge.sh theory --blade 121 --race redguard
+./dfo-forge.sh theory --vampire
+./dfo-forge.sh theory --firmament
+./dfo-forge.sh theory --gear-lb 250 --gear-cs 370 --blade 123
+./dfo-forge.sh theory --json
 ```
 
 `theory` is a level-45 long-blade ceiling: attributes 100, raw weapon skill and
@@ -171,11 +171,11 @@ proof of the global optimum.
 ## 6. Weapon ceiling page
 
 ```bash
-./dfo-forge weapons
-./dfo-forge weapons --categories
-./dfo-forge weapons --vampire --firmament
-./dfo-forge weapons --out /tmp/weapons.html
-./dfo-forge skills                     # alias for the same page
+./dfo-forge.sh weapons
+./dfo-forge.sh weapons --categories
+./dfo-forge.sh weapons --vampire --firmament
+./dfo-forge.sh weapons --out /tmp/weapons.html
+./dfo-forge.sh skills                     # alias for the same page
 ```
 
 The page compares every weapon template at the legal max profile, then shows
@@ -188,15 +188,15 @@ assumptions are visible in the columns and in [`METHOD.md`](METHOD.md).
 ## 7. Imprints and enchant planning
 
 ```bash
-./dfo-forge imprints
-./dfo-forge imprints --family LongBlade
-./dfo-forge imprints --sort uncapped
-./dfo-forge imprints --out /tmp/imprints.html
+./dfo-forge.sh imprints
+./dfo-forge.sh imprints --family LongBlade
+./dfo-forge.sh imprints --sort uncapped
+./dfo-forge.sh imprints --out /tmp/imprints.html
 
-./dfo-forge enchant-plan --weapon 123
-./dfo-forge enchant-plan --weapon 121 --soul-gem --out /tmp/enchant.html
-./dfo-forge enchant-plan --all --cap-aware --soul-gem
-./dfo-forge enchant-plan --all --uncapped --soul-gem
+./dfo-forge.sh enchant-plan --weapon 123
+./dfo-forge.sh enchant-plan --weapon 121 --soul-gem --out /tmp/enchant.html
+./dfo-forge.sh enchant-plan --all --cap-aware --soul-gem
+./dfo-forge.sh enchant-plan --all --uncapped --soul-gem
 ```
 
 `imprints` ranks the Reforge's Rare imprint powers per weapon family. An
@@ -223,17 +223,17 @@ long-run mean (the line's exact share); the plain card floors each blow.
 ## 8. Firmament and real loadouts
 
 ```bash
-./dfo-forge firmament
-./dfo-forge firmament --build longblade
-./dfo-forge firmament --build bow,destruction --stars 60 --out /tmp/plans.html
-./dfo-forge firmament --refresh
+./dfo-forge.sh firmament
+./dfo-forge.sh firmament --build longblade
+./dfo-forge.sh firmament --build bow,destruction --stars 60 --out /tmp/plans.html
+./dfo-forge.sh firmament --refresh
 
-./dfo-forge loadout --uncapped
-./dfo-forge loadout --cap-aware
-./dfo-forge loadout --cap-aware --encounter skyketch
-./dfo-forge loadout --cap-aware --all-encounters
-./dfo-forge loadout --uncapped --shortlist 5 --trials 1000 --seed 0
-./dfo-forge loadout --cap-aware --encounter breach --shortlist 5 --json
+./dfo-forge.sh loadout --uncapped
+./dfo-forge.sh loadout --cap-aware
+./dfo-forge.sh loadout --cap-aware --encounter skyketch
+./dfo-forge.sh loadout --cap-aware --all-encounters
+./dfo-forge.sh loadout --uncapped --shortlist 5 --trials 1000 --seed 0
+./dfo-forge.sh loadout --cap-aware --encounter breach --shortlist 5 --json
 ```
 
 `firmament` plans the real star tree for `longblade`, `shortblade`, `axe`,
@@ -277,13 +277,13 @@ not a prediction of sampled kill rate.
 ## 9. Spells and weapon enchantments
 
 ```bash
-./dfo-forge spell --save SAVE4 --spell Fireball
-./dfo-forge spell --save SAVE4 --spell Wildfire --seconds 60
-./dfo-forge spell --save SAVE4 --list
-./dfo-forge spell --save SAVE4 --all-spells
-./dfo-forge spells --save SAVE4 --out /tmp/spells.html
-./dfo-forge spells --theory --potency 30 --pierce 10 --cast-speed 15
-./dfo-forge enchant --save SAVE4
+./dfo-forge.sh spell --save SAVE4 --spell Fireball
+./dfo-forge.sh spell --save SAVE4 --spell Wildfire --seconds 60
+./dfo-forge.sh spell --save SAVE4 --list
+./dfo-forge.sh spell --save SAVE4 --all-spells
+./dfo-forge.sh spells --save SAVE4 --out /tmp/spells.html
+./dfo-forge.sh spells --theory --potency 30 --pierce 10 --cast-speed 15
+./dfo-forge.sh enchant --save SAVE4
 ```
 
 Spell records come from `ARENA2/SPELLS.STD` through the launcher's
@@ -299,32 +299,31 @@ limitations in the README and the `W-PROC-BUDGET` waiver.
 ## 10. Graphs and the Combat Probe
 
 ```bash
-./dfo-forge graph --save SAVE4 --target breach \
+./dfo-forge.sh graph --save SAVE4 --target breach \
   --series stat:strength,stat:speed --from 50 --to 100 --step 5 \
   --out /tmp/stats.html
 
-./dfo-forge graph --theory --series star:strength --from 0 --to 15 --step 1
+./dfo-forge.sh graph --theory --series star:strength --from 0 --to 15 --step 1
 
-./dfo-forge probe
-./dfo-forge probe some-capture.json
-./dfo-forge probe --old
+./dfo-forge.sh probe some-capture.json
+./dfo-forge.sh probe --data some-capture.json --json
 ```
 
 `graph` writes a standalone SVG chart (default `graph.html`). Series syntax is
 `stat:name`, `skill:id`, `gear:id` or `star:name`. The Y axis is capped DPS
 unless `--uncapped` is passed.
 
-`probe` reads a capture produced by the separate Combat Probe mod. It is not
-part of this project. `--old` reads `captures/old/`; the default reads only the
-live capture folder. See `docs/METHOD.md` for the capture fields and the
-estimate rules.
+`probe` reads ONE capture file that you name, produced by the separate Combat
+Probe mod (not part of this project). There is no automatic discovery: pass the
+path as the argument or with `--data <file>`, or the command refuses with exit
+2. See `docs/METHOD.md` for the capture fields and the estimate rules.
 
 ## 11. Score one build with `objective`
 
 ```bash
-./dfo-forge objective --theory --target soft
-./dfo-forge objective --theory --target soft --health 12000 --objective stochastic-ttk --seed 7 --trials 1000
-./dfo-forge objective --theory --target breach --players 3 --health 36000 --objective stochastic-relay --json --samples
+./dfo-forge.sh objective --theory --target soft
+./dfo-forge.sh objective --theory --target soft --health 12000 --objective stochastic-ttk --seed 7 --trials 1000
+./dfo-forge.sh objective --theory --target breach --players 3 --health 36000 --objective stochastic-relay --json --samples
 ```
 
 Choose `snapshot` (default), `fight`, `relay`, `relay-ceiling`,

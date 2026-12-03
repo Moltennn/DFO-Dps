@@ -1,4 +1,4 @@
-//! `dfo-forge`: the command line over `dfo-core` (R8; the `saves`, `build`, `objective`, `rank`, `compare`, `scale`,
+//! `dfo-forge`: the command line over `dfo-core` (the `saves`, `build`, `objective`, `rank`, `compare`, `scale`,
 //! `doctor`, `probe`, `graph`, `report`, `firmament`, `imprints`, `enchant`, `enchant-plan`/`gear-plan`, `tradeoff`,
 //! `spell`, `spells`, `theory`, `weapons`/`skills` and `loadout`/`real-dps` commands).
 //!
@@ -146,7 +146,7 @@ Usage:
   dfo-forge compare --theory --stat <name=value> [--weapon <template:material>]
   dfo-forge scale [--save <slot|folder|path>] (--stat <name> | --skill <id> | --gear-skill <id> | --all) [--from <n>] [--to <n>] [--step <n>] [--json]
   dfo-forge scale --theory (--stat <name> | --skill <id> | --gear-skill <id> | --all) [--from <n>] [--to <n>] [--step <n>] [--json]
-  dfo-forge probe [capture.json] [--old] [--level <n>] [--players <n>] [--json] [--out <file>]
+  dfo-forge probe <capture.json> [--level <n>] [--players <n>] [--json] [--out <file>]
   dfo-forge graph [--theory] [--series <spec,...>] [--from <n>] [--to <n>] [--step <n>] [--uncapped] [--json] [--out <file>]
   dfo-forge report [--theory] [--save <slot|folder|path>] [options] [--out <file>]
   dfo-forge firmament [--build <id,...>] [--stars <n>] [--refresh] [--json] [--out <file>]
@@ -169,50 +169,49 @@ save folders and the imported character's build/ruleset summary. `build` prices 
 on one named objective (deterministic or sampled), text or `--json`, and `rank` prices every melee template/material
 the same way. `compare` prices the same build twice, before and after the `--stat`/`--weapon` changes. `scale` prices
 one channel's DPS curve to its cap (`--stat`, `--skill`, `--gear-skill`), text `printScale` or the `--json` rows, or
-`--all`'s current-to-cap summary (text only). `build` prints the JS `printBuild` card; with `--json` it prints
-`summary()` instead. `rank` text is the JS card, `--json` is
-`{ character, weapons, current }`. `probe` reads a Combat Probe capture (the newest in the mod's capture folder, or a named file), text or
-`--json`, and writes the report page the reference writes (`probe.html`, or `--out <file>`): text mode also prints
-the `probe page written:` line. The page is
+`--all`'s current-to-cap summary (text only). `build` prints the one-build card; with `--json` it prints the summary
+document instead. `rank` text is the ranking card, `--json` is
+`{ character, weapons, current }`. `probe` reads one named Combat Probe capture file (an explicit path; there is no
+automatic discovery), text or `--json`, and writes the report page (`probe.html`, or `--out <file>`): text mode also
+prints the `probe page written:` line. The page is
 create-only: an existing file (the capture, a save, a report, any alias) is refused and left untouched, so choose a
 new path. `graph` prices one channel per `--series` spec (`stat:<name>`, `skill:<id>`, `gear:<id>` or `star:<name>`)
-across `--from`..`--to` by `--step`, writes `graph.html` (or `--out`, also create-only) and prints the JS
-`graph written:` line, or the series document with `--json`. `report` writes the single-file HTML page of
-`src/report.js` (`dfo-dps-report.html`, or `--out`, also create-only) and prints the JS `report written:` line.
+across `--from`..`--to` by `--step`, writes `graph.html` (or `--out`, also create-only) and prints the
+`graph written:` line, or the series document with `--json`. `report` writes the single-file HTML report
+(`dfo-dps-report.html`, or `--out`, also create-only) and prints the `report written:` line.
 `firmament` plans the star tree for each `--build` (all eight by default) at `--stars`, writes `firmament.html` (or
-`--out`, also create-only) and prints the JS `firmament page written:` line, or the plan document with `--json`; the
-plans are recomputed every run (no disk cache, and so no `N cached, M computed` counts in the card), where the JS keeps
-one in `.cache/firmament-plans.json`. `imprints` ranks every Weapon Legendary's power on each family's best max-profile
-weapon (or the one `--family` names), writes `imprints.html` (or `--out`, also create-only) and prints the JS
+`--out`, also create-only) and prints the `firmament page written:` line, or the plan document with `--json`; the
+plans are recomputed every run, so the card carries no cache counts. `imprints` ranks every Weapon Legendary's power on each family's best max-profile
+weapon (or the one `--family` names), writes `imprints.html` (or `--out`, also create-only) and prints the
 `imprints page written:` line, or the `--json` rows instead; the order is `--uncapped`, then `--cap-aware` (boss), then
-`--sort`. `enchant` prints the equipped weapon's enchantment rows and its Cast When Strikes price (the same card as the
-JS), text or `--json`; no save with a weapon prints the JS `No weapon equipped.` line and exits 0. `spell` prints the
+`--sort`. `enchant` prints the equipped weapon's enchantment rows and its Cast When Strikes price, text or `--json`; a
+character with no weapon prints the `No weapon equipped.` line and exits 0. `spell` prints the
 one-spell rotation card, the resolved spellbook table (`--list`) or the priced table (`--all-spells`), text or `--json`:
 `--standard` shows every standard record instead of the character's spellbook, `--spell <index|name>` picks the record
 (index, then case-insensitive name, then a name substring), `--data <dir>` names an ARENA2 directory, and the theory
-character gets the branch's caster tweak. As in the JS, a resolvable launcher config wins over `--data` (the module book
-cache is filled before the branch reads it), `--list` returns before `--all-spells`/`--spell`, and `--all-spells` prints
+character gets the command's caster tweak. A resolvable launcher config wins over `--data` (the book is loaded before
+the branch reads it), `--list` returns before `--all-spells`/`--spell`, and `--all-spells` prints
 its table even under `--json`. `spells` ranks every standard damage spell plus the save's custom records by 30-second
-window DPS, writes the `DFO spell ceiling` page (`spells.html`, or `--out`, also create-only) and prints the JS
-`spells page written:` line, or the ranked `--json` list; an empty pool prints the JS
+window DPS, writes the `DFO spell ceiling` page (`spells.html`, or `--out`, also create-only) and prints the
+`spells page written:` line, or the ranked `--json` list; an empty pool prints the
 `No standard damage spells found. Check --data / ARENA2.` line and exits 0. `enchant-plan` (and its alias `gear-plan`)
 plans the per-piece enchantment priority fill against the level-45 Breach (or, with `--uncapped`, the no-cap tough
 reference foe): `--weapon` picks the template, `--shield`/`--soul-gem`/`--group`/`--repairs`/`--regen` are the branch's
 options, and `--all` prints both matrices. It writes `enchant-plan.html` (or `enchant-plans.html` for `--all`, or
-`--out`, also create-only) and prints the JS `enchant plan written:` / `enchant plans page written:` line, or the plan
-document with `--json`; a group outside the four named ones is the JS stderr line and exit 2. `tradeoff` prices
+`--out`, also create-only) and prints the `enchant plan written:` / `enchant plans page written:` line, or the plan
+document with `--json`; a group outside the four named ones is refused and exits 2. `tradeoff` prices
 +5% attack speed against +5% weapon damage over the Breach gate and five Curbing pools, then the top weapons and the
 speed/damage crossover by boss health (`--target`/`--health`/`--armor` do not reach those fixed pools).
 `theory` prints the level-45 long-blade ceiling card: the header, the push stages, the cap sheet, both scaling curves,
 the Firmament and legal-frontier tables, the long-blade table and the result card, text or `--json`; it always reads
-the theory character and needs a boss/gate target in text mode (a reference foe is refused there, where the JS card
-crashes; `--json` has no HP line and prints the JS document).
+the theory character and needs a boss/gate target in text mode (a reference foe is refused there, because that card
+has no HP line; `--json` prints the document).
 `weapons` (and its alias `skills`) prints the level-45 weapon ceiling page: every melee template and the dual pairs at
 their real Firmament trees, the per-hit-capped table, the relay/uncapped sections and, unless `--categories`, one
 skill-scaling curve per weapon family plus the Critical Strike curve. `--categories` keeps one winner per weapon type
-per hand slot. It writes `weapons.html` (`skills.html` for the alias, or `--out`, also create-only) and prints the JS
+per hand slot. It writes `weapons.html` (`skills.html` for the alias, or `--out`, also create-only) and prints the
 `weapons page written:` line, or the `{ level, firmCharts, rows, cs }` document with `--json`. The characters are always
-level 45 (the JS `makeMax` never passes `--level`); `--level` moves the reference foe and the Breach only.
+level 45 (only the reference foe and the Breach read `--level`).
 
 Flags:
   --save <SAVE4|folder|SaveData.txt>  the save to import (default: the newest under the user-data folder)
@@ -229,8 +228,8 @@ Flags:
   --race <breton|redguard|nord|darkelf|highelf|woodelf|khajiit|argonian>
   --blade <template>                  theory long blade (default 123, Dai-katana)
   --gear-lb <n> --gear-cs <n>         gear points on weapon skill / Critical Strike (default: legal max)
-  --gear-lines <n> --line-points <n>  OBSOLETE: accepted for theory, which prints the JS note; a line is not a budget,
-                                      use --gear-lb/--gear-cs in points
+  --gear-lines <n> --line-points <n>  OBSOLETE: accepted for theory, which prints an obsolescence note; a line is not
+                                      a budget, use --gear-lb/--gear-cs in points
   --damage-pct <n> --vampire
   --firmament --star-stat <name=n,...> --star-skill <id=n,...> --star-damage <pct>
   --no-rri --no-crit-damage --no-passive --pair --dual --spam --potency <pct> --pierce <n>
@@ -252,13 +251,13 @@ Flags:
   --all                               scale: every relevant channel at once (text only);
                                       enchant-plan: both the uncapped and the cap-aware matrices
   --data <dir>                        spell/spells: an ARENA2 directory holding SPELLS.STD (read only when the launcher
-                                      has no usable config: the JS module cache is filled before the branch; see README)
+                                      has no usable config: the book is loaded before the branch; see docs/USAGE.md)
   --data <capture.json>               probe: a capture file
   --list                              spell: the resolved spellbook table
   --all-spells                        spell: price every damaging spell (table, and the --json document)
   --spell <index|name>                spell: the record to price (index, name, then name substring)
   --standard                          spell: use every standard record, not just the character's spellbook
-  --old                               probe: read the newest capture in captures/old
+  --old                               accepted for compatibility; `probe` reads only the file you name
   --out <file>                        probe/graph/report/firmament/imprints/spells/weapons/loadout: the page (default probe.html /
                                       graph.html / dfo-dps-report.html / firmament.html / imprints.html / spells.html /
                                       weapons.html / loadouts.html; must not exist yet)
@@ -290,10 +289,9 @@ Flags:
   --version                           print the program name and its version
   -h, --help
 
-Every JS `COMMANDS` entry is handled. Every flag a command does not read is refused by name instead of being accepted and
-ignored, as the JS `parseArgs`/`validateFlags` do; the flags BOTH CLIs share and the JS itself accepts-and-ignores
-(`--objective` outside `objective`/`loadout --shortlist`, and the placeholders a branch does not price) are accepted and
-ignored here too.";
+Every command named above is handled. Every flag a command does not read is refused by name instead of being accepted
+and ignored; the shared flags a branch does not price (`--objective` outside `objective`/`loadout --shortlist`, and the
+placeholders) are accepted and ignored.";
 
 fn main() -> ExitCode {
     // A JS crash is a message line and exit 1 (the JavaScript CLI, at `last-js`, printed `e.stack`; this CLI prints
@@ -475,8 +473,9 @@ fn run(args: Vec<String>) -> Result<String, CliError> {
         return compare(&values);
     }
     if command == "probe" {
-        // The JS takes at most one positional (`capture.json`) and ignores the rest; this CLI refuses extras, as the
-        // other commands do. `--out` is read (`probe.html`, or the given path) through the create-only writer.
+        // One positional (`capture.json`) at most; this CLI refuses extras, as the other commands do. A capture file is
+        // REQUIRED (there is no automatic discovery); `--data <file>` is the other spelling. `--out` is read
+        // (`probe.html`, or the given path) through the create-only writer.
         if let Some(extra) = parsed.positionals.get(2) {
             return Err(usage(format!("unexpected positional argument \"{extra}\"")));
         }
@@ -484,7 +483,6 @@ fn run(args: Vec<String>) -> Result<String, CliError> {
         return probe::command(
             parsed.positionals.get(1).map(String::as_str),
             values.data.as_deref(),
-            values.old,
             values.nums.get("level").copied(),
             values.nums.get("players").copied(),
             values.json,
@@ -674,9 +672,7 @@ fn check_output_flags(command: &str, parsed: &Parsed) -> Result<(), CliError> {
         )));
     }
     if command != "probe" && parsed.flag("old") {
-        return Err(usage(format!(
-            "--old is not read by {command}; only probe reads it"
-        )));
+        return Err(usage(format!("--old is not read by {command}")));
     }
     // The spell flags are read by `spell` and `spells` (which the JS ignores `--list`/`--all-spells`/`--standard`/
     // `--spell` for); the JS accepts and ignores them elsewhere, this CLI names them.
@@ -1226,8 +1222,6 @@ struct Values {
     stat: Vec<String>,
     /// `--data`: the probe capture file (on the other commands it is the ARENA2 directory).
     data: Option<String>,
-    /// `--old`: the probe reads `captures/old` instead of the live folder.
-    old: bool,
     /// `--series`: raw comma list, split and validated by the graph command (the JS splits in the branch).
     series: Option<String>,
     /// `--uncapped`: the graph plots uncapped DPS; `imprints` ranks by uncapped DPS.
@@ -1601,7 +1595,6 @@ impl Values {
             samples: parsed.flag("samples"),
             stat: parsed.multi("stat"),
             data: parsed.raw("data").map(str::to_owned),
-            old: parsed.flag("old"),
             series: parsed.raw("series").map(str::to_owned),
             uncapped: parsed.flag("uncapped"),
             family: parsed.raw("family").map(str::to_owned),
@@ -4410,8 +4403,8 @@ fn scenario_of(ch: &Value, values: &Values, traits: &[String], target: &Value) -
     obj([
         ("target", target.clone()),
         ("core", Str(values.core.to_lowercase())),
-        // The shipped build a card is priced under (`src/cli.js:541-546`, CHANGELOG-MECHANICS.md GEAR-14631 /
-        // BRAND-14631). `14631` is the live default; only an explicit `14512` selects the vendored cut.
+        // The shipped build a card is priced under (`src/cli.js:541-546`, `docs/BUILD-14631.md`). `14631` is the live
+        // default; only an explicit `14512` selects the vendored cut.
         ("gameBuild", Str(values.game_build.clone())),
         ("rri", Bool(values.rri)),
         (

@@ -1,4 +1,4 @@
-//! The dependency-free report rendering primitives of `src/graph.js` (R8): `lineChart`, `graphPage`,
+//! The dependency-free report rendering primitives of `src/graph.js`: `lineChart`, `graphPage`,
 //! `multiGraphPage` and `barChart`, ready for the `graph`, `probe` and report commands of `dfo-forge`.
 //!
 //! Only rendering lives here: plain data in, one HTML/SVG string out, no file I/O, no clock, no randomness, and no

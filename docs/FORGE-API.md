@@ -335,7 +335,8 @@ code: it takes the tree from the host and reports no stats until a tree is set a
 (`systems/firmamentLive.js:35-36, :81-83`). So a GUI passes the law's capped totals for the tree it knows is in force;
 absent totals are `Unknown`, not 0.
 
-**How it is proven.** `tests/sidebar.rs` runs `tests/sidebar_oracle.mjs` and replays every case through
+**How it is proven.** `tests/sidebar.rs` replays the answer the dfo-core oracle script
+(`tests/sidebar_oracle.mjs` at `last-js`) printed, through
 `import_save` (with a `character_from_save`-normalized build) + `firmament_layer` + `vitals`. The oracle drives what this
 repository can execute - `levelEven.js`, `chargen.js`'s multiplier/clamp, `equip.js`'s armour table, `lootRarity.js`'s
 affix fold, `entityMods.js`'s display term, `renownLayer.js`'s setters - and its header lists what it CANNOT drive (the
@@ -357,7 +358,7 @@ let card = dfo_core::analyze::analyze(&ch, &scenario, &book);
 ```
 
 - **`14631`** is the live game and `DEFAULT_GAME_BUILD`: a scenario with no `gameBuild` key prices it, while the
-  accepted list is still `GAME_BUILDS`. It is the drift finding (`CHANGELOG-MECHANICS.md` GEAR-14631 / BRAND-14631):
+  accepted list is still `GAME_BUILDS`. It is the drift finding in [`BUILD-14631.md`](BUILD-14631.md):
   the weapon gear becomes a flat integer add on the roll (`damage.parts.gearAdd = { lo, hi, mean }`, the card
   enumerates every integer), Axe/Blunt lose their half line, and the `brand` loot power adds flat elemental damage.
   `model_blow::game_build` normalizes the value once; only that check selects the cut.
@@ -370,7 +371,8 @@ let card = dfo_core::analyze::analyze(&ch, &scenario, &book);
   the true spread). The same key also moves the theory cap sheet (`dfo_core::theory::theory_caps`,
   `gear_mastery_points`) and the `brand` term.
 - **The evidence is weaker than a `path:line`.** `14631` is only readable in the shipped build (`dist:` citations in
-  `CHANGELOG-MECHANICS.md` and `test/build14631.test.js`), so parity with the JS validates the port, not the game. The
+  [`BUILD-14631.md`](BUILD-14631.md) and `test/build14631.test.js` at `last-js`), so parity with the JS validates the
+  port, not the game. The
   carried-chain ratio, `duelGearAdd`, the `sigilDueling()` gate, the Gilded item that carries `brand` and the defender
   sigil set are unmodelled; a GUI must not present them as priced.
 - **Which entries take the key.** Every entry that prices a card or a plan: the per-card commands (`build`,
@@ -461,7 +463,7 @@ and `guard` still catches it). The depth is restored on the panic path by an RAI
 the thread quiet. `JsRangeError` payloads arrive as `CoreFault::Range` with their JS message intact.
 
 **The caps.** The CLI accepts any positive finite `--max-seconds` and any positive safe-integer `--max-blows`
-(`dfo-cli`'s `sampled_options`), so the core never refuses the REQUEST: a fight or relay that ends early prices exactly
+(`dfo-forge`'s `sampled_options`), so the core never refuses the REQUEST: a fight or relay that ends early prices exactly
 as the JS, however large the limit. What is bounded is WORK, and each bound sits far above anything legitimate:
 
 | cap | value | what a hand-made record would otherwise do |
@@ -515,9 +517,8 @@ writes. Both are local invariants, not differentials.
   core calls on a pool must wrap each one there. The hook's quieting is thread-local for the same reason.
 
 So `guard` is a last resort for a crash class that cannot be pre-checked, not a substitute for the checked entry
-(`analyze_checked`) or the caps. The audit found this list (Willpower allocation, probe chart copies, quadratic save
-import and JSON conversion, surviving batch rows, echo width, traces) exactly where a cap or a linear rewrite was
-missing, and each now has one.
+(`analyze_checked`) or the caps. Each item in that list (Willpower allocation, probe chart copies, quadratic save
+import and JSON conversion, surviving batch rows, echo width, traces) had no cap or linear rewrite, and now has one.
 
 **What moved in this API.** `simulate_fight::MAX_FIGHT_SECONDS` is **gone** (no horizon is refused any more); a GUI that
 referenced it should drop the check. `MAX_FIGHT_BLOWS` now bounds blows that LAND, not the requested budget, and
@@ -555,7 +556,7 @@ divergence is limited to that input:
 
 The order is observable: counting before the slot rule keeps a different piece, and counting before the sort picks the
 wrong copy of a Legendary worn on two slots. `armor_values` already applied the table's slot rule; this is the same
-order on the affix side. `tests/sidebar_oracle.mjs` (at the `last-js` tag) carries the review's three layouts
+order on the affix side. `tests/sidebar_oracle.mjs` (at `last-js`) carries three record layouts
 (`[plain@18, warden@18, warden@26]` -> chest 12 / feet 20; `[warden@26, warden@18]` -> chest 15 / feet 0; a bare
 warden@18 before warden@26 -> chest 0 / feet 20), and `tests/sidebar.rs` replays the frozen answer against
 `fillEquipTable` + `countedPieces`.
@@ -621,8 +622,8 @@ the preview's refusal agree.
 
 Mutation gate (seed 1, count 400): `forge_gear.rs` 33 candidates, **33 killed, 0 survivors**. `gear.rs` (which gained
 the shared whole-item hand law, the worn-list table and `leavers_for`) has 241 of 300 killed; every new-code mutant is
-killed, and each of the 47 survivors sits on a line whose text is byte-identical in the pre-change file (verified by
-matching each survivor's line against `git show HEAD:dfo-core/src/gear.rs`), so none is new code.
+killed, and each of the 47 survivors sits on a line whose text is unchanged by the shared hand-law edit, so none is
+new code.
 
 ## Unverified inputs and waivers
 
@@ -632,7 +633,7 @@ described in sections [2](#2-preview-a-refund), [6](#6-a-saved-allocation) and
 
 **1. Paperdoll armour rating, `(100 - av) / 5`.** Returns: the `armor_display` figure per body part (`sidebar.rs:588-596`).
 Unverified: the term exists only as a C# cite in a vendored comment, `vendor/upstream/a3eb1605/src/systems/equip.js:422-423`,
-and the oracle lists it as not drivable (`dfo-core/tests/sidebar_oracle.mjs:19`). Only the enchantment-and-fold term
+and the oracle script lists it as not drivable (`dfo-core/tests/sidebar_oracle.mjs:19` at `last-js`). Only the enchantment-and-fold term
 (`entityArmorDisplayMod`, `entityMods.js:200-204`) is proven. GUI: show the proven part, or label the rating "unverified";
 do not present it as the game's paperdoll figure. Closes with: a paperdoll reading from the running game on a fixed build,
 added to `sidebar_oracle.mjs`.
@@ -678,7 +679,7 @@ game reading of the maximum before and after an edit on a known date.
 
 **7. The 0.1.14631 live game.** Closed for the DEFAULT: the live build is now `DEFAULT_GAME_BUILD` and is what a
 caller with no `gameBuild` key prices (`dfo-core/src/model_blow.rs:803-807`). The evidence is still `dist:` citations
-(`CHANGELOG-MECHANICS.md` GEAR-14631 / BRAND-14631, `test/build14631.test.js`), not a `path:line`, so it rests on the
+([`BUILD-14631.md`](BUILD-14631.md), `test/build14631.test.js` at `last-js`), not a `path:line`, so it rests on the
 shipped bundle being read correctly; the port's parity proves it matches the JS, not the game. `14512` remains the
 vendored cut (`vendor/upstream/a3eb1605`) and reproduces the pre-flip bytes exactly. Unverified on the 14631 side:
 the carried-chain ratio `e/(1+e+a)`, `duelGearAdd`, the `sigilDueling()` gate, the Gilded item carrying `brand` and

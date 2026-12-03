@@ -259,9 +259,9 @@ TTK model.
 
 ## Combat probe
 
-`probe` reads the newest live capture, or `--old` for `captures/old/`. The gate
-hook is only read for a Breach fight; a Sky-ketch or Abyss capture never
-inherits the previous breach's gate or chart.
+`probe` reads the one capture file you name. The gate hook is only read for a
+Breach fight; a Sky-ketch or Abyss capture never inherits the previous breach's
+gate or chart.
 
 `probe` reads a local Combat Probe capture (the mod is separate from this
 project). The probe starts on load, records each boss bar automatically, and

@@ -297,7 +297,7 @@ fn prepare(root: &Path, w: usize) -> Result<PathBuf, String> {
     fs::create_dir_all(dir.join("dfo-core")).map_err(|e| format!("{}: {e}", dir.display()))?;
     fs::copy(workspace.join("Cargo.lock"), dir.join("Cargo.lock"))
         .map_err(|e| format!("Cargo.lock: {e}"))?;
-    // Keep the workspace manifest's comments and profile, narrow its members: a copied `dfo-cli` member would make
+    // Keep the workspace manifest's comments and profile, narrow its members: a copied `dfo-forge` member would make
     // cargo fail on a path this worker does not own.
     let manifest =
         fs::read_to_string(workspace.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
@@ -423,7 +423,7 @@ pub fn run(args: &Args) -> i32 {
         return 2;
     };
     // The name is a path INSIDE `dfo-core/src`. `Path::join` replaces its base on an absolute path, so an
-    // unchecked name would let `--file /etc/passwd` (or `../../dfo-cli/src/main.rs`) read — and a mutant write — a real
+    // unchecked name would let `--file /etc/passwd` (or `../../dfo-forge/src/main.rs`) read — and a mutant write — a real
     // file outside the crate. `inside` accepts only normal relative components.
     let src = root().join("dfo-core").join("src");
     let path = match crate::inside(&src, &file) {

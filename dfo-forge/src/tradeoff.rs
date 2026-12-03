@@ -1,4 +1,4 @@
-//! The `tradeoff` card and `--json` document of `src/cli.js` (R8), pure data in and strings out.
+//! The `tradeoff` card and `--json` document of `src/cli.js`, pure data in and strings out.
 //!
 //! The pools, the two top-weapon cards and the speed/damage crossover are `src/cli.js:2204-2252`: the gate and five
 //! Curbing pools, three one-change runs per pool (`+5%` attack speed, `+5%` damage), the headroom and verdict, then

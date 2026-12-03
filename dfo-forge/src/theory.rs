@@ -1,4 +1,4 @@
-//! The whole `theory` card of `src/cli.js:1806-2054` (R8): the header table, the five push stages, the cap sheet,
+//! The whole `theory` card of `src/cli.js:1806-2054`: the header table, the five push stages, the cap sheet,
 //! the attribute/skill curves, the three Firmament tables, the legal gear frontier, the long-blade table, the result
 //! card and the `--json` document.
 //!

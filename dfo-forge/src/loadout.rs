@@ -1,5 +1,5 @@
 //! The `loadout` / `real-dps` branch of `src/cli.js` (`:636-669` the shortlist card, `:961-1082` the default report),
-//! pure data in and strings/values out (R8).
+//! pure data in and strings/values out.
 //!
 //! Every number is the core's own record: the rankings are `dfo_core::loadout_shortlist::shortlist_loadouts`' (already
 //! differentially pinned by `dfo-core/tests/real_build.rs`), the report rows are

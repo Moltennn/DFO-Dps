@@ -1,4 +1,4 @@
-//! The random rolls of the enemy builders and the equipment rolls (R3b). Every JS `rolls` argument (`Math.random` by
+//! The random rolls of the enemy builders and the equipment rolls. Every JS `rolls` argument (`Math.random` by
 //! default in the JS) is an explicit input here: a value in `[0, 1)` per call, in the order the JS calls them. Nothing
 //! in the port reads a clock or a global generator.
 //!

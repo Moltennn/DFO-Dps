@@ -1,4 +1,4 @@
-//! The `enchant-plan` / `gear-plan` text card of `src/cli.js:1161-1191` (R8): the plan header, the optional imprint
+//! The `enchant-plan` / `gear-plan` text card of `src/cli.js:1161-1191`: the plan header, the optional imprint
 //! line, the per-piece table and the four explanatory tables, as text.
 //!
 //! Pure data in, one string out: the plan is `dfo_core::enchant_plan::plan_enchants`'s own value, so every number is the

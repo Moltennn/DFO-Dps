@@ -1,4 +1,4 @@
-//! The swing cadence and weapon-handling arithmetic of `src/model.js` (milestone R2), plus the classic
+//! The swing cadence and weapon-handling arithmetic of `src/model.js`, plus the classic
 //! Strength term of the stock arm.
 //!
 //! Every function is a literal port: the order of the operations is the JS's, and each rounding

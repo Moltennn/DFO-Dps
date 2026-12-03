@@ -2,7 +2,7 @@
 //! template and then walk a purse per row. Everything else about `--game-build` is in `planners.rs`; this file is the
 //! pair that would otherwise dominate the gate.
 //!
-//! Run it with `PLANNERS_SLOW=1 cargo test -p dfo-cli --test planners_slow` (the Rust gate passes that variable when
+//! Run it with `PLANNERS_SLOW=1 cargo test -p dfo-forge --test planners_slow` (the Rust gate passes that variable when
 //! `--full` is given). Without it every test here returns at once and reports itself ignored in its name, so the expensive
 //! coverage exists but never runs in the default gate.
 //!

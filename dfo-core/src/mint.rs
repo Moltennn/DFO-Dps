@@ -1,4 +1,4 @@
-//! The target builders of `src/target.js` (milestone R3b): `makeTarget` (:713), `enemyTarget` (:758), `standInTarget`
+//! The target builders of `src/target.js`: `makeTarget` (:713), `enemyTarget` (:758), `standInTarget`
 //! (:803), the private `mintedBody` (:669), `mintRow` (:640), and the helpers after `gearEnemy` in the file
 //! (`materialRequirementMultiplier` :574, `targetGroupOf` :595, `enemyRowOf` :607, `careerIndexOf` :709,
 //! `isClassEnemyOf` :710).

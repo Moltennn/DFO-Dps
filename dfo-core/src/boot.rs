@@ -1,4 +1,4 @@
-//! The boot: which mods the game's client has switched on when it mints an enemy (R3b). An explicit value, so no
+//! The boot: which mods the game's client has switched on when it mints an enemy. An explicit value, so no
 //! ambient state (no settings store, no `UPSTREAM_BOOT` global) reaches a mint or an equipment roll.
 //!
 //! In the JS, `src/target.js:629` `UPSTREAM_BOOT` is the shipped boot: each mod's `Enabled` default

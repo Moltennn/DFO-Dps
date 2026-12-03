@@ -1,15 +1,16 @@
-//! The pure half of `src/target.js` (milestone R3a): the target as the hit path sees it. Resistances and the
+//! The pure half of `src/target.js`: the target as the hit path sees it. Resistances and the
 //! elemental share, the enemy-type bonus, silver and the Skeletal Warrior, the monster hide, the worn armour and the
 //! shield, and the per-part outcomes a blow resolves to.
 //!
-//! Ported in JS order from `src/target.js:53-523` (R3a), with `liveStat` from `src/save.js:167-181` and `NUM` from
-//! `src/save.js:107`. The rest of the file is R3b: the builders and the gear are in `mint.rs` and `gear.rs`, and
+//! Ported in JS order from `src/target.js:53-523`, with `liveStat` from `src/save.js:167-181` and `NUM` from
+//! `src/save.js:107`. The builders and the gear are in `mint.rs` and `gear.rs`, and
 //! `equip_armour_with` takes the RRI switches for the custom armour classes (see `docs/ARCHITECTURE.md`).
 //!
 //! The target value: each struct keeps only the fields these functions read, and its doc names the JS property.
 //! JS `undefined` and `null` are `None`, except where the JS tests the value itself (`=== false`, `??`, `!!`); the
 //! doc of each field says which. A JS value that is not a number, or a string where a number is read, is not
-//! representable; the vectors never pass one (the README lists it). Every rounding and clamp is [`crate::round`]'s.
+//! representable; the vectors never pass one (see `docs/ARCHITECTURE.md`, "Known gaps in the test evidence").
+//! Every rounding and clamp is [`crate::round`]'s.
 
 use crate::boot::RriSwitches;
 use crate::generated::armor_materials::SHIELD_PARTS;
@@ -145,9 +146,9 @@ pub struct Career {
     pub critical_weakness_flags: Option<f64>,
     /// `career.attackModifierFlags` (read for an attacker, see [`attack_modifier_flags_of`]).
     pub attack_modifier_flags: Option<f64>,
-    /// `career.weaponArmorShieldsBitfield` (R3b: the forbidden armour of the DEX copy, dexEquipment.js:83-89).
+    /// `career.weaponArmorShieldsBitfield` (the forbidden armour of the DEX copy, dexEquipment.js:83-89).
     pub weapon_armor_shields_bitfield: Option<f64>,
-    /// `career.strength` .. `career.luck` (R3b: `targetStats`, target.js:584-586, in [`Stat`] order). `None` is a
+    /// `career.strength` .. `career.luck` (`targetStats`, target.js:584-586, in [`Stat`] order). `None` is a
     /// missing key, which `targetStats` reads as the default 50.
     pub stats: [Option<f64>; 8],
 }
@@ -206,7 +207,7 @@ pub struct Target {
     /// `equip.slots`: the worn piece in each slot id. A JS key whose value is null or undefined is not worn, so
     /// only the worn pieces are listed. An empty list is both `slots` absent and `slots` empty.
     pub equip_slots: Vec<(f64, Item)>,
-    /// Whether `career` is an object (R3b). A JS `null` career has no fields, so `career` is then the default.
+    /// Whether `career` is an object. A JS `null` career has no fields, so `career` is then the default.
     pub has_career: bool,
     /// `mobileType` (`None` is undefined or null).
     pub mobile_type: Option<f64>,
@@ -1074,14 +1075,14 @@ fn part_weights(parts: &[f64]) -> Vec<f64> {
 }
 
 /// `equipArmour(target, pieces, { armorValues })` (target.js:503-523) for pieces that are already minted items (an
-/// Armor-group item passes through unchanged; the descriptor path minted them, R3b). Each piece goes to the slot its
+/// Armor-group item passes through unchanged; the descriptor path minted them). Each piece goes to the slot its
 /// body part names (a shield to the left hand), if that slot is empty. With `armor_values`, the struck-part
 /// `armorValues` are recomputed from the pieces (`enemyArmorValues`, :516-520).
 pub fn equip_armour(target: &mut Target, pieces: &[Item], armor_values: bool) {
     equip_armour_with(target, pieces, armor_values, None);
 }
 
-/// [`equip_armour`] with the RRI switches the custom armour classes read (`None`: the classic table alone, as R3a).
+/// [`equip_armour`] with the RRI switches the custom armour classes read (`None`: the classic table alone, as before).
 pub fn equip_armour_with(
     target: &mut Target,
     pieces: &[Item],
@@ -1120,7 +1121,7 @@ pub fn equip_armour_with(
 }
 
 /// The condition `armourPiece` writes (target.js:489-493), given the minted maximum:
-/// `max(0, min(max, Math.round(max x clamp(condition, 0, 1))))`. The minter that gives `max` is R3b.
+/// `max(0, min(max, Math.round(max x clamp(condition, 0, 1))))`. The minter that gives `max` is in `mint.rs`.
 pub fn armour_piece_current(max: Option<f64>, condition: f64) -> f64 {
     let max = max.unwrap_or(0.0);
     js_max(

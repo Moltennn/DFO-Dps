@@ -3,7 +3,7 @@
 //! Every case compares the answer recorded for `bin/dfo-dps.js tradeoff ...` with the Rust binary's output for the same
 //! arguments: it must match stdout byte for byte, text and `--json`, over the theory character and over synthetic
 //! saves. The JS is the oracle: a port that drifts from `src/cli.js:2204-2252` fails here. The pool rows, the verdict
-//! text and the crossover are pinned by `dfo-cli/tests/tradeoff.rs`; this file pins the command around them - the
+//! text and the crossover are pinned by `dfo-forge/tests/tradeoff.rs`; this file pins the command around them - the
 //! branch's scenario overrides, the shared flags that reach the pools, and the refusals.
 //!
 //! The branch never calls `targetOf`: each pool's `scenarioOf(ch, values, traits, t)` is overwritten at `target`,

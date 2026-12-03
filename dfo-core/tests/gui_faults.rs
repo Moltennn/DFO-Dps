@@ -124,7 +124,7 @@ fn a_trial_count_past_the_cap_is_a_range_error_not_an_allocation() {
 #[test]
 fn a_shortlist_trial_count_the_cli_accepts_is_not_refused_by_the_core() {
     use dfo_core::loadout_shortlist::{shortlist_loadouts, ShortlistOpts};
-    // The CLI's `--trials` flag check is the JS's 1,000,000 (`dfo-cli`'s `MAX_STOCHASTIC_TRIALS`), so a count the CLI's
+    // The CLI's `--trials` flag check is the JS's 1,000,000 (`dfo-forge`'s `MAX_STOCHASTIC_TRIALS`), so a count the CLI's
     // flag accepts can still be past the core's BATCH ceiling of 100,000 (`simulate_fight::MAX_FIGHT_SEEDS`, a deliberate
     // difference from the JS: see `docs/FORGE-API.md`). The shortlist applies that same core cap, so one past it is the
     // boundary that must refuse (the guard runs before any fight is sampled, so this is cheap).
@@ -201,7 +201,7 @@ fn a_batch_past_the_work_budget_is_a_range_error_not_a_gigabyte() {
 #[test]
 fn a_requested_horizon_or_budget_the_cli_accepts_is_priced_by_work_not_refused() {
     // The CLI accepts ANY positive finite `--max-seconds` and any positive safe-integer `--max-blows`
-    // (`dfo-cli`'s `sampled_options`), so the core cannot refuse the REQUEST. A fight that ends early must price, and
+    // (`dfo-forge`'s `sampled_options`), so the core cannot refuse the REQUEST. A fight that ends early must price, and
     // 100,000,000 seconds is what the CLI's help shows as legal.
     let book = Spellbook::default();
     let ch = theory();
@@ -317,7 +317,7 @@ fn applying_a_tree_twice_is_refused_and_a_bad_character_is_typed() {
 fn a_durability_batch_does_not_grow_its_shared_cache_with_every_fight() {
     // `simulate_fights` shares ONE cache across seeds. Each fight numbers its own items and restarts `epoch` at 0, so the
     // wear keys of the previous fight can never be asked for again; without a per-fight clear the map grows by one entry
-    // per (item, band) per SEED (the review's finding). The FIXED keys are pure functions of the shared scenario, so they
+    // per (item, band) per SEED (the audited finding). The FIXED keys are pure functions of the shared scenario, so they
     // survive and the batch keeps its reuse.
     use dfo_core::simulate_fight::{create_tier_cache, FightRolls};
     let book = Spellbook::default();

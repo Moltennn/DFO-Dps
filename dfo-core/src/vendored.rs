@@ -1,4 +1,4 @@
-//! The small vendored helpers that `src/target.js` calls (milestone R3a), ported as functions. Tables come
+//! The small vendored helpers that `src/target.js` calls, ported as functions. Tables come
 //! from `crate::generated` (written by `tools/rust-data.mjs`); each function cites the vendored line it ports.
 //!
 //! Registries. The vendored modules let a mod register an answer: `registerEnemyGroup` (combat/enemyGroups.js:64),
@@ -46,7 +46,7 @@ pub struct CustomClass {
 }
 
 /// `customItemClass(templateIndex)` (rriItems.js:626-631): the class of an RRI template, or `None`. `rri` `None` is
-/// the classic table alone (the R3a behaviour: no RRI class answers); `Some` gates the class on `Enabled` and the
+/// the classic table alone (the classic behaviour: no RRI class answers); `Some` gates the class on `Enabled` and the
 /// group's switch (`newWeapons` for a weapon, `newArmor` for armour) as `rriModule` does.
 pub fn custom_item_class(template: f64, rri: Option<&RriSwitches>) -> Option<CustomClass> {
     let rri = rri?;
@@ -229,7 +229,7 @@ fn armor_slot_name(template: Option<f64>, rri: Option<&RriSwitches>) -> Option<&
         .map(|(_, rule)| rule.slot)
 }
 
-/// `armorBodyParts(item)` (systems/equip.js:452-458) for the classic table alone (R3a).
+/// `armorBodyParts(item)` (systems/equip.js:452-458) for the classic table alone.
 pub fn armor_body_parts(item: Option<&Item>) -> Vec<f64> {
     armor_body_parts_with(item, None)
 }
@@ -395,7 +395,7 @@ fn enemy_shield_parts(piece: Option<f64>) -> &'static [f64] {
 }
 
 /// `PIECE_BODY_PART[piece] ?? SLOT_BODY_PART[customItemClass(piece)?.equipSlot] ?? null` (enemyEquipment.js:290): the
-/// body part a classic piece covers, else a custom class's slot's part (`rri` `None`: classic only, as R3a).
+/// body part a classic piece covers, else a custom class's slot's part (`rri` `None`: classic only, as before).
 fn piece_body_part(piece: f64, rri: Option<&RriSwitches>) -> Option<f64> {
     if let Some((_, p)) = PIECE_BODY_PART.iter().find(|(k, _)| *k as f64 == piece) {
         return Some(*p);

@@ -24,20 +24,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "dfo-cli"
+name = "dfo-core"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
+name = "dfo-forge"
 version = "0.1.0"
 dependencies = [
  "dfo-core",
  "flate2",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "dfo-core"
-version = "0.1.0"
-dependencies = [
- "flate2",
 ]
 
 [[package]]

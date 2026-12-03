@@ -29,14 +29,18 @@ resolves in one of three ways:
    repository at tag `last-js`, under `vendor/upstream/a3eb1605/`.
 2. **A bare `src/*.js`, `test/*.test.js` or `tools/*.mjs` path** is this
    project's former JavaScript, at tag `last-js`.
-3. **A `dist:` citation** (`dist:<chunk>:<sha16>:<offset>@<version>`) is a fact
+3. **A `dfo-core/tests/*_oracle.mjs` path** is one of the three dfo-core
+   differential scripts (`planner_oracle.mjs`, `probe_oracle.mjs`,
+   `sidebar_oracle.mjs`). They are not in this tree; their stdout is committed at
+   `tests/frozen/oracle/`, and the scripts themselves are at tag `last-js`.
+4. **A `dist:` citation** (`dist:<chunk>:<sha16>:<offset>@<version>`) is a fact
    read off a shipped, minified build, pinned by
    `dist-pins/<version>.json`. It is **weak evidence**: valid for local-invariant
    tests only, and it never closes an assumption.
 
 The committed records are `dfo-core/src/generated/*` (the data tables, each
 header naming its source), `dist-pins/` (the shipped-build pin records),
-`tests/frozen/` (the sampled answers) and `dfo-cli/tests/snapshots/` (the CLI
+`tests/frozen/` (the sampled answers) and `dfo-forge/tests/snapshots/` (the CLI
 answers). Nothing in the Rust CLI reads a client file: the tables are compiled in
 and the save is the only input.
 
@@ -72,7 +76,7 @@ Daggerfall Enemy Expansion with MUDEX, which owns the classic rows, and
 ## The source mapping (simulator → game)
 
 The left column names the module that implements the rule now (`dfo-core` or
-`dfo-cli`); the right column names the reference as it is at `@a3eb1605`
+`dfo-forge`); the right column names the reference as it is at `@a3eb1605`
 (see [How citations resolve](#how-citations-resolve)).
 
 |---|---|---|

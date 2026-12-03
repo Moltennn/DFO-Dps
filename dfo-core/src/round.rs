@@ -144,7 +144,7 @@ pub fn is_safe_integer(x: f64) -> bool {
 
 /// JS `Math.round`: the nearest integer, a tie toward +Infinity (so `-2.5` gives `-2`), and `-0` for `-0.5 <= x < 0`
 /// (ECMAScript 21.3.2.28). Not [`f64::round`], which rounds ties away from zero. Used by `src/target.js`
-/// (`armourPiece`, the Math.round of the condition) and moved here (R3b) so every module shares one copy.
+/// (`armourPiece`, the Math.round of the condition) and moved here so every module shares one copy.
 pub fn math_round(x: f64) -> f64 {
     // math_round(-0) and math_round(0) must keep the input (sign included); the last arm does that on its
     // own (`floor` of an integer is itself and the remainder is 0 < 0.5), so no zero guard is needed.

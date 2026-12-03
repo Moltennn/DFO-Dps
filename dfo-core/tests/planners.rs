@@ -1,7 +1,7 @@
 //! The planners price the shipped build, as LOCAL INVARIANTS (the 14631 law is `dist:` evidence, so parity with the JS
 //! is what proves the port; this file pins the Rust API's own wiring).
 //!
-//! The ticket's warning was real: `legal_gear` picks the legal frontier point by DPS, and the 14631 gear law (a flat add
+//! The planner caution was real: `legal_gear` picks the legal frontier point by DPS, and the 14631 gear law (a flat add
 //! per gear point, no mastery percent) can move that winner - measured on 118, `250 / 370 / 25%` at `14512` becomes
 //! `350 / 252 / 38%` at `14631`. So every ladder below re-prices, and the shared caches key on the build.
 

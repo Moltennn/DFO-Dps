@@ -1,9 +1,8 @@
 //! The R8 `probe` slice, against the recorded JS CLI answers (`last-js`) over synthetic captures.
 //!
-//! Every fixture here is built in this test (never a real capture), written to a temp file, and both CLIs are run on it.
-//! stdout (the card plus its `probe page written:` line, or the `--json` document), stderr and the page file (`probe.html`
-//! by default, `--out <file>` otherwise) are compared byte for byte. A real capture is never opened: only temp fixtures,
-//! and a temp `HOME` for discovery.
+//! Every fixture here is built in this test (never a real capture), written to a temp file, and the Rust CLI is run on
+//! it. stdout (the card plus its `probe page written:` line, or the `--json` document), stderr and the page file
+//! (`probe.html` by default, `--out <file>` otherwise) are pinned. A real capture is never opened: only temp fixtures.
 //!
 //! Deliberate deviations pinned here:
 //! - the page write is create-only (`O_CREAT|O_EXCL`): every existing output path is refused with exit 2 and left
@@ -238,6 +237,8 @@ fn same_text_html(args: &[&str], cwd: &Path) -> String {
     same(args, cwd, "probe.html")
 }
 
+/// The reference scanned this capture folder for the newest file. That discovery is gone: the recorded answers are
+/// replayed to pin what the reference did, and the same commands now refuse for want of a named file.
 #[test]
 fn probe_discovers_the_newest_capture_like_the_js() {
     let root = temp_dir("discovery");
@@ -274,28 +275,29 @@ fn probe_discovers_the_newest_capture_like_the_js() {
 
     let with_home = |args: &[&str]| {
         let home: [(&str, &OsStr); 1] = [("HOME", root.as_os_str())];
+        // The reference answer, replayed from the committed store: it scanned this folder and priced the newest capture.
         let want = js_at(&live, args, Some(&root), &home, None);
         assert_eq!(want.status.code(), Some(0), "js {args:?}");
-        let want_page = page(&live, "probe.html");
-        fs::remove_file(live.join("probe.html")).expect("cleanup the JS page");
+        // The replay writes the reference page; drop it before the refusal run.
+        let _ = fs::remove_file(live.join("probe.html"));
+        // The product no longer discovers: the same command now requires a named file.
         let got = rust_at(&live, args, &home);
         assert_eq!(
             got.status.code(),
-            Some(0),
+            Some(2),
             "rust {args:?}: {}",
             String::from_utf8_lossy(&got.stderr)
         );
-        assert_eq!(
-            String::from_utf8_lossy(&got.stdout),
-            String::from_utf8_lossy(&want.stdout),
-            "stdout differs for {args:?}"
+        assert!(
+            String::from_utf8_lossy(&got.stderr).contains("a capture file is required"),
+            "rust {args:?}: {}",
+            String::from_utf8_lossy(&got.stderr)
         );
-        assert_eq!(
-            page(&live, "probe.html"),
-            want_page,
-            "the page differs for {args:?}"
+        assert!(got.stdout.is_empty(), "no card without a capture: {args:?}");
+        assert!(
+            !live.join("probe.html").exists(),
+            "no page without a capture"
         );
-        fs::remove_file(live.join("probe.html")).expect("cleanup");
     };
     with_home(&["probe"]);
     with_home(&["probe", "--json"]);
@@ -306,14 +308,21 @@ fn probe_discovers_the_newest_capture_like_the_js() {
     let empty = temp_dir("empty-home");
     let no_capture = |args: &[&str]| {
         let home: [(&str, &OsStr); 1] = [("HOME", empty.as_os_str())];
+        // The reference's "no capture in <folder>" answer, replayed from the store.
         let want = js_at(&empty, args, Some(&empty), &home, None);
-        let got = rust_at(&empty, args, &home);
         assert_eq!(want.status.code(), Some(2), "js {args:?}");
+        assert!(
+            String::from_utf8_lossy(&want.stderr).contains("no capture in"),
+            "js {args:?}: {}",
+            String::from_utf8_lossy(&want.stderr)
+        );
+        // The product's own refusal names the missing file argument instead.
+        let got = rust_at(&empty, args, &home);
         assert_eq!(got.status.code(), Some(2), "rust {args:?}");
-        assert_eq!(
-            String::from_utf8_lossy(&got.stderr),
-            String::from_utf8_lossy(&want.stderr),
-            "stderr differs for {args:?}"
+        assert!(
+            String::from_utf8_lossy(&got.stderr).contains("a capture file is required"),
+            "rust {args:?}: {}",
+            String::from_utf8_lossy(&got.stderr)
         );
         assert!(got.stdout.is_empty(), "no card without a capture");
         assert!(
@@ -328,11 +337,8 @@ fn probe_discovers_the_newest_capture_like_the_js() {
     fs::remove_dir_all(&empty).expect("cleanup");
 }
 
-/// LOCAL INVARIANT pinned against the JS: two captures with the SAME `capturedAt` keep Node's `readdirSync` order (a
-/// sorted name list) and the JS's STABLE `.sort((a, b) => b.at - a.at)`, so the alphabetically first name wins whatever
-/// the mtimes say. The port must sort names, not rely on the directory's own listing order: `z.json` is CREATED first
-/// (so a creation-ordered directory lists it first) while `a.json` is the sorted winner, so an unsorted scan picks `z`
-/// and fails.
+/// The reference tie-break, replayed from the store: two captures with the SAME `capturedAt` resolved to the
+/// alphabetically first name. The port no longer scans, so the same command now refuses.
 #[test]
 fn probe_equal_stamps_pick_the_first_name_like_the_js() {
     let root = temp_dir("tie");
@@ -362,19 +368,19 @@ fn probe_equal_stamps_pick_the_first_name_like_the_js() {
     let want = js_at(&live, &["probe", "--json"], Some(&root), &home, None);
     assert_eq!(want.status.code(), Some(0), "js");
     fs::remove_file(live.join("probe.html")).expect("cleanup the JS page");
+    let _ = fs::remove_file(live.join("probe.html"));
     let got = rust_at(&live, &["probe", "--json"], &home);
     assert_eq!(
         got.status.code(),
-        Some(0),
+        Some(2),
         "rust: {}",
         String::from_utf8_lossy(&got.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&got.stdout),
-        String::from_utf8_lossy(&want.stdout),
-        "the tied stamp must resolve to the same capture on both sides"
+    assert!(
+        String::from_utf8_lossy(&got.stderr).contains("a capture file is required"),
+        "rust: {}",
+        String::from_utf8_lossy(&got.stderr)
     );
-    fs::remove_file(live.join("probe.html")).expect("cleanup the port page");
     fs::remove_dir_all(&root).expect("cleanup");
 }
 
@@ -394,6 +400,33 @@ fn probe_prints_the_card_without_fights_like_the_js() {
         "the empty page has its own section"
     );
     same_json(&["probe", &empty, "--json"], &dir);
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+/// A capture file is REQUIRED. There is no automatic discovery: without an argument or `--data`, the command
+/// refuses with exit 2 and one clear line, and writes no page. `--old` no longer changes that (it is accepted and
+/// ignored); the reference would have scanned a capture folder, which this product no longer does.
+#[test]
+fn probe_requires_a_capture_file() {
+    let dir = temp_dir("required");
+    for args in [
+        &["probe"][..],
+        &["probe", "--json"][..],
+        &["probe", "--old"][..],
+    ] {
+        let got = rust(args, &dir);
+        assert_eq!(got.status.code(), Some(2), "rust {args:?}");
+        let text = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            text.contains("a capture file is required"),
+            "rust {args:?}: {text}"
+        );
+        assert!(got.stdout.is_empty(), "no card without a capture: {args:?}");
+        assert!(
+            !dir.join("probe.html").exists(),
+            "no page without a capture"
+        );
+    }
     fs::remove_dir_all(&dir).expect("cleanup");
 }
 

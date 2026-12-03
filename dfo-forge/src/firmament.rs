@@ -1,4 +1,4 @@
-//! The Firmament page of `src/firmament.js` (R8): `firmamentSvg` and `firmamentSection`, pure data in and markup out.
+//! The Firmament page of `src/firmament.js`: `firmamentSvg` and `firmamentSection`, pure data in and markup out.
 //!
 //! The plan is `dfo_core::firmament`'s (already ported); this module owns only the drawing: the sky cropped to the lit
 //! path, the 589 lines, the 518 stars, the start/keystone labels, and the two summary tables. `planSummary` is the core

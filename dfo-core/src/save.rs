@@ -1,4 +1,4 @@
-//! The pure half of `src/save.js` (R4a, R8): the character a save becomes, read as the model reads it. A character is a
+//! The pure half of `src/save.js`: the character a save becomes, read as the model reads it. A character is a
 //! [`Value`] (the object [`character_from_save`] builds), so each read is the JS read of its field. Each function cites
 //! the JS lines it ports. Not ported (file and launcher I/O, a save's parse): `userDataDir`, `configPath`, `arena2Dir`,
 //! `savesDir`, `listSaves`, `resolveSave`, `loadSave`. The model reads a built character, not a file, so no pure function

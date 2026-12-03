@@ -1,4 +1,4 @@
-//! The whole `weapons` / `skills` page of `src/cli.js:1601-1804` (R8): the level-45 weapon ceiling and its skill curves.
+//! The whole `weapons` / `skills` page of `src/cli.js:1601-1804`: the level-45 weapon ceiling and its skill curves.
 //!
 //! Pure data in, one HTML string and one [`Value`] document out. Every number is the shared core's: the characters are
 //! `dfo_core::theory::theory_character`/`theory_fists`, the gear budgets `dfo_core::maxprofile::Profiles::legal_gear` and

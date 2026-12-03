@@ -1,4 +1,4 @@
-//! The generic JS value (milestone R4a): the dynamic objects the model reads (a character, an item and its affixes,
+//! The generic JS value: the dynamic objects the model reads (a character, an item and its affixes,
 //! a scenario) as one enum, with the JS reads the ported code makes, and a canonical text codec the golden vectors use.
 //!
 //! The enum mirrors JSON-like JS values. `Obj` keeps the JS key order (an own property's order: array-index keys

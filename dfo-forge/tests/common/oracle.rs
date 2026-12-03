@@ -20,18 +20,18 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
-/// The repository root: this crate lives at `<repo>/dfo-cli`.
+/// The repository root: this crate lives at `<repo>/dfo-forge`.
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// A fresh, uniquely labelled temp root (`<temp>/dfo-cli-<label>-<pid>-<n>`), with an empty `Saves` folder. A theory
+/// A fresh, uniquely labelled temp root (`<temp>/dfo-forge-<label>-<pid>-<n>`), with an empty `Saves` folder. A theory
 /// case reads none; a save-backed case writes its own tiny fixture there.
 pub fn temp_root(label: &str) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("dfo-cli-{label}-{}-{n}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("dfo-forge-{label}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("Saves")).expect("temp fixture root");
     root
@@ -42,7 +42,7 @@ pub fn temp_root(label: &str) -> PathBuf {
 pub fn pinned_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("dfo-cli-pinned-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("dfo-forge-pinned-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("Saves")).expect("pinned fixture root");
         root
@@ -71,7 +71,7 @@ pub fn pin_mtime_at(path: &Path, secs: u64) {
 pub fn home_root() -> &'static Path {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
     HOME.get_or_init(|| {
-        let home = std::env::temp_dir().join(format!("dfo-cli-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("dfo-forge-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         let _ = fs::create_dir_all(&home);
         home

@@ -12,7 +12,7 @@
 //!   not representable here (the JS `TypeError` for them has no counterpart).
 //! * `Rng::draws` returns streams in creation (Map insertion) order. The JS `draws()` returns an
 //!   object, whose key order puts integer-like names ("10", "2") first in ascending order; that
-//!   quirk is not reproduced (see README).
+//!   quirk is not reproduced (see `docs/ARCHITECTURE.md`).
 //!
 //! Citations are `src/rng.js:LINE`.
 

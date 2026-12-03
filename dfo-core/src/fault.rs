@@ -12,7 +12,7 @@
 //! - **Discard state after a fault.** A panic may leave the value it was working on half-written (a partially filled
 //!   `Value`, a `Carry` remainder, a cache entry). After a [`CoreFault`], drop the affected build, fight, [`crate::model_blow::Carry`] and
 //!   `TierCache`; re-import or rebuild rather than reuse. `guard` cannot roll that back.
-//! - **Never copy the CLI's hook.** `dfo_cli` installs a process-wide panic hook that prints one line and calls
+//! - **Never copy the CLI's hook.** `dfo_forge` installs a process-wide panic hook that prints one line and calls
 //!   `std::process::exit`. A GUI must not: it would exit the GUI process.
 //!
 //! How the quieting works: the first [`guard`] installs ONE process-wide hook that delegates to the hook it found in

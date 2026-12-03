@@ -1,4 +1,4 @@
-//! The singular `spell` cards of `src/cli.js:1516-1599` (R8): the resolved spellbook table (`--list`), the priced
+//! The singular `spell` cards of `src/cli.js:1516-1599`: the resolved spellbook table (`--list`), the priced
 //! spell table (`--all-spells`) and one spell's rotation card, plus their `--json` documents.
 //!
 //! Pure data in and strings out: the character, the resolved pool, the target and the branch's `opts` record come from

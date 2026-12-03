@@ -1,4 +1,4 @@
-//! `dfo-core`: milestone R1 of the Rust port of the dfo-dps DPS core.
+//! `dfo-core`: the pure rules of the DFO Forge DPS model.
 //!
 //! Only pure rule modules live here (plain data in, numbers out; no I/O, no clock, no ambient
 //! randomness). Every function cites the JS it ports; the JS in `src/` and the vendored upstream

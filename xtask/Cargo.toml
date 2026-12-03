@@ -2,7 +2,7 @@
 name = "xtask"
 version = "0.1.0"
 edition = "2021"
-# The workspace's floor: the same as dfo-core and dfo-cli.
+# The workspace's floor: the same as dfo-core and dfo-forge.
 rust-version = "1.88"
 description = "The DFO Forge gates, snapshot recorder and mutation tool, in Rust: no Node, no external cargo tools"
 license = "MIT"

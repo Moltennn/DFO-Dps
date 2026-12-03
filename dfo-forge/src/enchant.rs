@@ -1,4 +1,4 @@
-//! The `enchant` card of `src/cli.js:1449-1477` (R8): the enchantment rows table, the metrics table and the `--json`
+//! The `enchant` card of `src/cli.js:1449-1477`: the enchantment rows table, the metrics table and the `--json`
 //! document. Pure data in, strings out: no file I/O, no target selection, no analysis and no CLI wiring.
 //!
 //! The rows and every number are already computed by the caller - `dfo_core::enchants`' strike payload and

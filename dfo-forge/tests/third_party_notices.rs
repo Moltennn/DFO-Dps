@@ -1,14 +1,14 @@
 //! `THIRD-PARTY-NOTICES` covers exactly the crates linked into the `dfo-forge` binary.
 //!
 //! A binary release has to carry its dependencies' notices, and the list has to move with `Cargo.lock` or it
-//! silently rots. This test recomputes the runtime closure from the committed lock (seeded at `dfo-cli`, following
+//! silently rots. This test recomputes the runtime closure from the committed lock (seeded at `dfo-forge`, following
 //! each package's normal `dependencies`), reads the workspace's dependency kinds from its own `Cargo.toml`, and
 //! compares the result with the `name version - licence` rows of `THIRD-PARTY-NOTICES` at the repository root. A
 //! crate in the closure that the file does not name fails, and so does a row naming a crate that is not linked.
 //!
 //! **Only normal edges count.** A crate that is a dev-dependency of one member and a normal dependency of another is
 //! linked, so each edge is judged by the manifest that declares it, not by a global name set: `flate2` is a
-//! dev-dependency of `dfo-cli` and `dfo-core`, but if `dfo-cli` ever listed it under `[dependencies]`, the closure
+//! dev-dependency of `dfo-forge` and `dfo-core`, but if `dfo-forge` ever listed it under `[dependencies]`, the closure
 //! would grow and this test would say so. `xtask` is a workspace member but nothing links it into the binary, so it is
 //! not a seed.
 //!
@@ -166,13 +166,13 @@ fn manifest_kinds(path: &Path) -> BTreeMap<String, Kind> {
     out
 }
 
-/// The crates the binary links: everything reachable from `dfo-cli` through NORMAL edges, judged from the manifest
+/// The crates the binary links: everything reachable from `dfo-forge` through NORMAL edges, judged from the manifest
 /// that declares each edge.
 fn linked_crates() -> BTreeSet<PkgId> {
     let root = repo_root();
     let lock = fs::read_to_string(root.join("Cargo.lock")).expect("Cargo.lock");
     let packages = lock_packages(&lock);
-    let workspace = ["dfo-cli", "dfo-core", "xtask"];
+    let workspace = ["dfo-forge", "dfo-core", "xtask"];
     let mut kinds: BTreeMap<String, BTreeMap<String, Kind>> = BTreeMap::new();
     for member in workspace {
         kinds.insert(
@@ -188,7 +188,7 @@ fn linked_crates() -> BTreeSet<PkgId> {
             .push(package);
     }
     let mut seen: BTreeSet<PkgId> = BTreeSet::new();
-    let mut queue: Vec<(String, Option<String>)> = vec![("dfo-cli".to_owned(), None)];
+    let mut queue: Vec<(String, Option<String>)> = vec![("dfo-forge".to_owned(), None)];
     let mut out = BTreeSet::new();
     while let Some((name, wanted)) = queue.pop() {
         let candidates = by_name
@@ -469,7 +469,7 @@ fn a_name_shared_by_two_versions_is_two_packages() {
 
 #[test]
 fn a_normal_edge_wins_over_a_dev_edge_of_the_same_name() {
-    // The bug this guards: a global dev-edge name set would hide `flate2` even when `dfo-cli` lists it normally. Run the
+    // The bug this guards: a global dev-edge name set would hide `flate2` even when `dfo-forge` lists it normally. Run the
     // real walk with a manifest that declares it normally and the same crate as a dev-dependency of `dfo-core`.
     let demo = "pkg_cli";
     let mut kinds = BTreeMap::new();

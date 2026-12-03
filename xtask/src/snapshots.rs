@@ -1,7 +1,7 @@
-//! The committed CLI answers (`dfo-cli/tests/snapshots/`): the verify, coverage and re-record commands.
+//! The committed CLI answers (`dfo-forge/tests/snapshots/`): the verify, coverage and re-record commands.
 //!
 //! `verify` needs no test binary: it checks each `.snap`'s digest and call count against the MANIFEST and parses the
-//! file. `record`/`check` build every dfo-cli test target, run it with `DFO_ORACLE=record-rust` into a scratch stage, and
+//! file. `record`/`check` build every dfo-forge test target, run it with `DFO_ORACLE=record-rust` into a scratch stage, and
 //! assemble one file per target from its sorted `.part` files.
 //!
 //! A re-record from the Rust binary can never produce the same *file* as the recorder that wrote the committed answers:
@@ -19,9 +19,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// `dfo-cli/tests/snapshots`.
+/// `dfo-forge/tests/snapshots`.
 pub fn dir() -> PathBuf {
-    root().join("dfo-cli").join("tests").join("snapshots")
+    root().join("dfo-forge").join("tests").join("snapshots")
 }
 
 /// One snapshot file as test name -> the concatenated bytes of its calls.
@@ -247,16 +247,22 @@ fn prepare_stage(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// A dfo-cli test target: its name and test binary.
+/// A dfo-forge test target: its name and test binary.
 struct Target {
     name: String,
     exe: PathBuf,
 }
 
-/// `cargo test -p dfo-cli --no-run --message-format=json`, sorted by target name.
+/// `cargo test -p dfo-forge --no-run --message-format=json`, sorted by target name.
 fn build() -> Result<Vec<Target>, String> {
     let out = Command::new("cargo")
-        .args(["test", "-p", "dfo-cli", "--no-run", "--message-format=json"])
+        .args([
+            "test",
+            "-p",
+            "dfo-forge",
+            "--no-run",
+            "--message-format=json",
+        ])
         .current_dir(root())
         .output()
         .map_err(|e| format!("cargo test --no-run: {e}"))?;
@@ -308,7 +314,7 @@ fn build() -> Result<Vec<Target>, String> {
     }
     targets.sort_by(|a, b| a.name.cmp(&b.name));
     if targets.is_empty() {
-        return Err("no dfo-cli test target was built".to_owned());
+        return Err("no dfo-forge test target was built".to_owned());
     }
     Ok(targets)
 }
@@ -446,7 +452,7 @@ fn record_stage(only: &[String], stage: Option<&Path>) -> Result<StageResult, St
     let targets = build()?;
     for name in only {
         if !targets.iter().any(|t| &t.name == name) {
-            return Err(format!("--only: no dfo-cli test target \"{name}\""));
+            return Err(format!("--only: no dfo-forge test target \"{name}\""));
         }
     }
     let kept = stage.is_some();
@@ -461,7 +467,7 @@ fn record_stage(only: &[String], stage: Option<&Path>) -> Result<StageResult, St
         .iter()
         .map(|(n, v)| (n.as_str(), std::ffi::OsStr::new(v)))
         .collect();
-    let crate_dir = root().join("dfo-cli");
+    let crate_dir = root().join("dfo-forge");
     let mut fresh = Stage::new();
     let ran: Vec<&Target> = targets
         .iter()

@@ -1,4 +1,4 @@
-//! The token form of the golden vectors' expected values (milestone R3b). Not a mechanic: it writes the same tokens
+//! The token form of the golden vectors' expected values. Not a mechanic: it writes the same tokens
 //! `canonOf` writes in `tools/rust-data.mjs`, so a generated row (`generated::canon_rows`) and a target can be compared
 //! as strings with the JS.
 //!

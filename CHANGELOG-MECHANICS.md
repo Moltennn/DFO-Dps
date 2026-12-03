@@ -10,6 +10,32 @@ This changelog records the Rust port onward. Entries for the earlier JavaScript
 tool are at the git tag `last-js`. Citation paths resolve as
 [`docs/SOURCES.md`](docs/SOURCES.md) describes.
 
+## CLEANUP-TEXT: `probe` needs a named capture, and the help text names the product (2026-12-03)
+
+**No number moved.** Two user-facing text decisions:
+
+- **`dfo-forge probe` now requires an explicit capture file.** The automatic
+  discovery of the newest capture under `~/.local/share/dfo-tools/probe-mod` is
+  gone (with its folder scan and `capturedAt` ordering). A run with no argument
+  and no `--data` exits 2 with `probe: a capture file is required: pass the path
+  as the argument or with --data <file>`. `--old` is accepted and ignored. This
+  is a deliberate behaviour change from the reference CLI; the port no longer
+  scans a private folder. Pinned by
+  `dfo-forge/tests/probe.rs::probe_requires_a_capture_file`; the old discovery
+  tests now replay the recorded reference answers and assert the refusal.
+- **The `--help` text and the module docs name the product, not the reference.**
+  The strings that said "the JS `printBuild` card", `src/report.js`, the
+  `.cache/firmament-plans.json` disk cache and the probe capture folder are
+  rewritten in product terms (the one-build card, the single-file report page,
+  "no cache counts", "the capture file you name"). No runtime line a user sees
+  besides the probe requirement changed; the page-write and refusal lines are
+  unchanged.
+
+**Outputs moved: none.** No stored answer changes. The probe tests keep replaying the recorded reference calls (the
+folder scan's answers) and assert the new refusal on the Rust side; the `--help` text is only ever replayed inside a
+stored `js` call whose value is not compared, so the snapshots and the frozen answers stay byte-identical. Pinned by
+`dfo-forge/tests/probe.rs::probe_requires_a_capture_file` and the rewritten discovery tests.
+
 ## TEXT-14631: the gear-law labels and the build id a card shows (2026-12-02)
 
 **No number moved.** This entry records user-facing TEXT, because the audit found the notes describing the shipped
@@ -115,7 +141,7 @@ CLI snapshots (JS stack-trace line numbers only, no values):
 `game_build::a_gear_line_past_the_js_enumeration_limit_crashes_like_the_js`,
 `objective::objective_engine_refusals_crash_like_the_js_cli`. Pins: `worldTick-BQ30mT63.js`
 (`2c6e1abc9d3d4e8c9a935843162d474e1ef5deaeaa77555964448b6e308e89b6`, 6034796 bytes) and the wear laws added to both
-`dist-pins` records. `node tools/gate.mjs rust` and `node tools/gate.mjs js` both green.
+`dist-pins` records. Both suites were green at `last-js`.
 
 
 ## GUARD-CAPS: a save's Willpower, a probe chart per fight, and the batch, JSON and echo caps (2026-11-30)
@@ -155,8 +181,8 @@ count. **A DELIBERATE difference, owner-decided:** the effective batch ceiling i
 trials are priced" `RangeError`, which the `objective` branch treats as a usage failure (exit 2). The JS runs a
 100,001-trial batch; the port refuses it by name. Local invariants:
 `tests/gui_faults.rs::a_batch_past_the_work_budget_is_a_range_error_not_a_gigabyte` (the guard's edge),
-`dfo-cli/tests/objective.rs::a_trial_count_above_the_port_ceiling_is_refused_where_the_js_still_runs` and
-`dfo-cli/tests/cli_loadout.rs::a_trial_count_above_the_port_ceiling_is_refused_before_the_shortlist_runs` (exit 2, the cap
+`dfo-forge/tests/objective.rs::a_trial_count_above_the_port_ceiling_is_refused_where_the_js_still_runs` and
+`dfo-forge/tests/cli_loadout.rs::a_trial_count_above_the_port_ceiling_is_refused_before_the_shortlist_runs` (exit 2, the cap
 named, no page). The `--trials 1000001` differential cases stay (the CLI's flag wording is unchanged and still matches).
 
 **GUARD-CAPS-5, JSON conversion was quadratic and unbounded in memory.** `js_json::json_to_value` used one `Value::set`
@@ -361,7 +387,8 @@ full-sky and priced small trees, `apply` (the whole `applyFirmament` character) 
 
 ## The default build flips to the live game (0.1.14631); `14512` is now the explicit cut (2026-11-26)
 
-**Source.** Stage JS-1 recorded the 0.1.14631 gear law and `brand` as a drift finding behind `--game-build 14631`,
+**Source.** (That entry, Stage JS-1, is at the git tag `last-js`.) It recorded the 0.1.14631 gear law and `brand` as
+ a drift finding behind `--game-build 14631`,
 with `14512` the vendored cut as the default. That is now the wrong way round for a tool that answers "what does my
 character do in the game I have installed": the installed game IS 0.1.14631. `src/model.js:66` and
 `dfo-core/src/model_blow.rs` change `DEFAULT_GAME_BUILD` to `"14631"`, and nothing else about either law moves.
@@ -370,7 +397,7 @@ character do in the game I have installed": the installed game IS 0.1.14631. `sr
 "is this `14631`?" and fall back to the cut; they now ask "is this exactly `14512`?" and fall back to the live build,
 so the cut stays reachable and an unknown string prices the live build. `game_build_name`/`game_build_one`, the JS
 `theoryCaps` fallback and the report page's default were each checked for a hardcoded `14512`; the only real hit was
-`dfo-cli/src/report.rs:969`, which priced the report page at the cut regardless of the flag. The theory captions
+`dfo-forge/src/report.rs:969`, which priced the report page at the cut regardless of the flag. The theory captions
 ("320%", "formula cap at 728") are keyed on the raw flag, so they were inverted with it and now say `14631` by default.
 
 **Outputs moved: the default is the live law, and the cut is byte-identical to the pre-flip default.** Nineteen
@@ -414,7 +441,7 @@ it grew from ten to seventeen: `imprints`, `weapons`, `skills`, `enchant-plan`, 
 join the original list. The four commands that price neither a card nor a plan (`firmament`, `probe`, `spells`,
 `spell`, plus `saves`/`doctor`) still refuse it by name.
 
-**The planner assumption the ticket warned about is real and had to be fixed.** `legalGear` picks the frontier point
+**The planner assumption this change warned about is real and had to be fixed.** `legalGear` picks the frontier point
 with the most DPS, and the 14631 law changes what a point is WORTH: a flat add per weapon-skill point against no
 mastery percent means weapon skill beats Critical Strike, so the winner moves. Measured on the level-45 Dai-katana
 (118): `250 / 370 / 25%` at `14512` becomes `350 / 252 / 38%` at `14631`, and the uncapped DPS of the legal point
@@ -430,7 +457,7 @@ on the cut. Fixed in both languages (`src/cli.js:810,819,828`, Rust `whatif_scen
 
 **Outputs moved: none by default.** Every default-run output is byte-identical: `imprints --json`,
 `enchant-plan --json`, `weapons --json/-page`, `loadout --json/-page`, `report --page` and `theory --json` were
-compared byte for byte at `14512` before and after (`test/planners14631.test.js`, `dfo-cli/tests/planners.rs`).
+compared byte for byte at `14512` before and after (`test/planners14631.test.js`, `dfo-forge/tests/planners.rs`).
 At `14631` the planners move as one would expect from the law (a level-45 Dai-katana max-profile `maxRun`'s carried
 per-hit-capped DPS 963.8 -> 1311.6, and the whole loadout table with it).
 
@@ -441,7 +468,7 @@ per-hit-capped DPS 963.8 -> 1311.6, and the whole loadout table with it).
 `Profiles::legal_gear`/`legal_frontier`/`max_character` read `opts.gameBuild`.
 
 **Tests.** `test/planners14631.test.js` (JS) and `dfo-core/tests/planners.rs` (Rust API) pin the frontier
-re-pick, the module wiring and the default-identity; `dfo-cli/tests/planners.rs` is the byte-for-byte CLI
+re-pick, the module wiring and the default-identity; `dfo-forge/tests/planners.rs` is the byte-for-byte CLI
 differential for all seven newly accepting commands at both builds, each case asserting the 14631 result differs.
 
 ## Rust parity: a string `element` or `rangeType` on a spell record (2026-11-25)

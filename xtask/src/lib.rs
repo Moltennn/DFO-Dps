@@ -623,7 +623,7 @@ mod tests {
         let err = inside(base, "/etc/passwd").unwrap_err();
         assert!(err.contains("absolute"), "{err}");
         for bad in [
-            "../dfo-cli/src/main.rs",
+            "../dfo-forge/src/main.rs",
             "../../Cargo.toml",
             "./round.rs",
             "generated/../../round.rs",

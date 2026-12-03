@@ -1,4 +1,4 @@
-//! The `imprints` card and page of `src/cli.js` (R8): the terminal table and the `multiGraphPage` sections.
+//! The `imprints` card and page of `src/cli.js`: the terminal table and the `multiGraphPage` sections.
 //!
 //! The rows are `dfo_core::imprints::rank_all`'s (already ported and differentially pinned); this module owns only the
 //! rendering: the JS number format and ASCII table, the per-family terminal block, the bar chart, the section table and

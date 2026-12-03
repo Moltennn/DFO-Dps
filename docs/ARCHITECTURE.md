@@ -5,12 +5,12 @@ DFO Forge is two Rust crates and a tooling crate:
 | Crate | Role |
 |---|---|
 | `dfo-core` | The rules: pure functions and small state machines, plain data in and numbers out. No file I/O, no clock, no ambient randomness. |
-| `dfo-cli` | The `dfo-forge` binary: argument parsing, save and spellbook reading, formatting, HTML pages and exit codes. Every number comes from `dfo-core`. |
+| `dfo-forge` | The `dfo-forge` binary: argument parsing, save and spellbook reading, formatting, HTML pages and exit codes. Every number comes from `dfo-core`. |
 | `xtask` | `cargo xtask`: the gate, the snapshot recorder, the generated-table lock, the frozen-manifest tools, the dist pin check and the mutation tool. |
 
 `Cargo.toml` at the root is the workspace; `Cargo.lock` is committed, so
-`cargo install --locked --path dfo-cli` is reproducible. `dfo-core` has no
-dependencies beyond std; `dfo-cli` uses `serde_json` and `flate2`.
+`cargo install --locked --path dfo-forge` is reproducible. `dfo-core` has no
+dependencies beyond std; `dfo-forge` uses `serde_json` and `flate2`.
 
 ## `dfo-core` modules
 
@@ -28,7 +28,7 @@ dependencies beyond std; `dfo-cli` uses `serde_json` and `flate2`.
 implements and the reference lines it follows; the `path:line` citations resolve
 as [`SOURCES.md`](SOURCES.md) describes.
 
-## `dfo-cli` modules
+## `dfo-forge` modules
 
 | Module | Role |
 |---|---|
@@ -64,10 +64,10 @@ inputs and outputs. The grammar is documented on the module.
 
 | Tier | Where | What it proves |
 |---|---|---|
-| Unit and local-invariant tests | `dfo-core/tests`, `dfo-cli/tests` | Local rules, boundaries, guards and refusals |
+| Unit and local-invariant tests | `dfo-core/tests`, `dfo-forge/tests` | Local rules, boundaries, guards and refusals |
 | Frozen golden sample | `tests/frozen/*.txt.gz` + `MANIFEST` | The Rust answer equals the recorded reference answer, bit for bit, on a committed deterministic sample |
 | Frozen oracle answers | `tests/frozen/oracle/` | The stdout of the three dfo-core differential scripts, replayed by `tests/planner_mutants.rs`, `probe.rs` and `sidebar.rs` |
-| CLI snapshots | `dfo-cli/tests/snapshots/*.snap` + `MANIFEST` | One recorded answer per differential target: stdout, stderr and exit code replay byte for byte |
+| CLI snapshots | `dfo-forge/tests/snapshots/*.snap` + `MANIFEST` | One recorded answer per differential target: stdout, stderr and exit code replay byte for byte |
 
 A missing, corrupt or short answer is a hard failure, never a skip. Every test
 runs with a PATH that holds only `sh` and `head` (`cargo xtask gate`), so a
@@ -85,13 +85,15 @@ committed; it is reproducible from the `last-js` tag, where the generator lives:
 
 ```sh
 git checkout last-js
-node tools/rust-vectors.mjs      # writes tests/vectors/ from the synthetic spell book
+DFO_VECTORS_DIR=/absolute/path/to/vectors node tools/rust-vectors.mjs
 ```
 
-Then check out this revision again and point the suite at the extracted files:
+The generator writes one `.txt` per module into `DFO_VECTORS_DIR` (a synthetic
+spell book, so no game files). Check out this revision again and run the suite
+against the same directory:
 
 ```sh
-DFO_VECTORS_DIR=<extract>/vectors cargo test -p dfo-core
+DFO_VECTORS_DIR=/absolute/path/to/vectors cargo test -p dfo-core
 ```
 
 The generator used a synthetic spell book, so it needs no game files. The full

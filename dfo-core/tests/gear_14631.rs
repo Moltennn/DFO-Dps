@@ -1,5 +1,5 @@
 //! The 0.1.14631 weapon-gear law and `brand` power, as LOCAL INVARIANTS cited from the shipped `dist:` build
-//! (weak evidence: `CHANGELOG-MECHANICS.md` GEAR-14631 / BRAND-14631, `test/build14631.test.js`).
+//! (weak evidence: `docs/BUILD-14631.md`, `test/build14631.test.js` at `last-js`).
 //!
 //! These pin the port's own guards and ranges, not the game: parity with the JS (`tests/model_blow.rs` and the
 //! `gameBuild` cases `tools/rust-blow-vectors.mjs` appends) is what proves the port. The default build is `14631`, so

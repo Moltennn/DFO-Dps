@@ -1,5 +1,5 @@
 //! The sampled shortlist's four forwarding sites (`git show 311c991`, `loadout_shortlist.rs`), as LOCAL INVARIANTS: the
-//! CLI differential next door (`dfo-cli/tests/planner_shortlist.rs`) proves the numbers against the real JS, and costs the
+//! CLI differential next door (`dfo-forge/tests/planner_shortlist.rs`) proves the numbers against the real JS, and costs the
 //! JS's own 1,000-trial sampler twice over. These pin the same wiring without spawning Node.
 //!
 //! The sites:

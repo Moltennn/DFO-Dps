@@ -1,4 +1,4 @@
-//! The plural `spells` HTML page of `src/cli.js:1480-1514` (R8): the ranked rotation list, its two bar charts, the
+//! The plural `spells` HTML page of `src/cli.js:1480-1514`: the ranked rotation list, its two bar charts, the
 //! table and the `--json` document.
 //!
 //! Pure data in, one HTML string / one [`Value`] out: the character, the target and the branch's `opts` come from the

@@ -1,4 +1,4 @@
-//! `src/sockets.js` (R4a): gem sockets as the max profile and the readers use them. Each function cites its JS line. The
+//! `src/sockets.js`: gem sockets as the max profile and the readers use them. Each function cites its JS line. The
 //! counts and lines are upstream's own functions ([`crate::gear_lines::sockets_for`], [`crate::loot::socket_gems`],
 //! [`crate::loot::gem_line`]), not a table kept here.
 

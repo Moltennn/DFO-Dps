@@ -343,7 +343,10 @@ fn probe_without_a_capture_is_a_usage_error_not_a_save_lookup() {
     let out = run(&root, &["probe"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("probe: no capture"), "{stderr}");
+    assert!(
+        stderr.contains("probe: a capture file is required"),
+        "{stderr}"
+    );
     assert!(!stderr.contains("no saves found"), "{stderr}");
     assert!(!stderr.contains("\n    at "), "{stderr}");
 }

@@ -1,4 +1,4 @@
-//! `src/gearLines.js` (R4a): an item's lines as the game reads them, over the lootRarity readers in [`crate::loot`]. Each
+//! `src/gearLines.js`: an item's lines as the game reads them, over the lootRarity readers in [`crate::loot`]. Each
 //! function cites the JS line it ports. The module is a thin adapter, as the JS is: no second reading of a line.
 //!
 //! The JS `num(v, d = 0)` (gearLines.js:27) is `Number(v)` when finite, else 0 (see [`num`]). The lines are `Value`s:

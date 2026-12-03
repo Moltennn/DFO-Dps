@@ -21,6 +21,11 @@ reference tool it says so and why.
 - **No Firmament disk cache.** A plan is a pure function of build and purse, so
   every run replans, `--refresh` changes nothing, and the card reads the bare
   `Firmament plans` line.
+- **`probe` requires an explicit capture file.** Pass the path as the argument or
+  with `--data <file>`; a run with neither refuses with exit 2 and one message.
+  There is no automatic discovery of a capture folder, so `--old` is accepted
+  and ignored. This is a deliberate behaviour change from the reference tool,
+  which scanned a fixed folder for the newest capture.
 
 ## Save and JSON reading
 
@@ -61,6 +66,36 @@ reference tool it says so and why.
 - **A save whose `_mods` channel or `_enchantMods.skillMods` entry is not a
   number is refused by name (exit 2).** A string there would concatenate and a
   boolean would add as 1/0; the port names the offending field instead.
+- **Two-nullish DoT settings are "no element", not Fire.** A `continuousDamage`
+  entry's `element`/`flag` go through the `=== 0..4` compares and the
+  `Number.isFinite(flag)` fallback (`src/cws.js:486-489`, `src/spells.js:285`);
+  a nullish element matches no `spellHasFlags` arm (no Fire resistance, no race
+  tolerance) and a nullish flag takes the element's own flag. `cws::dot_round`
+  models a non-numeric value as NaN so `to_number`'s `null -> 0` cannot turn it
+  into Fire.
+- **A relay test event's `whole` defaults to true.** `flow.hit(t, { whole:
+  outcome.whole, ... })` (`src/relayFight.js:352`, `src/flowState.js:24`) is a
+  destructuring default, so an event outcome with no `whole` key is a whole blow.
+- **A break runs no visible Breaks payload.** The only `PAYLOAD.Breaks` arm is
+  SoulBound's (`systems/enchantments.js:828-840`), whose body calls `ctx.spawnFoe`
+  - a host seam the fight's synthetic owner does not carry (`src/durability.js`
+  `makeOwner`). The break itself (unequip, the `breaks` record, the survivor
+  promotion) is modelled; a host that spawns a foe is outside these vectors.
+- **Custom spell records in a save are read by `spell` and `spells` only.** A
+  save's `spells` entries are read as the reference reads them: a number is a
+  stock index, any other entry is kept whole (a shallow copy, `save.js:283`) and
+  priced only when it has an `effects` array (`resolveSpells`, `spells.js:97-104`).
+  Cast When Strikes never reads them: its rows price through the launcher's
+  `SPELLS.STD` (`src/cws.js`).
+- **A weapon `minDamage`/`maxDamage` (or a gear add) at or past 2^53 is refused.**
+  Such a range is an `x += 1` loop that can never leave, so the port raises the
+  same `RangeError: Invalid array length` (`model_blow::check_stepped_range`, in
+  `check_enumeration` and `expected_capped`) before either loop runs, where the
+  reference hangs.
+- **The program name is `dfo-forge`.** The `doctor` pin line and the report footer
+  say `dfo-forge`; the reference says `dfo-dps`. The CLI tests normalise exactly
+  that token (`common::product_name`) and compare every other byte. The default
+  report page name stays `dfo-dps-report.html`.
 - **Hostile input is bounded.** The save read is capped at 64 MiB, the document
   at `js_json::MAX_JSON_NODES` and `value::MAX_PARSE_DEPTH`, and a probe capture's
   per-fight copies at `probe::MAX_PROBE_COPY_BYTES`. `--out` refuses a path

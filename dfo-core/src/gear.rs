@@ -1,4 +1,4 @@
-//! The enemy's gear: the rolls and the placement behind `gearEnemy` (src/target.js:555-567) (milestone R3b).
+//! The enemy's gear: the rolls and the placement behind `gearEnemy` (src/target.js:555-567).
 //!
 //! Ported arms (JS file:line in each function's doc):
 //! - the classic loadout, `rollEnemyEquipment` (combat/enemyEquipment.js:238-276) and `assignEnemyEquipment` (:228);

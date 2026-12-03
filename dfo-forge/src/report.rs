@@ -1,4 +1,4 @@
-//! The single-file report page of `src/report.js` (R8): `buildReport`, pure data in, one HTML string out.
+//! The single-file report page of `src/report.js`: `buildReport`, pure data in, one HTML string out.
 //!
 //! Everything is precomputed by the shared analysis (`dfo_core::analyze`, the `src/model.js` port) and the page needs no
 //! server and no network. This module owns only the markup: the JS `esc`, the number formats, the cards and tables, and

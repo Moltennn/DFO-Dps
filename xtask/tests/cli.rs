@@ -122,7 +122,7 @@ fn the_mutator_refuses_a_file_outside_the_core() {
 fn the_mutator_refuses_an_escaping_path() {
     for bad in [
         "/etc/passwd",
-        "../../dfo-cli/src/main.rs",
+        "../../dfo-forge/src/main.rs",
         "../Cargo.toml",
         "./round.rs",
     ] {
@@ -355,7 +355,7 @@ fn the_gate_clears_every_inherited_tier_variable() {
 fn snapshots_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("dfo-cli")
+        .join("dfo-forge")
         .join("tests")
         .join("snapshots")
 }

@@ -91,7 +91,7 @@ fn reference_foe(level: &Value) -> Value {
     ])
 }
 
-// Hit reads the original Value; the defence arm needs the R3 projection. Its stat reads are
+// Hit reads the original Value; the defence arm needs the projection. Its stat reads are
 // already clamped by save::live_stat, so keep them as modifiers with no second upper ceiling.
 /// The `Target` the defence path reads from a `makeTarget`-shaped `Value` (a public reader for callers that hold the
 /// raw target, such as a test checking a part's damage).

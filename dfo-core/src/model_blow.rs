@@ -800,7 +800,7 @@ pub fn martial_blow_pct(ch: &Value, t: Option<&target::Target>, opts: &Value) ->
 }
 
 /// The shipped builds a card can be priced under (`model.js:63-70`): `14631` is the audited build (a drift finding vs
-/// the vendored cut, CHANGELOG-MECHANICS.md GEAR-14631 / BRAND-14631), `14512` the vendored cut (`a3eb1605`). The
+/// the vendored cut, `docs/BUILD-14631.md`), `14512` the vendored cut (`a3eb1605`). The
 /// default is the audited build; only an explicit `14512` selects the cut, so a caller with no scenario key (a GUI's
 /// `..Default::default()`, an old caller) prices the audited build.
 pub const GAME_BUILDS: [&str; 2] = ["14512", "14631"];
@@ -867,7 +867,7 @@ pub fn mastery_pct(ch: &Value, w: &Value, opts: &Value) -> f64 {
     pct
 }
 
-/// 0.1.14631 (drift finding GEAR-14631, `model.js:726-750`): the weapon gear is a FLAT add on the damage roll,
+/// 0.1.14631 (drift finding in `docs/BUILD-14631.md`, `model.js:726-750`): the weapon gear is a FLAT add on the damage roll,
 /// not a mastery percent. One blow adds an integer uniform on `[floor(s/10), floor(s/5)]`, `s` = the attacker's
 /// gear points for the weapon's skill. The card enumerates every integer, so its mean and full support are exact.
 /// The guards are the target's (`!isPlayer && !warded`) and the attacker's (online, not a peer, not a mentor, not
@@ -931,7 +931,7 @@ pub fn gear_ratio(raw: f64, add: f64) -> f64 {
 /// The wear ratios `Sy` writes, one per blow the card enumerates, in `damage_model`'s order (adds outer, rolls inner).
 /// `None` when the hand has no add range (fists, wraps, 14512, a refused target). The ratio is the wear input only:
 /// `damage_model`'s output is unchanged. Drift finding WEAR-14631 (`dist:spellcast-EF3EGbYP.js:03aaae5902c8daf4:229764
-/// @0.1.14631` `Sy()`, cited as weak evidence in `CHANGELOG-MECHANICS.md`).
+/// @0.1.14631` `Sy()`, cited as weak evidence in `docs/BUILD-14631.md`).
 pub fn gear_wear_ratios(w: &Value, gear: Option<(f64, f64)>) -> Option<Vec<f64>> {
     let (lo, hi) = gear?;
     let (r0, r1) = (read(w, "min", f64::NAN), read(w, "max", f64::NAN));
@@ -985,7 +985,7 @@ pub fn loot_power_terms(powers: &[Value], t: Option<&target::Target>, opts: &Val
                     * target::element_share(t, Some("poison")))
                 .floor()
             }
-            // 0.1.14631 (drift finding BRAND-14631, model.js:868-873): flat on the power's own element, no
+            // 0.1.14631 (drift finding in `docs/BUILD-14631.md`, model.js:868-873): flat on the power's own element, no
             // doubling, after venom. Only the loot POWER is modelled; the Gilded item that carries it is not.
             "brand" => {
                 if game_build(opts) == "14631" {
@@ -1389,7 +1389,7 @@ pub fn damage_model(
         crate::swing::classic_strength(str_, Some(enabled(opts, "fixedStrengthDamageModifier")))
     };
     let weapon = target_weapon(w);
-    // The R3 bonus only reads live Willpower; fold it once at the Value boundary.
+    // The bonus only reads live Willpower; fold it once at the Value boundary.
     let mut a = target::Attacker {
         live: target::Live::default(),
         attack_modifier_flags: optional_num(ch, "attackModifierFlags"),
@@ -1941,7 +1941,7 @@ mod enumeration_guards {
     use super::*;
 
     /// The private check alone, so no enumeration is ever built: the add count is decided before the roll count, which
-    /// is what stops a NaN roll range from excusing a trillion adds (the review's case).
+    /// is what stops a NaN roll range from excusing a trillion adds (the audited case).
     #[test]
     fn a_nan_roll_count_still_refuses_a_trillion_adds() {
         assert!(

@@ -34,26 +34,26 @@ Install the CLI:
 ```bash
 git clone https://github.com/Moltennn/DFO-Forge.git
 cd DFO-Forge
-cargo install --locked --path dfo-cli
+cargo install --locked --path dfo-forge
 dfo-forge --help
 ```
 
 `cargo install --locked` reads the committed `Cargo.lock`, so the build is
-reproducible; it compiles `dfo-core` and `dfo-cli` and puts `dfo-forge` in
+reproducible; it compiles `dfo-core` and `dfo-forge` and puts `dfo-forge` in
 `~/.cargo/bin`. Nothing is downloaded at run time and no data files are read
 from the checkout: the tables are compiled into the binary. The build and its
 dependencies are MIT (plus the per-crate licences in `THIRD-PARTY-NOTICES`);
 see `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES`, which must travel with any
 binary you redistribute.
 
-From a checkout, `./dfo-forge` is a wrapper that runs
+From a checkout, `./dfo-forge.sh` is a wrapper that runs
 `cargo build --release` when the binary is missing or stale, then executes
 `target/release/dfo-forge` in your current directory (so a relative `--out`
 stays relative to where you ran it). Quiet unless it builds or fails; exit
 codes are the CLI's.
 
 ```bash
-./dfo-forge doctor
+./dfo-forge.sh doctor
 ```
 
 ### Behaviour you will notice
@@ -85,8 +85,6 @@ Paths that keep an old name (renaming them would break existing users; they
 are left alone):
 
 - The default report page stays `dfo-dps-report.html`.
-- The probe mod's capture folder keeps its old name and location (the Combat
-  Probe mod is separate from this project).
 
 `--save` accepts a slot (`SAVE4`), a save folder, or a path to `SaveData.txt`.
 Save discovery honours `DAGGER_USER_DATA`; otherwise it uses the client's
@@ -95,11 +93,11 @@ platform user-data location.
 ## Quick start
 
 ```bash
-./dfo-forge saves
-./dfo-forge doctor --save SAVE4
-./dfo-forge build --save SAVE4
-./dfo-forge rank weapons --save SAVE4 --target boss --traits curbing --health 5000
-./dfo-forge report --save SAVE4 --target breach --out build.html
+./dfo-forge.sh saves
+./dfo-forge.sh doctor --save SAVE4
+./dfo-forge.sh build --save SAVE4
+./dfo-forge.sh rank weapons --save SAVE4 --target boss --traits curbing --health 5000
+./dfo-forge.sh report --save SAVE4 --target breach --out build.html
 ```
 
 - `saves` lists the saves the client can see.
@@ -141,7 +139,7 @@ with the health, armour and traits you pass.
 | `saves` | List saves under the client's user-data folder. |
 | `doctor` | Show save, build, ruleset and model information. |
 
-Use `./dfo-forge --help` for every flag, or see
+Use `./dfo-forge.sh --help` for every flag, or see
 [`docs/USAGE.md`](docs/USAGE.md) for complete workflows and output defaults.
 
 ## What is supported
