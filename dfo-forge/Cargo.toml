@@ -5,7 +5,7 @@ version = "0.1.0"
 edition = "2021"
 # `slice::as_chunks` (dfo-core's SPELLS.STD reader) is the newest std call in the workspace: 1.88.
 rust-version = "1.88"
-description = "DFO Forge: DFO Online combat DPS and build lab, the command line over dfo-core"
+description = "DFO Forge: DFO Online combat DPS and build lab, the read-only CLI over dfo-core"
 license = "MIT"
 publish = false
 

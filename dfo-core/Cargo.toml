@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 # The workspace's newest std calls are `slice::as_chunks` (the SPELLS.STD reader) and `usize::is_multiple_of`: 1.88.
 rust-version = "1.88"
-description = "The pure DPS rules of DFO Forge: the combat model, planners and analysis"
+description = "DFO Forge core: the pure DPS rules, combat model, planners and analysis"
 license = "MIT"
 publish = false
 
