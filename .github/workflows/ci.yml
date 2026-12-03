@@ -1,0 +1,77 @@
+# CI: the gate on Linux, a release build (and the core's tests) on Windows.
+#
+# Linux is where the full gate runs: `cargo xtask gate` checks formatting, clippy, the generated-table lock, the frozen
+# sample and oracle manifests, the snapshot seals and coverage, and the whole suite with the committed answers replayed.
+# It needs no Node, no game files and no network beyond the crates `Cargo.lock` names; its replay PATH holds only `sh`
+# and `head` (the gate creates it with symlinks), so the gate itself is Unix-only.
+#
+# Windows gets the part that is portable: the release binary must build, and dfo-core's suite (frozen vectors only, no
+# snapshots, no shell) must pass. The dfo-forge test harness is not run there: `tests/common/snapshot.rs` rebuilds an
+# `ExitStatus` from a stored raw value (`std::os::unix::process::ExitStatusExt`, and Windows encodes raw statuses
+# differently), several page tests create symlinks, and `cli_hardening`/`snapshot_replay` drive a `sh` pipeline.
+# Rewriting the recorded snapshot format for a second exit-status encoding would buy nothing the Linux gate does not
+# already prove.
+name: CI
+
+on:
+  push:
+    branches: [main, rust-rewrite]
+  pull_request:
+    branches: [main, rust-rewrite]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    name: gate (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # rustfmt and clippy are the only extra components the gate's first two steps need; the runner image already
+      # carries a stable toolchain above the workspace's 1.88 floor.
+      - name: Rust components
+        run: rustup component add rustfmt clippy
+      # A miss here only costs a rebuild: GitHub evicts caches least-recently-used against a 10 GB budget, never
+      # serves a wrong one, and cargo re-checks every artifact it reuses.
+      - name: Cache cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Gate
+        run: cargo xtask gate
+
+  windows:
+    name: build and core tests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      # The same artefact the release workflow ships, so a tag never builds a binary the branch has not built.
+      - name: Build the CLI
+        run: cargo build --locked --release -p dfo-forge
+      # dfo-core's suite reads only the committed frozen vectors: no snapshots, no shell, no user data.
+      - name: dfo-core tests
+        run: cargo test --locked -p dfo-core

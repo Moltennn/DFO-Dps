@@ -353,11 +353,41 @@ fn replay_plan() -> (PathBuf, Vec<(String, String)>) {
     (dir, env)
 }
 
+/// `cargo fmt --check`: the gate's formatting step. `cargo fmt` takes no `--locked` (it reads no lock file).
+fn cargo_fmt_args() -> Vec<String> {
+    vec!["fmt".to_owned(), "--check".to_owned()]
+}
+
+/// `cargo clippy`: every target, warnings are errors. `--locked` keeps a stale `Cargo.lock` a failure instead of a
+/// silent rewrite that would then fail the generated lock check for the wrong reason.
+fn cargo_clippy_args() -> Vec<String> {
+    vec![
+        "clippy".to_owned(),
+        "--locked".to_owned(),
+        "--all-targets".to_owned(),
+        "--".to_owned(),
+        "-D".to_owned(),
+        "warnings".to_owned(),
+    ]
+}
+
+/// `cargo test -p xtask`: the tool's own command-line tests (a separate build, outside the replay PATH).
+fn cargo_xtask_test_args() -> Vec<String> {
+    vec![
+        "test".to_owned(),
+        "--locked".to_owned(),
+        "--quiet".to_owned(),
+        "--package".to_owned(),
+        "xtask".to_owned(),
+    ]
+}
+
 /// `cargo test --no-run --message-format=json`: every test binary and its source path. With `narrow`, only that one
 /// package target is built: the dev loop links one suite instead of all 137.
-fn build_tests(env: &[(&str, &str)], narrow: Option<(&str, &str)>) -> Result<Vec<Exe>, String> {
+fn cargo_test_args(narrow: Option<(&str, &str)>) -> Vec<String> {
     let mut args = vec![
         "test".to_owned(),
+        "--locked".to_owned(),
         "--no-run".to_owned(),
         "--message-format=json".to_owned(),
     ];
@@ -367,6 +397,11 @@ fn build_tests(env: &[(&str, &str)], narrow: Option<(&str, &str)>) -> Result<Vec
         args.push("--test".to_owned());
         args.push(target.to_owned());
     }
+    args
+}
+
+fn build_tests(env: &[(&str, &str)], narrow: Option<(&str, &str)>) -> Result<Vec<Exe>, String> {
+    let args = cargo_test_args(narrow);
     let dir = root();
     let mut command = std::process::Command::new("cargo");
     command.args(&args).current_dir(&dir);
@@ -873,7 +908,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     if !report.stop() {
         let r = run_in(
             "cargo",
-            &["fmt".to_owned(), "--check".to_owned()],
+            &cargo_fmt_args(),
             &root(),
             &[],
             Some(Duration::from_secs(600)),
@@ -892,13 +927,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     if !report.stop() {
         let r = run_in(
             "cargo",
-            &[
-                "clippy".to_owned(),
-                "--all-targets".to_owned(),
-                "--".to_owned(),
-                "-D".to_owned(),
-                "warnings".to_owned(),
-            ],
+            &cargo_clippy_args(),
             &root(),
             &[],
             Some(Duration::from_secs(1800)),
@@ -1077,12 +1106,7 @@ pub fn run_gate(args: &crate::Args) -> i32 {
         } else {
             let t = run_in(
                 "cargo",
-                &[
-                    "test".to_owned(),
-                    "--quiet".to_owned(),
-                    "--package".to_owned(),
-                    "xtask".to_owned(),
-                ],
+                &cargo_xtask_test_args(),
                 &root(),
                 &[("DFO_XTASK_GATE_NESTED", std::ffi::OsStr::new("1"))],
                 Some(Duration::from_secs(1800)),
@@ -1198,5 +1222,44 @@ mod tests {
         assert!(narrow_targets(&["round".to_owned()], &names).is_ok());
         let err = narrow_targets(&["typo".to_owned()], &names).unwrap_err();
         assert!(err.contains("no test target named \"typo\""), "{err}");
+    }
+
+    /// The gate must never rewrite `Cargo.lock`. A cargo command that may update the lock gets `--locked`, so a stale
+    /// lock fails the step instead of silently changing a committed file and then failing some later check for a reason
+    /// that is not the real one. `cargo fmt` reads no lock, so it takes no `--locked`.
+    #[test]
+    fn every_cargo_step_that_can_write_the_lock_is_locked() {
+        for (step, args) in [
+            ("test --no-run", cargo_test_args(None)),
+            (
+                "test --no-run (narrow)",
+                cargo_test_args(Some(("dfo-core", "round"))),
+            ),
+            ("clippy", cargo_clippy_args()),
+            ("test -p xtask", cargo_xtask_test_args()),
+        ] {
+            assert!(
+                args.iter().any(|a| a == "--locked"),
+                "cargo {step} can update Cargo.lock but its arguments are {args:?}"
+            );
+        }
+        assert_eq!(
+            cargo_fmt_args(),
+            ["fmt", "--check"],
+            "fmt takes no --locked"
+        );
+
+        // The alias is the other entry point the gate is reached through (`cargo xtask gate`); a rewrite there would
+        // happen before the gate's own first step. Read the committed file, not a copy.
+        let alias =
+            fs::read_to_string(root().join(".cargo/config.toml")).expect(".cargo/config.toml");
+        let line = alias
+            .lines()
+            .find(|l| l.trim_start().starts_with("xtask ="))
+            .unwrap_or_else(|| panic!("no xtask alias in .cargo/config.toml:\n{alias}"));
+        assert!(
+            line.contains("--locked"),
+            "the xtask alias runs cargo without --locked: {line}"
+        );
     }
 }

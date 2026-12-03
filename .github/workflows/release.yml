@@ -1,0 +1,140 @@
+# Release: push a `v*` tag and this builds the two archives and publishes them.
+#
+# Each archive holds the binary, the documents that must travel with it and a SHA256SUMS of those files; the release
+# itself carries a SHA256SUMS of the two archives. No game data, no saves, no vectors, no `target/`: the tables are
+# compiled into the binary.
+#
+# The tag is the trigger, never the workflow: nothing here creates one, and `--verify-tag` makes `gh` refuse rather
+# than create a missing one.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The release must never publish a commit the gate has not passed. This is the same job as CI's `gate`, rerun at
+  # the tagged commit: a tag pushed from a branch that never went through CI still gets the full gate before any
+  # archive is built.
+  gate:
+    name: gate (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust components
+        run: rustup component add rustfmt clippy
+      - name: Gate
+        run: cargo xtask gate
+
+  build:
+    name: build (${{ matrix.platform }})
+    needs: gate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: x86_64-linux
+            binary: dfo-forge
+            ext: tar.gz
+          - os: windows-latest
+            platform: x86_64-windows
+            binary: dfo-forge.exe
+            ext: zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No cache anywhere in this workflow: a release is built from a clean tree and a clean `target/`, so a stale
+      # artifact from a branch build can never reach a published binary.
+      - name: Build
+        run: cargo build --locked --release -p dfo-forge
+      # The artefact, not just the compiler: a binary that cannot print its version is not shippable.
+      - name: Smoke test
+        run: ./target/release/${{ matrix.binary }} --version
+      # The same five files on both targets; only the binary's name and the archiver differ. The directory inside the
+      # archive is named after the release, so an unpacked tree says which version it is.
+      - name: Pack (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stem="dfo-forge-${GITHUB_REF_NAME}-${{ matrix.platform }}"
+          mkdir -p "dist/$stem"
+          install -m 0755 "target/release/${{ matrix.binary }}" "dist/$stem/"
+          cp LICENSE NOTICE THIRD-PARTY-NOTICES README.md "dist/$stem/"
+          ( cd "dist/$stem"
+            files=("${{ matrix.binary }}" LICENSE NOTICE THIRD-PARTY-NOTICES README.md)
+            sha256sum "${files[@]}" > SHA256SUMS )
+          tar czf "dist/$stem.tar.gz" -C dist "$stem"
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stem = "dfo-forge-$env:GITHUB_REF_NAME-${{ matrix.platform }}"
+          $dir = "dist/$stem"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/release/${{ matrix.binary }}" $dir
+          Copy-Item LICENSE, NOTICE, THIRD-PARTY-NOTICES, README.md $dir
+          # One line per file, in the same `sha256  name` shape and LF endings sha256sum writes on Linux, so the two
+          # targets' SHA256SUMS files are the same format.
+          $names = "${{ matrix.binary }}", 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES', 'README.md'
+          $lines = $names | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $dir $_)).Hash.ToLower()
+            "$hash  $_"
+          }
+          $text = ($lines -join "`n") + "`n"
+          [IO.File]::WriteAllText((Join-Path $dir 'SHA256SUMS'), $text, [Text.Encoding]::ASCII)
+          Compress-Archive -Path $dir -DestinationPath "dist/${stem}.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.${{ matrix.ext }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that writes: everything before it builds and uploads artifacts under `contents: read`.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Seal the archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          # Both matrix legs must have uploaded, so `dist` holds exactly the two archives; the count catches a missing
+          # artifact, and an unmatched glob below would reach sha256sum as a literal name and fail.
+          test "$(ls -1 | wc -l)" -eq 2
+          # Bare names, the same shape as each archive's own SHA256SUMS: `sha256sum -c` works from the directory the
+          # files are in, and there is no `./` prefix to explain.
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # No checkout in this job, so name the repository: `gh` cannot infer it from a working tree that is not there.
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "DFO Forge $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

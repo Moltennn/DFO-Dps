@@ -1,3 +1,4 @@
 [alias]
 # `cargo xtask <command>` from the repository root: the project gates, in Rust, with no Node and no external cargo tool.
-xtask = "run --quiet --package xtask --"
+# `--locked` keeps a stale Cargo.lock a failure, never a silent rewrite of a committed file.
+xtask = "run --locked --quiet --package xtask --"

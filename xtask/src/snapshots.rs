@@ -258,6 +258,7 @@ fn build() -> Result<Vec<Target>, String> {
     let out = Command::new("cargo")
         .args([
             "test",
+            "--locked",
             "-p",
             "dfo-forge",
             "--no-run",

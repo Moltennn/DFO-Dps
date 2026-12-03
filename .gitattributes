@@ -1,0 +1,6 @@
+# The suite compares bytes: `dfo-core/src/generated/*.rs` are sha256'd against their MANIFEST, and the frozen vectors,
+# oracle answers and CLI snapshots are compared as committed gzip. A CRLF checkout on Windows would change those bytes,
+# so every text file is checked out with LF, and the gzip data is never treated as text at all.
+* text=auto eol=lf
+*.gz -text
+*.snap -text
