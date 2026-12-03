@@ -7,6 +7,7 @@
 
 pub mod cap;
 pub mod dist;
+pub mod docs;
 pub mod gate;
 pub mod manifests;
 pub mod mutate;

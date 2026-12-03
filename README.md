@@ -1,4 +1,4 @@
-# DFO Forge _(dfo-forge)_
+# DFO Forge
 
 [![CI](https://github.com/Moltennn/DFO-Forge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Moltennn/DFO-Forge/actions/workflows/ci.yml)
 [![License: MIT](docs/badge-license-mit.svg)](LICENSE)
@@ -40,9 +40,10 @@ claim law, the enchant and Firmament planners, and the spell records.
 
 The model follows a pinned snapshot of the upstream client
 (`Lattymoy/daggerfall-js-source` at `a3eb1605`, 2026-11-02) rather than a
-reimplementation from memory. Provenance, citation resolution and what each
-source path means are in [`docs/SOURCES.md`](docs/SOURCES.md) and
-[`NOTICE`](NOTICE).
+reimplementation from memory. Lattymoy published that open-source client
+snapshot and is no longer part of the DFO project. Provenance, citation
+resolution and what each source path means are in
+[`docs/SOURCES.md`](docs/SOURCES.md) and [`NOTICE`](NOTICE).
 
 See also:
 
@@ -51,7 +52,8 @@ See also:
 - [Daggerfall Unity](https://github.com/Interkarma/daggerfall-unity): the
   open-source reimplementation whose combat formulas the client ports.
 - [`Lattymoy/daggerfall-js-source`](https://github.com/Lattymoy/daggerfall-js-source):
-  the client this model is pinned to.
+  the client snapshot this model is pinned to, published by Lattymoy, who is
+  no longer part of the DFO project.
 
 ## Install
 
@@ -171,16 +173,22 @@ The Rust workspace is the product, and the tooling is a workspace member, so
 development needs Rust and nothing else.
 
 ```bash
-cargo xtask gate            # fmt, clippy, generated lock, manifests, snapshots, the suite
-cargo xtask test <suite>    # the dev loop: build and run one tests/<suite>.rs
-cargo xtask snapshots check # replay the stored CLI answers, writing nothing
-cargo xtask frozen          # verify the committed golden sample against its MANIFEST
-cargo xtask data --check    # the generated tables match their lock
+cargo xtask gate             # fmt, clippy, generated lock, manifests, snapshots, the suite
+cargo xtask docs             # the docs tier: dist citations, the tests that read docs, the Markdown links
+cargo xtask test <suite>     # the dev loop: build and run one tests/<suite>.rs
+cargo xtask snapshots verify # the stored CLI answers match their MANIFEST
+cargo xtask frozen           # verify the committed golden sample against its MANIFEST
+cargo xtask data --check     # the generated tables match their lock
 ```
 
 Tests replay committed answers, so a changed number fails the gate and only an
-explicit recorder run with a reason writes. The gate, its tiers and the suite map
-are described in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+explicit recorder run with a reason writes. A change that only touches paths in
+[`xtask/docs-only.paths`](xtask/docs-only.paths) (`*.md`, `docs/**`, `LICENSE`,
+`NOTICE`, `THIRD-PARTY-NOTICES`) runs `cargo xtask docs` instead: the `dist:`
+citation check, the two tests that read documentation, and a relative-link
+check over the Markdown. The pre-push hook and CI both decide the tier from that
+one list. The gate, its tiers and the suite map are described in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Evidence and accuracy limits
 
@@ -206,9 +214,12 @@ editing without the CLI.
 
 ## Thanks
 
-The combat model follows the open-source DFO Online client by **Lattymoy**
-(MIT), which in turn ports combat formulas from **Daggerfall Unity** (MIT,
-Daggerfall Workshop). Both upstream notices are reproduced in [`NOTICE`](NOTICE).
+DFO Forge thanks the whole Daggerfall Online (DFO) team; **JaeTheBae** is the
+current lead developer. The combat model follows the open-source DFO Online
+client snapshot by **Lattymoy** (MIT), who is no longer part of the DFO
+project, and that client in turn ports combat formulas from **Daggerfall
+Unity** (MIT, Daggerfall Workshop). Both upstream notices are reproduced in
+[`NOTICE`](NOTICE).
 
 ## License
 

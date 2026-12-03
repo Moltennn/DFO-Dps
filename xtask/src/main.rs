@@ -2,6 +2,7 @@
 //!
 //! ```
 //! cargo xtask gate [--quick]           fmt, clippy, generated lock, frozen sample/oracle, snapshots, tests, coverage
+//! cargo xtask docs                     the docs tier: dist citations, the documentation tests, the Markdown links
 //! cargo xtask test <suite> [filter]    the dev loop: build and run one tests/<suite>.rs (the gate's replay env, no gate)
 //! cargo xtask bless [--only a,b] [--moved a,b::test --reason ID]   re-record the CLI snapshots from the Rust binary
 //! cargo xtask snapshots [verify|record|check] [--only a,b] [--moved a,b::test --reason ID]
@@ -18,9 +19,9 @@
 //! Every command validates its own command line (`Args::validate`) and refuses an option it does not implement, so a
 //! removed option such as `--live` fails loudly instead of changing nothing.
 
-use xtask::{dist, gate, manifests, mutate, snapshots, Args};
+use xtask::{dist, docs, gate, manifests, mutate, snapshots, Args};
 
-const HELP: &str = "usage: cargo xtask <gate|test|bless|snapshots|data|dist|frozen|mutate> [options]   (see xtask/src/main.rs)";
+const HELP: &str = "usage: cargo xtask <gate|docs|test|bless|snapshots|data|dist|frozen|mutate> [options]   (see xtask/src/main.rs)";
 
 /// The `data` command: a lock is written by hand or from a generator run, and provenance says which.
 const DATA_FLAGS: [&str; 3] = ["check", "lock", "hand-edited"];
@@ -46,6 +47,8 @@ fn main() {
     let args = Args::new(&argv[1..]);
     let code = match command.as_str() {
         "gate" => gate::run_gate(&args),
+        // `docs`: the tier a documentation-only change runs. Four cheap checks, never the whole suite.
+        "docs" => docs::run(&args),
         // `test`: the dev loop, one suite with the gate's replay environment and none of its whole-tree steps.
         "test" => gate::run_test_loop(&args),
         // `bless`: re-record the CLI snapshots. Never a gate step, never a normal test: it writes.

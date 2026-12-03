@@ -1,4 +1,4 @@
-# CI: the gate on Linux, a release build (and the core's tests) on Windows.
+# CI: the gate on Linux, a release build (and the core's tests) on Windows, and a docs tier for documentation-only changes.
 #
 # Linux is where the full gate runs: `cargo xtask gate` checks formatting, clippy, the generated-table lock, the frozen
 # sample and oracle manifests, the snapshot seals and coverage, and the whole suite with the committed answers replayed.
@@ -11,6 +11,12 @@
 # differently), several page tests create symlinks, and `cli_hardening`/`snapshot_replay` drive a `sh` pipeline.
 # Rewriting the recorded snapshot format for a second exit-status encoding would buy nothing the Linux gate does not
 # already prove.
+#
+# A first job decides the tier from the files the push or PR actually changes, using the same `xtask/docs-only.paths`
+# list the pre-push hook reads. A documentation-only change runs `cargo xtask docs` (the dist citations, the two tests
+# that read documentation and the Markdown links) and neither the gate nor the Windows build. Anything unclear - a new
+# branch, a force push or rebase, a commit the checkout does not have, an empty diff - runs the full gate, so the tier
+# can only ever be too expensive, never too cheap.
 name: CI
 
 on:
@@ -26,8 +32,100 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Which tier this run needs. The paths come from the push range or the pull request's merge base, never from the
+  # checkout's working tree, so a docs edit that also carries a stale file cannot slip through.
+  tier:
+    name: tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.decide.outputs.tier }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The deciding diff needs both ends of the range, not one commit.
+          fetch-depth: 0
+      - name: Decide the tier
+        id: decide
+        shell: bash
+        env:
+          # A PR compares its merge base with `github.sha` (the merge commit the checkout holds, so a fork's head needs no
+          # extra fetch); a push compares the ref before it with the pushed commit.
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -eu
+          full() { echo "tier=full" >> "$GITHUB_OUTPUT"; echo "full gate: $1"; exit 0; }
+          docs() { echo "tier=docs" >> "$GITHUB_OUTPUT"; echo "docs tier: $1"; exit 0; }
+
+          zero=0000000000000000000000000000000000000000
+          [ -n "${BASE:-}" ] || full "no base commit in the event"
+          [ -n "${HEAD:-}" ] || full "no head commit in the event"
+          [ "$BASE" != "$zero" ] || full "a new branch has no range to compare"
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || full "the base commit is not in this checkout"
+          git cat-file -e "$HEAD^{commit}" 2>/dev/null || full "the head commit is not in this checkout"
+          if [ "${EVENT:-}" = "pull_request" ]; then
+            # The base branch may have moved on; the PR's own changes start at the merge base.
+            from=$(git merge-base "$BASE" "$HEAD" 2>/dev/null) || full "the pull request has no merge base"
+            [ -n "$from" ] || full "the pull request has no merge base"
+          else
+            # A force push or a rebase has a base that is not an ancestor: the range is not what was pushed.
+            git merge-base --is-ancestor "$BASE" "$HEAD" 2>/dev/null ||
+              full "the base is not an ancestor of the head (a force push or a rebase)"
+            from=$BASE
+          fi
+          names=$(git diff --name-only --no-renames "$from..$HEAD" 2>/dev/null) ||
+            full "cannot read the changed files"
+          [ -n "$names" ] || full "the changed-file list is empty"
+
+          list=xtask/docs-only.paths
+          [ -f "$list" ] || full "$list is missing"
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            matched=0
+            while IFS= read -r pattern; do
+              case "$pattern" in
+                '' | '#'*) continue ;;
+              esac
+              # shellcheck disable=SC2254  # an unquoted pattern is the point: the list holds globs, not paths
+              case "$name" in
+                $pattern) matched=1 ;;
+              esac
+            done < "$list"
+            [ "$matched" = 1 ] || full "$name is not a documentation path"
+          done <<EOF
+          $names
+          EOF
+          docs "every changed path is in $list"
+
+  docs:
+    name: docs tier (ubuntu-latest)
+    needs: tier
+    if: needs.tier.outputs.tier == 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same cache as the gate: the docs tier's two `cargo test` runs are warm here.
+      - name: Cache cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Docs tier
+        run: cargo xtask docs
+
   gate:
     name: gate (ubuntu-latest)
+    needs: tier
+    if: needs.tier.outputs.tier == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -54,6 +152,8 @@ jobs:
 
   windows:
     name: build and core tests (windows-latest)
+    needs: tier
+    if: needs.tier.outputs.tier == 'full'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:

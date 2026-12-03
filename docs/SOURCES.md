@@ -10,6 +10,11 @@
 | Licence | MIT, Copyright (c) 2026 Lattymoy — the text is in `NOTICE` |
 | Upstream README | states that live development continues in a **private repository** |
 
+Lattymoy published this open-source client snapshot and is no longer part of
+the DFO project; **JaeTheBae** is the current lead developer of Daggerfall
+Online. The snapshot stays the pin: this document and `NOTICE` keep the
+attribution.
+
 Everything after this snapshot is unverifiable from here; a mechanic that
 behaves differently live is a re-pin, not a silent edit.
 

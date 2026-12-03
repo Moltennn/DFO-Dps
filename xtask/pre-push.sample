@@ -1,15 +1,18 @@
 #!/bin/sh
 # .git/hooks/pre-push - the DFO Forge pre-push gate, without Node.
 #
-# Install (once, by hand - this repository does not ship hooks):
+# Install (once, by hand - this repository does not ship hooks). The hook is a one-line wrapper that runs this file with
+# `sh`, so later edits to the sample apply without reinstalling and the sample itself needs no executable bit:
 #
-#   cp xtask/pre-push.sample "$(git rev-parse --git-path hooks/pre-push)"
+#   printf '#!/bin/sh\nexec sh "$(git rev-parse --show-toplevel)/xtask/pre-push.sample" "$@"\n' > "$(git rev-parse --git-path hooks/pre-push)"
 #   chmod +x "$(git rev-parse --git-path hooks/pre-push)"
 #
 # It runs `cargo xtask gate` from the WORKTREE BEING PUSHED, which is the whole gate: fmt, clippy, the
 # generated-table lock, the frozen sample and oracle MANIFESTs, the snapshot seal and coverage, and the suite one
 # process per test with the committed answers replayed and no Node on the tests' PATH. A failure prints the first
-# failing lines and refuses the push.
+# failing lines and refuses the push. A documentation-only push (every changed path matches `xtask/docs-only.paths`)
+# runs the cheap `cargo xtask docs` tier instead: the dist citation check, the two tests that read documentation and
+# the Markdown link check. The tier that ran is printed.
 #
 # The repository root comes from `git rev-parse --show-toplevel`, never from this file's own path: in a worktree the
 # hook file lives in the PRIMARY checkout's .git/hooks, so a path-derived root would gate another tree and could pass
@@ -19,6 +22,12 @@
 #   - a dirty working tree (the gate would test files that are not what is pushed);
 #   - any pushed commit that is not HEAD (the gate tests HEAD, not that commit).
 # The refs are read from stdin, which is git's `<local ref> <local sha> <remote ref> <remote sha>` list.
+#
+# A push whose every commit changes only paths matched by `xtask/docs-only.paths` (any `*.md`, `docs/**`, LICENSE, NOTICE,
+# THIRD-PARTY-NOTICES) is documentation only: it runs `cargo xtask docs`, the cheap tier that keeps the checks which read
+# documentation (the dist citations, the waivers, the third-party notices, the Markdown links), so a README edit does not
+# cost the whole suite. The tier is printed. A new branch (all-zero remote sha), a ref deletion, an unreadable diff (the
+# remote sha is not local) or any other doubt runs the full gate.
 #
 # The old hook ran `npm test` and `npm run -s vendor:verify` (with a green-stamp cache under a scratch directory).
 # Both commands go with the JavaScript: `npm test` is the JS suite and `vendor:verify` hashes `vendor/`. Replace that
@@ -52,16 +61,69 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "not inside a git work
 [ -d "$root/xtask" ] || fail "$root/xtask is missing; is this the DFO Forge repository?"
 
 # Every ref on stdin, before the gate runs: a commit git would push that is not HEAD is not what the gate measured.
+# The same pass decides the tier. A ref is documentation only when git can read its diff and every changed path matches a
+# line of `xtask/docs-only.paths`; a new branch (all-zero remote sha), a deletion, an empty diff, a remote sha this
+# checkout does not have, or any read error selects the full gate.
 head=$(git rev-parse HEAD 2>/dev/null) || fail "cannot resolve HEAD"
 zero=0000000000000000000000000000000000000000
+list="$root/xtask/docs-only.paths"
+[ -f "$list" ] || fail "$list is missing; is this the DFO Forge repository?"
+
+is_doc() {
+  while IFS= read -r entry; do
+    case "$entry" in
+      '' | '#'*) continue ;;
+    esac
+    # An unquoted pattern: the list's lines are shell globs (`*.md`, `docs/**`), and `case` does not expand the file
+    # system. In a `case` pattern `*` also crosses `/`, so `*.md` covers `docs/a/b.md`.
+    case "$1" in
+      $entry) return 0 ;;
+    esac
+  done < "$list"
+  return 1
+}
+
 other=""
+docs_only=1
+saw_ref=0
 while read -r _local_ref local_sha _remote_ref _remote_sha; do
   [ -n "${local_sha:-}" ] || continue
+  saw_ref=1
   # A deletion (all-zero local sha) sends no commit, so it has nothing for the gate to disagree with.
-  if [ "$local_sha" != "$zero" ] && [ "$local_sha" != "$head" ]; then
+  if [ "$local_sha" = "$zero" ]; then
+    docs_only=0
+    continue
+  fi
+  if [ "$local_sha" != "$head" ]; then
     other="$local_sha"
   fi
+  if [ "${_remote_sha:-}" = "$zero" ]; then
+    docs_only=0
+    continue
+  fi
+  if ! git cat-file -e "$_remote_sha^{commit}" 2>/dev/null; then
+    docs_only=0
+    continue
+  fi
+  # `--no-renames`: a rename is a delete plus an add, so moving `src/a.rs` to `LICENSE` still names the source file and
+  # runs the full gate (rename detection would print only the destination).
+  if ! names=$(git diff --name-only --no-renames "$_remote_sha..$local_sha" 2>/dev/null); then
+    docs_only=0
+    continue
+  fi
+  if [ -z "$names" ]; then
+    docs_only=0
+    continue
+  fi
+  # A here-doc, not a pipe: the loop must run in this shell for `docs_only` to stick.
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    is_doc "$name" || docs_only=0
+  done <<EOF
+$names
+EOF
 done
+[ "$saw_ref" = 1 ] || docs_only=0
 [ -z "$other" ] || fail "refusing: the push sends $other, which is not HEAD ($head). Check out that commit and push again."
 
 # A dirty tree means the gate would test something other than the pushed commit.
@@ -75,6 +137,17 @@ fi
 
 if ! command -v cargo >/dev/null 2>&1; then
   fail "cargo not found; install Rust 1.88+ (https://rustup.rs)"
+fi
+
+if [ "$docs_only" = 1 ]; then
+  echo "pre-push: documentation only: cargo xtask docs (from $root)"
+  if ( cd "$root" && cargo xtask docs </dev/null ); then
+    exit 0
+  fi
+  echo "" >&2
+  echo "pre-push: the docs tier failed; the push was refused." >&2
+  echo "pre-push: fix the failure, or bypass once with DFO_SKIP_PREPUSH=1 (say so when you do)." >&2
+  exit 1
 fi
 
 echo "pre-push: cargo xtask gate (from $root)"

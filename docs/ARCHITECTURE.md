@@ -6,7 +6,7 @@ DFO Forge is two Rust crates and a tooling crate:
 |---|---|
 | `dfo-core` | The rules: pure functions and small state machines, plain data in and numbers out. No file I/O, no clock, no ambient randomness. |
 | `dfo-forge` | The `dfo-forge` binary: argument parsing, save and spellbook reading, formatting, HTML pages and exit codes. Every number comes from `dfo-core`. |
-| `xtask` | `cargo xtask`: the gate, the snapshot recorder, the generated-table lock, the frozen-manifest tools, the dist pin check and the mutation tool. |
+| `xtask` | `cargo xtask`: the gate, the docs tier, the snapshot recorder, the generated-table lock, the frozen-manifest tools, the dist pin check and the mutation tool. |
 
 `Cargo.toml` at the root is the workspace; `Cargo.lock` is committed, so
 `cargo install --locked --path dfo-forge` is reproducible. `dfo-core` has no
@@ -78,6 +78,14 @@ lock, the frozen manifests and the snapshots' own integrity. `--quick` skips ten
 heavy suites by name (the run prints them); `--full` adds the opt-in
 `PLANNERS_SLOW` tier.
 
+A documentation-only change runs `cargo xtask docs` instead of the gate: the
+same `dist:` citation check, the two tests that read documentation
+(`ported_waivers`, `third_party_notices`) and a check that every relative link
+target in the Markdown exists. It takes seconds on a warm build. "Documentation
+only" means every changed path matches `xtask/docs-only.paths`; the pre-push
+hook and the CI tier job both read that one file, and anything unclear (a new
+branch, a force push, an empty diff) runs the full gate.
+
 ### The full-vector tier
 
 The frozen sample is a deterministic subset. The full generated set is not
@@ -130,6 +138,7 @@ per-test bytes.
 cargo xtask gate                # fmt, clippy, locks, manifests, snapshots, the whole suite (hermetic PATH)
 cargo xtask gate --quick        # the fast tier: ten heavy suites skipped by name
 cargo xtask gate --full         # plus the opt-in PLANNERS_SLOW tier
+cargo xtask docs                # the docs tier: dist citations, the two documentation tests, the Markdown links
 cargo xtask test <suite> [filter]   # build and run one tests/<suite>.rs, no gate steps
 cargo xtask bless [--only a,b] [--moved a,b::test --reason ID]   # re-record the CLI snapshots
 cargo xtask snapshots check     # the same pass, writing nothing

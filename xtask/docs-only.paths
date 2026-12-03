@@ -1,0 +1,17 @@
+# Documentation-only paths: a change that touches nothing outside this list runs `cargo xtask docs` (the cheap docs
+# tier), not the whole gate. Read by `xtask/pre-push.sample` and .github/workflows/ci.yml, so the two cannot drift.
+#
+# One pattern per line, shell `case` syntax: `*` matches any run of characters (including `/`), `?` one character.
+# Comments and blank lines are ignored. A line must match the WHOLE path.
+#
+# Why these are safe for the docs tier, and not nothing:
+#   *.md                 `cargo xtask docs` reruns the `dist:` citation check (`dfo-core/tests/ported_dist_pins.rs`),
+#                        which reads every Markdown file in the repo; docs/WAIVERS.md is asserted by ported_waivers.
+#   docs/**              the same scan and the Markdown link check over the docs tree (the badge svg is a link target).
+#   THIRD-PARTY-NOTICES  dfo-forge/tests/third_party_notices.rs compares it with the Cargo.lock runtime closure.
+#   LICENSE, NOTICE      no test reads them (release.yml copies them verbatim), and the link check proves they exist.
+*.md
+docs/**
+LICENSE
+NOTICE
+THIRD-PARTY-NOTICES

@@ -4,6 +4,8 @@ This is the short version of what the numbers mean and where they come from.
 The source is the open-source DFO Online client at
 `Lattymoy/daggerfall-js-source` (MIT), snapshot `a3eb1605…` (2026-11-02),
 plus Daggerfall Unity's `FormulaHelper.cs` (MIT, Daggerfall Workshop).
+Lattymoy published that client snapshot and is no longer part of the DFO
+project; **JaeTheBae** is Daggerfall Online's current lead developer.
 
 Source paths in this file are provenance citations; see
 [`SOURCES.md`](SOURCES.md), "How citations resolve". The Rust code that carries

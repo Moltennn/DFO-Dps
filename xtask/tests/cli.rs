@@ -352,6 +352,83 @@ fn the_gate_clears_every_inherited_tier_variable() {
     assert_eq!(line, "vectors: the committed frozen sample (tests/frozen)");
 }
 
+/// The docs-only list is read, not copied: CI's tier job and the pre-push hook both parse `xtask/docs-only.paths`, so a
+/// new pattern needs one edit. This fails if CI ever reintroduces a second, hand-written copy.
+#[test]
+fn ci_reads_the_docs_only_list_instead_of_copying_it() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let patterns = xtask::docs::documentation_paths(&root).expect("docs-only.paths");
+    assert!(
+        patterns.iter().any(|p| p == "*.md"),
+        "every .md file must be documentation only (the dist scan reads them): {patterns:?}"
+    );
+    assert!(
+        patterns.iter().any(|p| p == "docs/**"),
+        "the docs tree must be documentation only: {patterns:?}"
+    );
+    assert!(
+        xtask::docs::is_documentation_path(&patterns, "README.md"),
+        "README.md must be documentation only"
+    );
+    assert!(
+        !xtask::docs::is_documentation_path(&patterns, "dfo-core/src/lib.rs"),
+        "a Rust source is never documentation only"
+    );
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
+    assert!(
+        ci.contains("xtask/docs-only.paths"),
+        "ci.yml must read xtask/docs-only.paths for its tier decision"
+    );
+    // A `paths-ignore` block would be a second copy of the list that nothing compares any more.
+    assert!(
+        !ci.contains("paths-ignore:"),
+        "ci.yml must not carry a paths-ignore list beside xtask/docs-only.paths"
+    );
+}
+
+/// `*` and `?` are the whole grammar, and `*` crosses a `/` (shell `case` patterns, not pathname expansion):
+/// `docs/**` and `docs/*.svg` both cover `docs/a/b.md`-style paths. The test says so, so a future pattern author cannot
+/// assume `*.md` is a single segment.
+#[test]
+fn the_documentation_path_patterns_match_like_shell_case() {
+    use xtask::docs::matches;
+    assert!(matches("*.md", "README.md"));
+    assert!(matches("*.md", "docs/a/b.md"));
+    assert!(!matches("*.md", "src/a.rs"));
+    assert!(matches("docs/**", "docs/a/b.md"));
+    assert!(matches("docs/**", "docs/"));
+    assert!(!matches("docs/**", "docs.md"));
+    assert!(matches("docs/*.svg", "docs/badge-license-mit.svg"));
+    // `*` crosses `/` in a shell `case` pattern, unlike a pathname glob.
+    assert!(matches("docs/*.svg", "docs/a/b.svg"));
+    assert!(matches("LICENSE", "LICENSE"));
+    assert!(!matches("LICENSE", "LICENSE2"));
+    assert!(matches("a?c", "abc"));
+    assert!(!matches("a?c", "ac"));
+}
+
+/// The docs tier end to end. Ignored here so a plain `cargo test -p xtask` stays fast; run it with
+/// `cargo test -p xtask --test cli -- --ignored the_docs_tier_passes`, or just `cargo xtask docs`.
+#[test]
+#[ignore]
+fn the_docs_tier_passes() {
+    let (ok, text) = xtask(&["docs"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("docs tier passed"), "{text}");
+    assert!(text.contains("dist citations"), "{text}");
+    assert!(text.contains("test ported_waivers"), "{text}");
+    assert!(text.contains("test third_party_notices"), "{text}");
+    assert!(text.contains("Markdown links"), "{text}");
+}
+
+/// A stray argument is refused, like every other command.
+#[test]
+fn the_docs_tier_refuses_an_unknown_option() {
+    let (ok, text) = xtask(&["docs", "--live"]);
+    assert!(!ok, "{text}");
+    assert!(text.contains("unknown option --live"), "{text}");
+}
+
 fn snapshots_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
