@@ -520,6 +520,11 @@ fn edits_never_mutate_the_input() {
 fn the_caveats_still_ride_along() {
     let book = Spellbook::default();
     let report: Report = evaluate(&theory_build(), &options(&book)).unwrap();
+    // A theory build carries its career; a build without one carries the `CareerUnknown` caveat.
+    assert!(!report.caveats.contains(&Caveat::CareerUnknown));
+    let mut no_career = theory_build();
+    no_career.character.career = None;
+    let report = evaluate(&no_career, &options(&book)).unwrap();
     assert!(report.caveats.contains(&Caveat::CareerUnknown));
 }
 

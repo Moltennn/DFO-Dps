@@ -18,12 +18,10 @@ use crate::build::{
     Build, CareerField, CareerRecord, CharacterSpec, Enchantment, FirmamentSpec, Gear, Gender,
     ItemSpec, Line, Origin, Param, RaceId, Rarity, SavedVitals, Sky, Slot,
 };
-use crate::firmament_law::Tree;
 use crate::forge::{decode_saved_firmament, SavedFirmament};
 use crate::model_blow::DEFAULT_GAME_BUILD;
-use crate::scenario::{GameBuild, ScenarioSpec};
-use crate::sidebar::Fact;
-use crate::value::Value::{self, Arr, Bool, Null, Num, Obj, Str, Undefined};
+use crate::scenario::ScenarioSpec;
+use crate::value::Value::{self, Arr, Bool, Num, Obj, Str, Undefined};
 
 /// Options for [`import_save`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +101,7 @@ pub fn import_save(save: &Value, opts: &ImportOpts) -> Result<Imported, ImportFa
 
     let mut report = ImportReport::default();
     dropped(&mut report, opts, save);
+    warn_mods_rediff(&ch, save, &mut report);
 
     let character = import_character(save, &ch, &facts, opts)?;
     let (gear, pieces) = import_gear(&ch, &mut report);
@@ -128,14 +127,20 @@ pub fn import_save(save: &Value, opts: &ImportOpts) -> Result<Imported, ImportFa
         Vec::new()
     };
 
-    // The hand layout follows what is worn: an off-hand piece prices as a dual build, else the main hand alone.
+    // The hand layout follows what is worn: an off-hand *weapon* prices as a dual build (the same test
+    // `character_from_save` uses for `offWeapon`: `group === 'Weapons'`), else the main hand alone — a shield in
+    // the left hand stays `Hands::Main`.
     let mut scenario = ScenarioSpec::theory();
-    if gear.slots.contains_key(&Slot::left_hand()) {
+    if gear.slots.get(&Slot::left_hand()).is_some_and(|item| {
+        crate::forge_gear::item_group(f64::from(item.template)) == Some("Weapons")
+    }) {
         scenario.hands = crate::scenario::Hands::Dual;
     }
 
     let build = Build {
-        name: crate::save::character_label(&ch),
+        // A character's label does not travel with typed data: the build's name stays empty until the user types
+        // one, so a share code made from an import carries no save's character name.
+        name: String::new(),
         notes: String::new(),
         character,
         gear,
@@ -177,6 +182,66 @@ fn dropped(report: &mut ImportReport, opts: &ImportOpts, save: &Value) {
     report
         .dropped
         .push(format!("the game build (set to {DEFAULT_GAME_BUILD})"));
+    // Imprints are a Forge concept no save carries; list them when a worn weapon names any (an unusual record).
+    let has_imprints = save
+        .get("items")
+        .items()
+        .iter()
+        .any(|it| it.get("imprints").truthy());
+    push_if(
+        report,
+        "weapon imprints (a Forge concept a save does not carry)",
+        has_imprints,
+    );
+}
+
+/// Compare the save's carried `_mods` with the re-folded gear channels and warn when they differ, naming the
+/// keys. A live save is rebuilt from `equipSlots`; an offline save's `_mods` is re-folded from `items`.
+fn warn_mods_rediff(ch: &Value, save: &Value, report: &mut ImportReport) {
+    let carried = save.get("_mods");
+    if !carried.truthy() {
+        return;
+    }
+    let refolded = ch.get("_mods");
+    for channel in ["stats", "skills"] {
+        let saved = carried.get(channel);
+        let ours = refolded.get(channel);
+        let mut differing = Vec::new();
+        collect_diff_keys(saved, ours, "", &mut differing);
+        if !differing.is_empty() {
+            report.warnings.push(format!(
+                "_mods.{channel} re-folded from gear differs from the save at: {}",
+                differing.join(", ")
+            ));
+        }
+    }
+}
+
+fn collect_diff_keys(a: &Value, b: &Value, prefix: &str, out: &mut Vec<String>) {
+    match (a, b) {
+        (Obj(_), Obj(_)) => {
+            for (key, value) in a.entries() {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                collect_diff_keys(value, b.get(key), &path, out);
+            }
+        }
+        _ => {
+            if a.strict_eq(b) {
+                return;
+            }
+            if a.truthy() || b.truthy() {
+                out.push(if prefix.is_empty() {
+                    "?".to_owned()
+                } else {
+                    prefix.to_owned()
+                });
+            }
+        }
+    }
 }
 
 fn push_if(report: &mut ImportReport, what: &str, present: bool) {
@@ -339,6 +404,7 @@ fn import_stash(ch: &Value) -> Vec<ItemSpec> {
 /// Lift a worn record into an `ItemSpec` with `origin: Imported`. A field the game did not write is left at its
 /// default; nothing is guessed.
 fn lift_item(record: &Value, report: &mut ImportReport) -> ItemSpec {
+    let name = record.get("name").as_str().unwrap_or("a piece");
     let template = record.get("templateIndex").finite_or(0.0) as u16;
     let material = record.get("material").finite_or(0.0) as u16;
     let record_id = record.get("legendary").as_str().map(str::to_owned);
@@ -349,11 +415,26 @@ fn lift_item(record: &Value, report: &mut ImportReport) -> ItemSpec {
             Some("magic") => Rarity::Magic,
             Some("rare") => Rarity::Rare,
             Some("legendary") => Rarity::Legendary,
-            _ => match record.get("affixes").items().len() {
-                0 => Rarity::Common,
-                1..=2 => Rarity::Magic,
-                _ => Rarity::Rare,
-            },
+            Some("common") => Rarity::Common,
+            _ => {
+                // The save gives no rarity: infer it from the affix count the game's own tables use, and say so —
+                // a guess is a warning, never a silent choice.
+                let inferred = match record.get("affixes").items().len() {
+                    0 => Rarity::Common,
+                    1..=2 => Rarity::Magic,
+                    _ => Rarity::Rare,
+                };
+                report.warnings.push(format!(
+                    "{name}: no rarity in the save, inferred {}",
+                    match inferred {
+                        Rarity::Common => "common",
+                        Rarity::Magic => "magic",
+                        Rarity::Rare => "rare",
+                        Rarity::Legendary => "legendary",
+                    }
+                ));
+                inferred
+            }
         }
     };
     let mut lines = Vec::new();
@@ -361,8 +442,7 @@ fn lift_item(record: &Value, report: &mut ImportReport) -> ItemSpec {
         if !crate::loot::valid_affix(affix) {
             // An affix out of the registry is dropped with a warning: the piece is still priced from the rest.
             report.warnings.push(format!(
-                "{}: dropped an affix the registry does not name",
-                record.get("name").as_str().unwrap_or("a piece")
+                "{name}: dropped an affix the registry does not name"
             ));
             continue;
         }
@@ -450,43 +530,5 @@ fn default_preset(gear: &Gear) -> String {
     .to_owned()
 }
 
-/// The character's typed vitals, for a caller that wants just the maxima (the import report's own fields).
-pub fn vitals_of(save: &Value, opts: &ImportOpts) -> Option<SavedVitals> {
-    if !matches!(save, Obj(_)) {
-        return None;
-    }
-    let save_opts = {
-        let mut out = Obj(vec![]);
-        out.set("online", Bool(opts.online));
-        out.set("martialPath", Null);
-        out
-    };
-    let ch = crate::save::character_from_save(save, &save_opts);
-    let facts = crate::sidebar::import_save(save, &ch);
-    Some(SavedVitals {
-        max_health: facts.max_health,
-        max_magicka: facts.max_magicka,
-        health: facts.health,
-        magicka: facts.magicka,
-        spell_point_bitfield: facts.spell_point_bitfield,
-        hit_points_per_level: facts.hit_points_per_level,
-    })
-}
-
 /// Re-exported so a caller can read the Firmament decision without importing `forge`.
 pub use crate::forge::SavedFirmament as FirmamentRead;
-
-/// The typed scenario an import starts from (the CLI's default), exposed so a test can name it.
-pub fn scenario_of_import() -> ScenarioSpec {
-    ScenarioSpec::theory()
-}
-
-/// A convenience used by the parity test: the exact `Fact` set the import produced (so a test can compare it to
-/// the save's own `character_from_save`).
-pub fn facts_for_test(imported: &Imported) -> SavedVitals {
-    imported.build.character.vitals.clone()
-}
-
-// Silence unused warnings for imports kept for the doc links.
-#[allow(dead_code)]
-fn _unused(_: Tree, _: GameBuild, _: Fact) {}

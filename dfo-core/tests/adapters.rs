@@ -1,4 +1,5 @@
-//! Background adapters over a `Build`: each equals the CLI's own planner call for the same character and scenario.
+//! Background adapters over a `Build`: each equals the CLI's own planner call for the same character and scenario,
+//! and each result changes when the build changes.
 
 use dfo_core::adapters;
 use dfo_core::build::{Build, CharacterSpec, FirmamentSpec, Gear, ItemSpec, Rarity, Slot};
@@ -35,9 +36,10 @@ fn obj<const N: usize>(pairs: [(&str, Value); N]) -> Value {
     out
 }
 
-/// `marginals` over the build equals the raw call with the same character/scenario.
+/// `marginals` over the build equals the raw call with the same character/scenario, and changes when the
+/// character's stats change.
 #[test]
-fn marginals_matches_the_raw_call() {
+fn marginals_matches_the_raw_call_and_tracks_the_build() {
     let book = Spellbook::default();
     let build = theory_build();
     let ch = dfo_core::build::to_character(&build).unwrap();
@@ -46,6 +48,22 @@ fn marginals_matches_the_raw_call() {
     let want = dfo_core::analyze::marginals(&ch, &baseline, &scenario, &book);
     let got = adapters::marginals(&build, &book).expect("the build prices");
     assert_eq!(dfo_core::value::write(&got), dfo_core::value::write(&want));
+
+    // A different weapon changes the marginals (the weapon-skill row and the base it measures against).
+    let mut other = build.clone();
+    other.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec {
+            condition: Some((100.0, 100.0)),
+            ..ItemSpec::minted(118, 9, Rarity::Common, vec![])
+        },
+    );
+    let changed = adapters::marginals(&other, &book).unwrap();
+    assert_ne!(
+        dfo_core::value::write(&got),
+        dfo_core::value::write(&changed),
+        "marginals follows the build"
+    );
 }
 
 #[test]
@@ -59,40 +77,81 @@ fn rank_weapons_matches_the_raw_call() {
     assert_eq!(dfo_core::value::write(&got), dfo_core::value::write(&want));
 }
 
-/// `legal_gear` and `rank_all` share the max-profile frontier. The adapter refuses an unpriceable build up front,
-/// then delegates; the raw call is the same planner. `legal_gear` is the cheapest to run.
+/// `legal_gear` prices the build's main-hand template under its game build, and changes when the template does.
 #[test]
-fn legal_gear_matches_the_raw_call() {
+fn legal_gear_derives_the_weapon_from_the_build() {
     let book = Spellbook::default();
     let build = theory_build();
-    let opts = obj([("metric", Value::Str("uncapped".to_owned()))]);
+    let extra = obj([("metric", Value::Str("uncapped".to_owned()))]);
+    // The build's main hand is a 123 longblade; the planner's own default is also 123, so compare the two paths
+    // by passing the same weapon through the raw call.
     let mut a = Profiles::new(&book);
-    let mut b = Profiles::new(&book);
-    let want = a
-        .legal_gear(&Num(123.0), &opts)
+    let raw = a
+        .legal_gear(
+            &Num(123.0),
+            &obj([("metric", Value::Str("uncapped".to_owned()))]),
+        )
         .expect("a legal longblade frontier");
-    let got = adapters::legal_gear(&build, 123, &opts, &mut b).expect("the adapter answers");
-    assert_eq!(dfo_core::value::write(&got), dfo_core::value::write(&want));
+    let mut b = Profiles::new(&book);
+    let got = adapters::legal_gear(&build, &extra, &mut b).expect("the adapter answers");
+    assert_eq!(dfo_core::value::write(&got), dfo_core::value::write(&raw));
+
+    // A build whose main hand is a different weapon answers a different plan.
+    let mut other = build.clone();
+    other.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec {
+            condition: Some((100.0, 100.0)),
+            ..ItemSpec::minted(122, 9, Rarity::Common, vec![])
+        },
+    );
+    let mut c = Profiles::new(&book);
+    let changed = adapters::legal_gear(&other, &extra, &mut c).unwrap();
+    assert_ne!(
+        dfo_core::value::write(&got),
+        dfo_core::value::write(&changed),
+        "legal_gear follows the build's weapon"
+    );
 }
 
-/// `plan_enchants_with` delegates to the same planner with the caller's own opts.
+/// `plan_enchants_with` derives the weapon, target and game build from the build, with the caller's knobs on top.
 #[test]
-fn plan_enchants_matches_the_raw_call() {
+fn plan_enchants_derives_from_the_build() {
     let book = Spellbook::default();
     let build = theory_build();
-    let opts = obj([
-        ("pieces", Value::Arr(vec![])),
-        ("soulGem", Value::Bool(false)),
-    ]);
+    let extra = obj([("soulGem", Value::Bool(false))]);
+    // The adapter supplies weapon=123, gameBuild=14631, target from the scenario.
     let mut profiles = Profiles::new(&book);
-    // An empty piece list is the planner's own "nothing to plan" answer; both paths see it the same way.
-    let want = dfo_core::enchant_plan::plan_enchants_with(&opts, &mut profiles);
-    let got = adapters::plan_enchants_with(&build, &opts, &mut Profiles::new(&book));
-    match (want, got) {
-        (Err(a), Err(dfo_core::build::Fault::Target(b))) => assert_eq!(a, b),
-        (Ok(a), Ok(b)) => assert_eq!(dfo_core::value::write(&a), dfo_core::value::write(&b)),
-        (a, b) => panic!("the two paths disagree: {a:?} vs {b:?}"),
+    let got =
+        adapters::plan_enchants_with(&build, &extra, &mut profiles).expect("the plan answers");
+    // The raw planner with the same derived opts answers the same.
+    let raw_opts = adapters::planner_opts(&build, &extra);
+    let mut raw_profiles = Profiles::new(&book);
+    let raw = dfo_core::enchant_plan::plan_enchants_with(&raw_opts, &mut raw_profiles);
+    match raw {
+        Ok(raw) => assert_eq!(
+            dfo_core::value::write(&got),
+            dfo_core::value::write(&raw),
+            "the adapter plans like the raw call"
+        ),
+        Err(why) => panic!("the raw plan failed: {why}"),
     }
+    // A build whose weapon differs answers a different plan.
+    let mut other = build.clone();
+    other.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec {
+            condition: Some((100.0, 100.0)),
+            ..ItemSpec::minted(117, 9, Rarity::Common, vec![])
+        },
+    );
+    let mut other_profiles = Profiles::new(&book);
+    let changed = adapters::plan_enchants_with(&other, &extra, &mut other_profiles).unwrap();
+    assert_ne!(
+        dfo_core::value::write(&got),
+        dfo_core::value::write(&changed),
+        "plan_enchants follows the build's weapon"
+    );
 }
 
 #[test]
@@ -126,10 +185,10 @@ fn timing_bench_prints_adapter_costs() {
         started.elapsed().as_secs_f64() * 1000.0
     );
 
-    let opts = obj([("metric", Value::Str("uncapped".to_owned()))]);
+    let extra = obj([("metric", Value::Str("uncapped".to_owned()))]);
     let mut profiles = Profiles::new(&book);
     let started = Instant::now();
-    let _ = adapters::legal_gear(&build, 123, &opts, &mut profiles).unwrap();
+    let _ = adapters::legal_gear(&build, &extra, &mut profiles).unwrap();
     println!(
         "legal_gear: {:.1} ms",
         started.elapsed().as_secs_f64() * 1000.0

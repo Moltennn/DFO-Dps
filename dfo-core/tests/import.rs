@@ -4,9 +4,11 @@
 //! The fixture shapes are the ones `dfo-forge/tests/saves.rs` writes (offline `items[].equipSlot` and live
 //! `equipSlots`); never a real save.
 
-use dfo_core::build::{to_character, validate, Build, Origin, Severity, Sky, Slot};
+use dfo_core::build::{to_character, to_scenario, validate, Build, Origin, Severity, Sky, Slot};
 use dfo_core::import::{import_save, ImportOpts};
 use dfo_core::save::character_from_save;
+use dfo_core::scenario::{scenario_of, Hands, ScenarioSpec};
+use dfo_core::spells::Spellbook;
 use dfo_core::value::Value::{self, Bool, Null, Num, Obj, Str, Undefined};
 
 fn s(text: &str) -> Value {
@@ -47,6 +49,40 @@ fn weapon(template: f64, material: f64, slot: f64, name: &str) -> Value {
         ("material", Num(material)),
         ("currentCondition", Num(100.0)),
         ("maxCondition", Num(100.0)),
+    ])
+}
+
+/// A sword-and-shield save: a one-handed long sword in the main hand and a shield in the left.
+fn sword_and_shield_save() -> Value {
+    let shield = obj([
+        ("group", s("Armor")),
+        ("templateIndex", Num(109.0)),
+        ("equipSlot", Num(21.0)),
+        ("name", s("Iron Shield")),
+        ("material", Num(0.0)),
+        ("currentCondition", Num(100.0)),
+        ("maxCondition", Num(100.0)),
+    ]);
+    obj([
+        ("name", s("Sword and Board")),
+        ("level", Num(20.0)),
+        ("raceId", Num(1.0)),
+        ("race", s("Breton")),
+        ("gender", s("female")),
+        ("reflexes", Num(2.0)),
+        ("health", Num(90.0)),
+        ("maxHealth", Num(120.0)),
+        ("magicka", Num(30.0)),
+        ("maxMagicka", Num(80.0)),
+        ("stats", stats_of(50.0)),
+        ("skills", skills_of(40.0)),
+        ("masterSkills", Bool(true)),
+        ("masteredSkills", Value::Arr(vec![Num(11.0), Num(29.0)])),
+        ("martialPath", s("blademaster")),
+        (
+            "items",
+            Value::Arr(vec![weapon(118.0, 9.0, 19.0, "Iron Longsword"), shield]),
+        ),
     ])
 }
 
@@ -244,6 +280,52 @@ fn model_fields(ch: &Value) -> Value {
     out
 }
 
+/// Review finding 1: a sword-and-shield save imports as `Hands::Main` and prices exactly like the CLI default
+/// (`character_from_save` + `scenarioOf(ScenarioSpec::theory())`): the priced card and scenario match.
+///
+/// The card's embedded raw item records (`weapon`/`offWeapon`/`wraps`) are excluded: those are the save's own
+/// record vs our re-minted one, which differ in key order but not in any battle-read value. Every number the
+/// model computes stays compared.
+fn priced_card(card: &Value) -> Value {
+    let mut out = Obj(vec![]);
+    for (key, value) in card.entries() {
+        if !matches!(key.as_str(), "weapon" | "offWeapon" | "wraps") {
+            out.set(key, value.clone());
+        }
+    }
+    out
+}
+
+#[test]
+fn a_sword_and_shield_save_prices_like_the_cli_default() {
+    let book = Spellbook::default();
+    let save = sword_and_shield_save();
+    let imported = import_save(&save, &ImportOpts::default()).expect("the save imports");
+    assert_eq!(imported.build.scenario.hands, Hands::Main);
+
+    // Our path: mint the build and its scenario, then analyze.
+    let ours_ch = to_character(&imported.build).expect("the imported build prices");
+    let ours_scenario = to_scenario(&imported.build, &ours_ch).expect("the scenario builds");
+
+    // The CLI default: the save's own character and the theory scenario.
+    let theirs_ch = character_from_save(&save, &save_opts());
+    let theirs_scenario =
+        scenario_of(&ScenarioSpec::theory(), &theirs_ch).expect("the theory scenario");
+
+    let ours = dfo_core::analyze::analyze(&ours_ch, &ours_scenario, &book).to_value();
+    let theirs = dfo_core::analyze::analyze(&theirs_ch, &theirs_scenario, &book).to_value();
+    assert_eq!(
+        dfo_core::value::write(&ours_scenario),
+        dfo_core::value::write(&theirs_scenario),
+        "the scenario matches"
+    );
+    assert_eq!(
+        dfo_core::value::write(&priced_card(&ours)),
+        dfo_core::value::write(&priced_card(&theirs)),
+        "a sword-and-shield import prices exactly like the CLI default"
+    );
+}
+
 #[test]
 fn offline_import_parity() {
     let save = offline_save();
@@ -403,4 +485,65 @@ fn import_does_not_retain_the_save_bytes() {
     // The build holds no `Value` of the document; it is all typed data.
     let _: &Build = &imported.build;
     assert!(imported.build.notes.is_empty());
+}
+
+/// Review finding 5: the character's own name does not travel into the build (so a share code made from an
+/// import carries no save's name until the user types one).
+#[test]
+fn the_build_name_stays_empty() {
+    let imported = import_save(&offline_save(), &ImportOpts::default()).unwrap();
+    assert_eq!(imported.build.name, "");
+}
+
+/// Review finding 5: a carried `_mods` that differs from the re-fold is warned with the differing keys.
+#[test]
+fn a_differing_mods_refold_is_warned() {
+    let save = live_save();
+    // The live fixture's `_mods.skills.29` is 3; the re-fold from the katana's `skill` affix (param 29, value 7)
+    // gives 7, so the warning names `skills.29`.
+    let imported = import_save(&save, &ImportOpts::default()).unwrap();
+    let warnings = imported.report.warnings.join("\n");
+    assert!(
+        warnings.contains("_mods.skills") && warnings.contains("29"),
+        "the report names the differing skill key: {warnings}"
+    );
+}
+
+/// Review finding 5: a piece with no rarity in the save warns about the inference.
+#[test]
+fn an_inferred_rarity_is_warned() {
+    // The offline fixture's weapons carry no `rarity`; the import infers one and says so.
+    let imported = import_save(&offline_save(), &ImportOpts::default()).unwrap();
+    assert!(
+        imported
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("no rarity in the save, inferred")),
+        "an inferred rarity warns: {:?}",
+        imported.report.warnings
+    );
+}
+
+/// Review finding 5: imprints a worn weapon names are listed in `dropped`.
+#[test]
+fn imprints_are_listed_as_dropped() {
+    let mut save = offline_save();
+    let items = save.get("items").items().to_vec();
+    let mut with_imprint = items[0].clone();
+    with_imprint.set("imprints", Value::Arr(vec![s("wyrmbane")]));
+    let mut list = items;
+    list[0] = with_imprint;
+    save.set("items", Value::Arr(list));
+    // `character_from_save` carries the item through; a save with imprints lists them as dropped.
+    let imported = import_save(&save, &ImportOpts::default()).unwrap();
+    assert!(
+        imported
+            .report
+            .dropped
+            .iter()
+            .any(|d| d.contains("imprints")),
+        "imprints are listed as dropped: {:?}",
+        imported.report.dropped
+    );
 }

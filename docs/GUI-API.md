@@ -204,7 +204,8 @@ pub fn decode(code: &str) -> Result<Build, ShareFault>;
 (deflate) is reserved and must be 0.
 
 **The name travels; notes and the stash do not.** `Build::name` is the user's own label and is shared on
-purpose, so a pasted code arrives with the build's name. `notes` is a file-only scratchpad and `stash` is the
+purpose, so a pasted code arrives with the build's name — and an imported build's name is empty until the user
+types one, so a code never carries a save's character name. `notes` is a file-only scratchpad and `stash` is the
 file-only bag for item comparison, so neither is in the code. `encode` writes the canonical build
 (`build::canonical`), so `-0`, an unsorted `mastered` list and trailing empty sockets share one code, and it
 refuses whatever `decode` would (an over-256-byte text, a count past its limit, a payload over 4 KiB).
@@ -222,7 +223,7 @@ design's 700-character hard target holds.
 ## 6. The build file (`dfo_buildfile`, a separate crate)
 
 ```rust
-pub fn write_build(b: &Build) -> String;
+pub fn write_build(b: &Build) -> Result<String, FileFault>;
 pub fn read_build(text: &str) -> Result<Build, FileFault>;
 pub enum FileFault { NotJson, WrongFormat, TooLarge, NewerVersion { found, supported }, UnsupportedVersion(u32),
                      Schema(String, String), Invalid(Vec<Issue>) }
@@ -230,11 +231,16 @@ pub enum FileFault { NotJson, WrongFormat, TooLarge, NewerVersion { found, suppo
 
 The document is `{ "format": "dfo-forge-build", "version": 1, "build": { .. } }`, written pretty with 2-space
 indent, LF, a trailing newline, and integral numbers without `.0` (a `num` serializer prints `45`, not `45.0`).
-Keys follow struct declaration order; unknown fields are refused; a file over 1 MiB is `TooLarge`; the version
-is checked before the body, and a newer file is `NewerVersion` (never guessed). `write_build` canonicalizes
-first, so `read_build` then `write_build` is byte-identical. Only `v0 → v1` exists in tests, to prove the
-migration chain runs; the released reader accepts `1..=BUILD_VERSION` and always writes the latest. This crate
-is the only place `serde` runs on a build; `dfo-core` stays std-only.
+Keys follow struct declaration order; unknown fields are refused; a file over 1 MiB is `TooLarge`. The header is
+read as a plain JSON value and checked by hand first, so a newer version is `NewerVersion` by number even when
+its body has fields this reader does not know; then the body is read. **Every unknown value is refused, not
+defaulted**: `gender`, `rarity`, `origin`, `core`, `gameBuild`, `swing`, `hands`, the reference preset, the
+encounter id, every trait, every affix kind and every career field map onto `Schema(path, message)`, and the
+stats (8) and skills (35) are fixed-length arrays whose wrong length is a `Schema` error. `write_build`
+canonicalizes first, so `read_build` then `write_build` is byte-identical, and it refuses a non-finite number
+(JSON cannot represent `NaN`/`inf`). Migrations are a loop of `vN → vN+1` steps; only `v0 → v1` exists (in
+tests), but it runs through the same loop a real step would. This crate is the only place `serde` runs on a
+build; `dfo-core` stays std-only.
 
 ## 7. Import from a save (`dfo_core::import`)
 
@@ -247,13 +253,21 @@ pub struct ImportReport { pub dropped: Vec<String>, pub warnings: Vec<String>, p
 
 The import is read-only and one-way. It calls `save::character_from_save` (the CLI's own normalization), lifts
 each worn record into an `ItemSpec` with `origin: Imported`, and drops the document. **Parity is the
-acceptance test:** `to_character(import(save))` equals `character_from_save(save)` on the model-read fields,
-for the fixture shapes (offline `items[].equipSlot` and live `equipSlots`). A piece the strict builder would
-refuse still imports and prices, with a warning. `ImportReport::dropped` names what the build cannot carry:
-active effects (the build prices the permanent character, Q3), spells, the unworn bag unless `stash`, the
-carried `_mods` (re-folded from gear), item fields no battle reads, slot/file metadata, the Firmament when the
-save has no allocation (`Sky::Unknown`), Renown, and the game build (set to the default). The hand layout
-follows what is worn: an off hand prices as `Hands::Dual`, else `Hands::Main`.
+acceptance test:** the priced card and scenario of `import(save)` equal `character_from_save(save)` priced at the
+theory scenario, for the fixture shapes (offline `items[].equipSlot`, live `equipSlots`, sword-and-shield). A
+piece the strict builder would refuse still imports and prices, with a warning. `ImportReport::dropped` names
+what the build cannot carry: active effects (the build prices the permanent character, Q3), spells, the unworn
+bag unless `stash`, the carried `_mods` (re-folded from gear), item fields no battle reads, slot/file metadata,
+the Firmament when the save has no allocation (`Sky::Unknown`), Renown, imprints a worn weapon names, and the
+game build (set to the default). `ImportReport::warnings` notes a re-folded `_mods` that differs from the save
+(with the differing keys), and a piece whose rarity the save omitted (inferred from its affix count).
+
+**The imported build's name is empty.** A save's character name does not travel with the typed build — the user
+types one if they want it — so a share code made from an import carries no one else's name.
+
+The hand layout follows what is worn: an off-hand *weapon* (`group == "Weapons"`, the same test
+`character_from_save` uses for `offWeapon`) prices as `Hands::Dual`; a shield or other left-hand piece keeps
+`Hands::Main`, so a sword-and-shield save prices exactly like the CLI default.
 
 ## 8. Sidebar in the report
 
@@ -269,13 +283,17 @@ marginals(&Build, &Spellbook) -> Result<Value, Fault>;
 rank_weapons(&Build, top: f64, &Spellbook) -> Result<Value, Fault>;
 rank_all(&Build, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
 plan_enchants_with(&Build, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
-legal_gear(&Build, template: u16, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
+legal_gear(&Build, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
 shortlist_loadouts(&Build, &ShortlistOpts, &Spellbook) -> Result<Value, Fault>;
+pub fn planner_opts(&Build, &Value) -> Value; // the options an adapter derives, with the caller's knobs on top
 ```
 
-Each mints the build's character and scenario (`Prepared::new`, which validates first), then calls the existing
-planner, so a build equal to the CLI's character yields the CLI's numbers (`tests/adapters.rs` compares the
-Value bytes). These are the SLOW tier: the design puts them behind an explicit "Run", never on the edit path.
+Each adapter derives the planner's own options from the build — the main-hand weapon template, the scenario's
+target and game build — with the caller's knobs laid on top (`planner_opts`), validates first (`Prepared::new`),
+then calls the existing planner inside `fault::guard`, so a planner panic is a `Fault::Core` the caller drops
+its state for. A build equal to the CLI's character yields the CLI's numbers, and a changed build changes the
+result (`tests/adapters.rs`). These are the SLOW tier: the design puts them behind an explicit "Run", never on
+the edit path.
 
 ## Decisions this layer follows
 

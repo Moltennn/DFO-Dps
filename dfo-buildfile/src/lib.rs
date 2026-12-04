@@ -158,79 +158,203 @@ struct Document<T> {
     build: T,
 }
 
-/// Write a build as the latest file, canonicalized, pretty 2-space, LF, trailing newline.
-pub fn write_build(build: &Build) -> String {
+/// Write a build as the latest file, canonicalized, pretty 2-space, LF, trailing newline. Refuses a build with a
+/// non-finite number (which JSON cannot represent), before any bytes are produced.
+pub fn write_build(build: &Build) -> Result<String, FileFault> {
     let canonical = dfo_core::build::canonical(build);
+    if let Some(path) = first_non_finite(&canonical) {
+        return Err(FileFault::Schema(
+            path,
+            "a number must be finite to be written".to_owned(),
+        ));
+    }
     let document = Document {
         format: FORMAT.to_owned(),
         version: BUILD_VERSION,
         build: BuildDto::from_build(&canonical),
     };
-    let mut out = serde_json::to_string_pretty(&document).expect("a build DTO always serializes");
+    let mut out = serde_json::to_string_pretty(&document)
+        .map_err(|e| FileFault::Schema(String::new(), e.to_string()))?;
     out.push('\n');
-    out
+    Ok(out)
 }
 
-/// Read a build file: version check first, then the body, then `validate`.
+/// The path of the first non-finite number in a build, for the write refusal.
+fn first_non_finite(b: &Build) -> Option<String> {
+    let finite = |v: f64| v.is_finite();
+    let c = &b.character;
+    if !finite(c.level) {
+        return Some("character.level".to_owned());
+    }
+    for (i, v) in c.stats.iter().enumerate() {
+        if !finite(*v) {
+            return Some(format!("character.stats[{i}]"));
+        }
+    }
+    for (i, v) in c.skills.iter().enumerate() {
+        if !finite(*v) {
+            return Some(format!("character.skills[{i}]"));
+        }
+    }
+    if !finite(c.reflexes) {
+        return Some("character.reflexes".to_owned());
+    }
+    for (field, value) in [
+        ("maxHealth", c.vitals.max_health),
+        ("maxMagicka", c.vitals.max_magicka),
+        ("health", c.vitals.health),
+        ("magicka", c.vitals.magicka),
+        ("spellPointBitfield", c.vitals.spell_point_bitfield),
+        ("hitPointsPerLevel", c.vitals.hit_points_per_level),
+    ] {
+        if let Some(v) = value.value() {
+            if !finite(v) {
+                return Some(format!("character.vitals.{field}"));
+            }
+        }
+    }
+    if let Some(renown) = c.renown {
+        if !finite(renown) {
+            return Some("character.renown".to_owned());
+        }
+    }
+    if let Some(career) = &c.career {
+        for (field, value) in &career.fields {
+            if !finite(*value) {
+                return Some(format!("character.career.{}", field.js_key()));
+            }
+        }
+    }
+    for (slot, item) in &b.gear.slots {
+        for (i, line) in item.lines.iter().enumerate() {
+            if !finite(line.value) {
+                return Some(format!("gear[{slot:?}].lines[{i}].value"));
+            }
+            if let Some(Param::Id(id)) = line.param {
+                if !finite(id) {
+                    return Some(format!("gear[{slot:?}].lines[{i}].param"));
+                }
+            }
+        }
+        if let Some((current, max)) = item.condition {
+            if !finite(current) || !finite(max) {
+                return Some(format!("gear[{slot:?}].condition"));
+            }
+        }
+    }
+    if let Some(budget) = b.firmament.budget {
+        if !finite(budget.stars) || !finite(budget.craft) {
+            return Some("firmament.budget".to_owned());
+        }
+    }
+    let s = &b.scenario;
+    for (key, value) in [
+        ("health", s.health),
+        ("stacks", s.stacks),
+        ("healthShare", s.health_share),
+        ("attackerHealthShare", s.attacker_health_share),
+        ("backstabUptime", s.backstab_uptime),
+        ("potencyPct", s.potency_pct),
+        ("pierce", s.pierce),
+    ] {
+        if !finite(value) {
+            return Some(format!("scenario.{key}"));
+        }
+    }
+    None
+}
+
+/// Read a build file: check format and version by hand first (on a plain JSON value, so a newer file is refused
+/// by number even when its body has unknown keys), then the body, then `validate`.
 pub fn read_build(text: &str) -> Result<Build, FileFault> {
     if text.len() > MAX_FILE {
         return Err(FileFault::TooLarge);
     }
-    // The version check comes before the body parse: a newer file must be refused by number, not by a schema error
-    // in a field this reader does not know.
-    let header: Document<serde_json::Value> =
-        serde_json::from_str(text).map_err(|_| FileFault::NotJson)?;
-    if header.format != FORMAT {
+    // A plain value first: the header is checked by hand so a v2 file with a field v1 does not know is
+    // `NewerVersion` (by number), never a schema error from trying to parse the body.
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| FileFault::NotJson)?;
+    let format = value
+        .get("format")
+        .and_then(|v| v.as_str())
+        .ok_or(FileFault::WrongFormat)?;
+    if format != FORMAT {
         return Err(FileFault::WrongFormat);
     }
-    if header.version > BUILD_VERSION {
+    let version = value
+        .get("version")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| {
+            FileFault::Schema("version".to_owned(), "missing or not an integer".to_owned())
+        })?;
+    let version = version as u32;
+    if version > BUILD_VERSION {
         return Err(FileFault::NewerVersion {
-            found: header.version,
+            found: version,
             supported: BUILD_VERSION,
         });
     }
-    // A same-version body is read into the DTO; an older one is migrated first. Only v1 exists today.
-    let migrated = migrate(header.version, text)?;
-    let document: Document<BuildDto> = serde_json::from_str(&migrated)
-        .map_err(|e| FileFault::Schema(e.to_string(), String::new()))?;
-    let build = document.build.into_build();
-    let errors = dfo_core::build::errors(&build);
-    if !errors.is_empty() {
-        return Err(FileFault::Invalid(errors));
-    }
-    Ok(build)
+    // Step the document forward one version at a time until it is the latest.
+    let migrated = migrate(version, text)?;
+    let document: Document<BuildDto> = serde_json::from_str(&migrated).map_err(schema_error)?;
+    document.build.into_build()
 }
 
-/// A pure `version -> BUILD_VERSION` migration. Only v1 exists now; the chain is kept so a v2 reader adds one step
-/// and a v1 file keeps reading.
+/// Map a serde path error onto `FileFault::Schema(path, message)`: the dotted path serde reports, the message
+/// without the trailing location suffix.
+fn schema_error(error: serde_json::Error) -> FileFault {
+    let text = error.to_string();
+    // serde writes `field.path: message at line L column C`; split at the last ` at line `.
+    let (body, _) = match text.rsplit_once(" at line ") {
+        Some((head, _)) => (head, ()),
+        None => (text.as_str(), ()),
+    };
+    let (path, message) = body.split_once(": ").unwrap_or(("", body));
+    FileFault::Schema(path.to_owned(), message.to_owned())
+}
+
+/// The migration chain: a loop of `vN -> vN+1` steps. A released reader accepts `1..=BUILD_VERSION`; the v0 step
+/// is test-only, but it goes through the same loop, so a real v0 reader is one release away. A data step rewrites
+/// the document as a plain value and bumps its `version`, then the next step runs on it.
 fn migrate(version: u32, text: &str) -> Result<String, FileFault> {
     migrate_with(version, text, cfg!(test))
 }
 
-/// The migration body, with the test-only v0 step behind `allow_v0`. A v0 file held the game build inside the
-/// scenario; v1 took it out, so dropping it is the whole step. The step proves the chain runs.
 fn migrate_with(version: u32, text: &str, allow_v0: bool) -> Result<String, FileFault> {
-    if version == BUILD_VERSION {
-        return Ok(text.to_owned());
+    let mut current = version;
+    let mut document = text.to_owned();
+    // Each loop iteration is one `vN -> vN+1` step, kept forever.
+    while current < BUILD_VERSION {
+        document = step(current, &document, allow_v0)?;
+        current += 1;
     }
-    if allow_v0 && version == 0 {
-        let mut value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| FileFault::NotJson)?;
-        // v0 held a single `legacyNote` string where v1 holds `notes`; the step renames it. The step proves the
-        // chain runs and answers a v1 document.
-        if let Some(build) = value.get_mut("build").and_then(|b| b.as_object_mut()) {
-            if let Some(legacy) = build.remove("legacyNote") {
-                build.insert("notes".to_owned(), legacy);
-            }
-        }
-        value["version"] = serde_json::json!(BUILD_VERSION);
-        return Ok(value.to_string());
-    }
-    Err(FileFault::UnsupportedVersion(version))
+    Ok(document)
 }
 
-/// A test-only entry into the migration chain: an integration test drives a v0 document through the same step the
-/// reader would run once v0 is real. Not part of the stable API.
+/// One `vN -> vN+1` step. A released reader keeps every step; only `v0 -> v1` exists (and is test-only).
+fn step(version: u32, text: &str, allow_v0: bool) -> Result<String, FileFault> {
+    match version {
+        0 if allow_v0 => step_v0_to_v1(text),
+        // A released version older than BUILD_VERSION with no step here cannot happen while BUILD_VERSION is 1.
+        _ => Err(FileFault::UnsupportedVersion(version)),
+    }
+}
+
+/// v0 -> v1: a v0 document held a single `legacyNote` string where v1 holds `notes`. Rename it and bump the
+/// version, leaving the rest of the document as it is.
+fn step_v0_to_v1(text: &str) -> Result<String, FileFault> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(text).map_err(|_| FileFault::NotJson)?;
+    if let Some(build) = value.get_mut("build").and_then(|b| b.as_object_mut()) {
+        if let Some(legacy) = build.remove("legacyNote") {
+            build.insert("notes".to_owned(), legacy);
+        }
+    }
+    value["version"] = serde_json::json!(1);
+    Ok(value.to_string())
+}
+
+/// A test-only entry into the migration chain: an integration test drives a v0 document through the same loop the
+/// reader runs. Not part of the stable API.
 #[doc(hidden)]
 pub fn migrate_v0_for_test(text: &str) -> Result<String, FileFault> {
     migrate_with(0, text, true)
@@ -466,20 +590,32 @@ impl BuildDto {
         }
     }
 
-    fn into_build(self) -> Build {
+    fn into_build(self) -> Result<Build, FileFault> {
         let mut gear = Gear::empty();
-        for entry in self.gear {
-            gear.slots.insert(Slot(entry.slot), entry.item.into_spec());
+        for (i, entry) in self.gear.into_iter().enumerate() {
+            let item = entry.item.into_spec(&format!("gear[{i}].item"))?;
+            gear.slots.insert(Slot(entry.slot), item);
         }
-        Build {
+        let stash = self
+            .stash
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| item.into_spec(&format!("stash[{i}]")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let build = Build {
             name: self.name,
             notes: self.notes,
-            character: self.character.into_spec(),
+            character: self.character.into_spec()?,
             gear,
-            firmament: self.firmament.into_spec(),
-            scenario: self.scenario.into_spec(),
-            stash: self.stash.into_iter().map(ItemDto::into_spec).collect(),
+            firmament: self.firmament.into_spec()?,
+            scenario: self.scenario.into_spec()?,
+            stash,
+        };
+        let errors = dfo_core::build::errors(&build);
+        if !errors.is_empty() {
+            return Err(FileFault::Invalid(errors));
         }
+        Ok(build)
     }
 }
 
@@ -518,31 +654,57 @@ impl From<&CharacterSpec> for CharacterDto {
 }
 
 impl CharacterDto {
-    fn into_spec(self) -> CharacterSpec {
+    fn into_spec(self) -> Result<CharacterSpec, FileFault> {
+        if self.stats.len() != 8 {
+            return Err(FileFault::Schema(
+                "character.stats".to_owned(),
+                format!("want 8 values, got {}", self.stats.len()),
+            ));
+        }
+        if self.skills.len() != 35 {
+            return Err(FileFault::Schema(
+                "character.skills".to_owned(),
+                format!("want 35 values, got {}", self.skills.len()),
+            ));
+        }
         let mut stats = [0.0; 8];
-        for (i, value) in self.stats.iter().enumerate().take(8) {
-            stats[i] = *value;
-        }
+        stats.copy_from_slice(&self.stats);
         let mut skills = [0.0; 35];
-        for (i, value) in self.skills.iter().enumerate().take(35) {
-            skills[i] = *value;
-        }
-        CharacterSpec {
+        skills.copy_from_slice(&self.skills);
+        let gender = match self.gender.as_str() {
+            "male" => Gender::Male,
+            "female" => Gender::Female,
+            other => {
+                return Err(FileFault::Schema(
+                    "character.gender".to_owned(),
+                    format!("\"{other}\" is not male or female"),
+                ))
+            }
+        };
+        let career = match self.career {
+            None => None,
+            Some(career) => {
+                let mut fields = std::collections::BTreeMap::new();
+                for (key, value) in career.fields {
+                    let field = career_field(&key).ok_or_else(|| {
+                        FileFault::Schema(
+                            format!("character.career.{key}"),
+                            "not a career field".to_owned(),
+                        )
+                    })?;
+                    fields.insert(field, value);
+                }
+                Some(CareerRecord {
+                    name: career.name,
+                    fields,
+                })
+            }
+        };
+        Ok(CharacterSpec {
             level: self.level,
             race: RaceId(self.race),
-            gender: if self.gender == "female" {
-                Gender::Female
-            } else {
-                Gender::Male
-            },
-            career: self.career.map(|career| CareerRecord {
-                name: career.name,
-                fields: career
-                    .fields
-                    .into_iter()
-                    .filter_map(|(key, value)| career_field(&key).map(|field| (field, value)))
-                    .collect(),
-            }),
+            gender,
+            career,
             stats,
             skills,
             master_skills: self.masterSkills,
@@ -559,7 +721,7 @@ impl CharacterDto {
                 hit_points_per_level: fact(self.vitals.hitPointsPerLevel),
             },
             renown: self.renown,
-        }
+        })
     }
 }
 
@@ -637,32 +799,52 @@ impl From<&ItemSpec> for ItemDto {
 }
 
 impl ItemDto {
-    fn into_spec(self) -> ItemSpec {
-        ItemSpec {
+    fn into_spec(self, path: &str) -> Result<ItemSpec, FileFault> {
+        let rarity = match self.rarity.as_str() {
+            "common" => Rarity::Common,
+            "magic" => Rarity::Magic,
+            "rare" => Rarity::Rare,
+            "legendary" => Rarity::Legendary,
+            other => {
+                return Err(FileFault::Schema(
+                    format!("{path}.rarity"),
+                    format!("\"{other}\" is not a rarity"),
+                ))
+            }
+        };
+        let origin = match self.origin.as_str() {
+            "minted" => Origin::Minted,
+            "imported" => Origin::Imported,
+            other => {
+                return Err(FileFault::Schema(
+                    format!("{path}.origin"),
+                    format!("\"{other}\" is not minted or imported"),
+                ))
+            }
+        };
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for (i, line) in self.lines.into_iter().enumerate() {
+            let kind = dfo_core::build::AffixKind::from_name(&line.kind).ok_or_else(|| {
+                FileFault::Schema(
+                    format!("{path}.lines[{i}].kind"),
+                    format!("\"{}\" is not an affix kind", line.kind),
+                )
+            })?;
+            lines.push(Line {
+                kind,
+                param: line.param.map(|param| match param {
+                    ParamDto::Name(name) => Param::Name(name),
+                    ParamDto::Id(id) => Param::Id(id),
+                }),
+                value: line.value,
+            });
+        }
+        Ok(ItemSpec {
             template: self.template,
             material: self.material,
-            rarity: match self.rarity.as_str() {
-                "magic" => Rarity::Magic,
-                "rare" => Rarity::Rare,
-                "legendary" => Rarity::Legendary,
-                _ => Rarity::Common,
-            },
+            rarity,
             record: self.record,
-            lines: self
-                .lines
-                .into_iter()
-                .filter_map(|line| {
-                    let kind = dfo_core::build::AffixKind::from_name(&line.kind)?;
-                    Some(Line {
-                        kind,
-                        param: line.param.map(|param| match param {
-                            ParamDto::Name(name) => Param::Name(name),
-                            ParamDto::Id(id) => Param::Id(id),
-                        }),
-                        value: line.value,
-                    })
-                })
-                .collect(),
+            lines,
             sockets: self.sockets,
             enchantments: self
                 .enchantments
@@ -675,12 +857,8 @@ impl ItemDto {
             imprints: self.imprints,
             condition: self.condition,
             name: self.name,
-            origin: if self.origin == "imported" {
-                Origin::Imported
-            } else {
-                Origin::Minted
-            },
-        }
+            origin,
+        })
     }
 }
 
@@ -704,8 +882,8 @@ impl From<&FirmamentSpec> for FirmamentDto {
 }
 
 impl FirmamentDto {
-    fn into_spec(self) -> FirmamentSpec {
-        FirmamentSpec {
+    fn into_spec(self) -> Result<FirmamentSpec, FileFault> {
+        Ok(FirmamentSpec {
             sky: match self.sky {
                 None => Sky::Unknown,
                 Some(tree) => Sky::Tree(Tree {
@@ -717,7 +895,7 @@ impl FirmamentDto {
             budget: self
                 .budget
                 .map(|budget| Budget::new(budget.stars, budget.craft)),
-        }
+        })
     }
 }
 
@@ -758,23 +936,63 @@ impl From<&ScenarioSpec> for ScenarioDto {
 }
 
 impl ScenarioDto {
-    fn into_spec(self) -> ScenarioSpec {
-        ScenarioSpec {
-            target: self.target.into_spec(),
-            core: if self.core == "classic" {
-                CoreRules::Classic
-            } else {
-                CoreRules::Overhaul
-            },
-            game_build: GameBuild::from_name(&self.gameBuild),
+    fn into_spec(self) -> Result<ScenarioSpec, FileFault> {
+        let core = match self.core.as_str() {
+            "overhaul" => CoreRules::Overhaul,
+            "classic" => CoreRules::Classic,
+            other => {
+                return Err(FileFault::Schema(
+                    "scenario.core".to_owned(),
+                    format!("\"{other}\" is not overhaul or classic"),
+                ))
+            }
+        };
+        // The game build has only the two shipped builds; anything else is refused rather than normalised.
+        let game_build = match self.gameBuild.as_str() {
+            g if g == dfo_core::model_blow::CUT_GAME_BUILD => GameBuild::B14512,
+            g if g == dfo_core::model_blow::DEFAULT_GAME_BUILD => GameBuild::B14631,
+            other => {
+                return Err(FileFault::Schema(
+                    "scenario.gameBuild".to_owned(),
+                    format!("\"{other}\" is not a shipped build"),
+                ))
+            }
+        };
+        let swing = Swing::from_name(&self.swing).ok_or_else(|| {
+            FileFault::Schema(
+                "scenario.swing".to_owned(),
+                format!("\"{}\" is not a swing", self.swing),
+            )
+        })?;
+        let mut traits = Vec::with_capacity(self.traits.len());
+        for (i, name) in self.traits.iter().enumerate() {
+            let t = Trait::from_name(name).ok_or_else(|| {
+                FileFault::Schema(
+                    format!("scenario.traits[{i}]"),
+                    format!("\"{name}\" is not a boss trait"),
+                )
+            })?;
+            traits.push(t);
+        }
+        let hands = match self.hands.as_str() {
+            "main" => Hands::Main,
+            "dual" => Hands::Dual,
+            "pair" => Hands::Pair,
+            other => {
+                return Err(FileFault::Schema(
+                    "scenario.hands".to_owned(),
+                    format!("\"{other}\" is not main, dual or pair"),
+                ))
+            }
+        };
+        Ok(ScenarioSpec {
+            target: self.target.into_spec()?,
+            core,
+            game_build,
             rri: self.rri,
-            traits: self
-                .traits
-                .iter()
-                .filter_map(|name| Trait::from_name(name))
-                .collect(),
+            traits,
             health: self.health,
-            swing: Swing::from_name(&self.swing).unwrap_or(Swing::Random),
+            swing,
             crit_damage: self.critDamage,
             passive_on: self.passiveOn,
             stacks: self.stacks,
@@ -784,15 +1002,11 @@ impl ScenarioDto {
             health_share: self.healthShare,
             attacker_health_share: self.attackerHealthShare,
             backstab_uptime: self.backstabUptime,
-            hands: match self.hands.as_str() {
-                "dual" => Hands::Dual,
-                "pair" => Hands::Pair,
-                _ => Hands::Main,
-            },
+            hands,
             bow_spam: self.bowSpam,
             potency_pct: self.potencyPct,
             pierce: self.pierce,
-        }
+        })
     }
 }
 
@@ -845,26 +1059,42 @@ impl From<&TargetSpec> for TargetDto {
 }
 
 impl TargetDto {
-    fn into_spec(self) -> TargetSpec {
-        match self {
-            TargetDto::Reference { preset, level } => TargetSpec::Reference {
-                preset: RefFoe::from_name(&preset).unwrap_or(RefFoe::Tough),
-                level,
-            },
+    fn into_spec(self) -> Result<TargetSpec, FileFault> {
+        let traits = |names: &[String], path: &str| -> Result<Vec<Trait>, FileFault> {
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    Trait::from_name(name).ok_or_else(|| {
+                        FileFault::Schema(
+                            format!("{path}[{i}]"),
+                            format!("\"{name}\" is not a boss trait"),
+                        )
+                    })
+                })
+                .collect()
+        };
+        Ok(match self {
+            TargetDto::Reference { preset, level } => {
+                let preset = RefFoe::from_name(&preset).ok_or_else(|| {
+                    FileFault::Schema(
+                        "scenario.target.preset".to_owned(),
+                        format!("\"{preset}\" is not a reference foe"),
+                    )
+                })?;
+                TargetSpec::Reference { preset, level }
+            }
             TargetDto::Boss {
                 level,
                 health,
                 armor,
-                traits,
+                traits: names,
                 mobile,
             } => TargetSpec::Boss {
                 level,
                 health,
                 armor,
-                traits: traits
-                    .iter()
-                    .filter_map(|name| Trait::from_name(name))
-                    .collect(),
+                traits: traits(&names, "scenario.target.traits")?,
                 mobile,
             },
             TargetDto::Gate {
@@ -872,37 +1102,39 @@ impl TargetDto {
                 players,
                 blowX,
                 health,
-                traits,
+                traits: names,
             } => TargetSpec::Gate {
                 level,
                 players,
                 blow_x: blowX,
                 health,
-                traits: traits
-                    .iter()
-                    .filter_map(|name| Trait::from_name(name))
-                    .collect(),
+                traits: traits(&names, "scenario.target.traits")?,
             },
             TargetDto::Encounter {
                 id,
                 level,
                 players,
-                traits,
-            } => TargetSpec::Encounter {
-                id: EncounterId::from_name(&id).unwrap_or(EncounterId::Breach),
-                level,
-                players,
-                traits: traits
-                    .iter()
-                    .filter_map(|name| Trait::from_name(name))
-                    .collect(),
-            },
-        }
+                traits: names,
+            } => {
+                let id = EncounterId::from_name(&id).ok_or_else(|| {
+                    FileFault::Schema(
+                        "scenario.target.id".to_owned(),
+                        format!("\"{id}\" is not an encounter"),
+                    )
+                })?;
+                TargetSpec::Encounter {
+                    id,
+                    level,
+                    players,
+                    traits: traits(&names, "scenario.target.traits")?,
+                }
+            }
+        })
     }
 }
 
 /// A typed JSON value for a caller that wants the raw document (e.g. a preview pane). Not used by the reader.
-pub fn document_value(build: &Build) -> serde_json::Value {
-    let text = write_build(build);
-    serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
+pub fn document_value(build: &Build) -> Result<serde_json::Value, FileFault> {
+    let text = write_build(build)?;
+    serde_json::from_str(&text).map_err(|_| FileFault::NotJson)
 }

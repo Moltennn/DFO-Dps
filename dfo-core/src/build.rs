@@ -238,7 +238,9 @@ impl CharacterSpec {
             level: 45.0,
             race: RaceId(4), // Dark Elf
             gender: Gender::Male,
-            career: None,
+            // The theory character carries the Longblade career explicitly; a hand-made build starts here, so a
+            // `None` career means a character without one (as a save with no career imports).
+            career: Some(CareerRecord::theory()),
             stats: [100.0; 8],
             skills,
             master_skills: true,
@@ -1171,13 +1173,17 @@ pub fn validate(b: &Build) -> Vec<Issue> {
     };
     match hands {
         crate::scenario::Hands::Main => {
-            // The off hand is not priced: a piece there would make the card's wear a fiction.
-            if left.is_some() {
+            // The off hand is not priced as a weapon: a weapon there would make the card's wear a fiction, but a
+            // shield or other left-hand piece (armour, clothing, jewellery) is fine — the model prices the main
+            // hand's swings and the worn shield still folds into the gear stats.
+            if left.is_some_and(|it| {
+                crate::forge_gear::item_group(f64::from(it.template)) == Some("Weapons")
+            }) {
                 out.push(issue(
                     FieldPath::Slot(Slot::left_hand()),
                     Severity::Error,
                     IssueCode::HandLawConflict,
-                    "a main-hand build prices one hand: remove the off-hand piece or choose Dual/Pair",
+                    "a main-hand build prices one weapon: move the off-hand weapon or choose Dual/Pair",
                 ));
             }
         }
@@ -1571,7 +1577,8 @@ fn item_with_slot(item: &ItemSpec, slot: Slot) -> Result<Value, Fault> {
 /// The in-memory save record [`to_character`] feeds `character_from_save`. It never leaves the crate.
 fn save_record(b: &Build) -> Result<Value, Fault> {
     let c = &b.character;
-    let career = c.career.clone().unwrap_or_else(CareerRecord::theory);
+    // `None` is a character with no career record (as a save without `career` imports): the record stays null.
+    // A hand-made build starts from `CharacterSpec::theory()`, whose career is explicit.
     let mut stats = Obj(vec![]);
     for (name, value) in stat_names().iter().zip(c.stats.iter()) {
         stats.set(name, Num(*value));
@@ -1581,7 +1588,12 @@ fn save_record(b: &Build) -> Result<Value, Fault> {
     record.set("raceId", Num(f64::from(c.race.0)));
     record.set("race", Str(c.race.key()));
     record.set("gender", Str(c.gender.as_str().to_owned()));
-    record.set("career", career.to_value());
+    record.set(
+        "career",
+        c.career
+            .as_ref()
+            .map_or(crate::value::Value::Null, |career| career.to_value()),
+    );
     record.set("reflexes", Num(c.reflexes));
     record.set("stats", stats);
     record.set("skills", Arr(c.skills.iter().copied().map(Num).collect()));

@@ -8,7 +8,14 @@
       "level": 45,
       "race": 4,
       "gender": "male",
-      "career": null,
+      "career": {
+        "name": "Longblade",
+        "fields": {
+          "abilityFlagsAndSpellPointsBitfield": 0,
+          "attackModifierFlags": 0,
+          "weaponArmorShieldsBitfield": 131072
+        }
+      },
       "stats": [
         100,
         100,

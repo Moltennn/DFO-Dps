@@ -82,7 +82,6 @@ fn report_fields_equal_the_analysis_fields() {
     assert!(!report.model.manifest_digest.is_empty());
     for want in [
         Caveat::SkyUnknown,
-        Caveat::CareerUnknown,
         Caveat::RenownUnknown,
         Caveat::Unmodelled14631,
     ] {

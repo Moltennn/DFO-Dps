@@ -12,7 +12,7 @@ use dfo_core::build::{
 };
 use dfo_core::firmament_law::Tree;
 use dfo_core::forge::Budget;
-use dfo_core::scenario::{CoreRules, GameBuild, Hands, RefFoe, ScenarioSpec, Swing, TargetSpec};
+use dfo_core::scenario::{Hands, RefFoe, ScenarioSpec, TargetSpec};
 use dfo_core::spells::Spellbook;
 use dfo_core::target::MAX_ENEMY_TYPE_BONUS;
 use dfo_core::value::Value::{self, Num, Obj};
@@ -63,14 +63,16 @@ fn every_issue_code_has_a_case() {
         .iter()
         .map(|i| format!("{:?}", i.code))
         .collect();
-    for want in [
-        "SkyUnknown",
-        "CareerUnknown",
-        "RenownUnknown",
-        "Unmodelled14631",
-    ] {
+    for want in ["SkyUnknown", "RenownUnknown", "Unmodelled14631"] {
         assert!(base.contains(want), "missing {want}: {base:?}");
     }
+    // A build with no career warns `CareerUnknown`.
+    let mut no_career = build.clone();
+    no_career.character.career = None;
+    assert!(errors(&no_career).is_empty());
+    assert!(validate(&no_career)
+        .iter()
+        .any(|i| i.code == IssueCode::CareerUnknown));
     build.name = "x".repeat(65);
     build.character.level = -1.0;
     build.character.race = RaceId(99);
@@ -300,6 +302,42 @@ fn an_imported_common_keeps_its_lines_through_mint() {
 
 /// Review finding 9: `Hands::Main` with an off-hand piece is a hand-law conflict, and `Pair` reads the hand law,
 /// not a template id.
+/// Review finding 1: `Hands::Main` allows a shield (a non-weapon left-hand piece) and refuses an off-hand weapon.
+#[test]
+fn the_main_hand_layout_allows_a_shield_but_refuses_a_weapon() {
+    let mut shield = theory_build();
+    shield.scenario.hands = Hands::Main;
+    shield.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec::minted(118, 9, Rarity::Common, vec![]),
+    );
+    shield.gear.slots.insert(
+        Slot::left_hand(),
+        ItemSpec::minted(109, 0, Rarity::Common, vec![]),
+    );
+    assert!(
+        !validate(&shield)
+            .iter()
+            .any(|i| i.code == IssueCode::HandLawConflict),
+        "a sword and shield keep Hands::Main"
+    );
+
+    // An off-hand weapon in a main-hand build is refused.
+    let mut weapon = theory_build();
+    weapon.scenario.hands = Hands::Main;
+    weapon.gear.slots.insert(
+        Slot::left_hand(),
+        ItemSpec::minted(118, 9, Rarity::Common, vec![]),
+    );
+    assert!(
+        validate(&weapon).iter().any(|i| {
+            i.code == IssueCode::HandLawConflict
+                && i.path == dfo_core::build::FieldPath::Slot(Slot::left_hand())
+        }),
+        "an off-hand weapon is refused under Hands::Main"
+    );
+}
+
 #[test]
 fn the_main_hand_layout_refuses_an_off_hand_piece() {
     let mut build = theory_build();
@@ -414,7 +452,8 @@ fn the_inputs_are_unchanged_after_every_call() {
 #[test]
 fn a_career_defaults_to_the_theory_record_and_a_gender_round_trips() {
     let build = theory_build();
-    assert_eq!(build.character.career, None);
+    // The theory character carries the Longblade career explicitly; `None` means no career (a save without one).
+    assert_eq!(build.character.career, Some(CareerRecord::theory()));
     assert_eq!(CareerRecord::theory().name, "Longblade");
     assert_eq!(build.character.gender, Gender::Male);
     // A scenario-only change does not alter the character the build prices.
@@ -424,12 +463,11 @@ fn a_career_defaults_to_the_theory_record_and_a_gender_round_trips() {
         &Value::Str("Longblade".into())
     );
     assert_eq!(ch.get("gender"), &Value::Str("male".into()));
-    let _ = (
-        RefFoe::Tough,
-        CoreRules::Overhaul,
-        GameBuild::B14631,
-        Swing::Random,
-    );
+    // A build with `None` prices with a null career, as a save without one imports.
+    let mut no_career = build.clone();
+    no_career.character.career = None;
+    let ch = to_character(&no_career).unwrap();
+    assert_eq!(ch.get("career"), &Value::Null);
 }
 
 #[test]

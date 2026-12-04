@@ -16,10 +16,11 @@ edge of a registry crate as linked. `serde` and `serde_core` are linked:
 `serde_derive` and the macro tooling it would run
 (`proc-macro2`, `quote`, `syn`, `unicode-ident`) are recorded in the lock.
 `serde_derive` is compiled for the `dfo-buildfile` library (its `derive`
-feature turns it on) but is not linked into the `dfo-forge` binary: the binary
-does not depend on `dfo-buildfile`, and `serde_core` names `serde_derive` only
-under `cfg(any())` for the runtime crate. They stay listed because the lock
-names them and the notices cover the whole workspace build.
+feature turns it on). A proc-macro crate is executed at compile time and never
+ends up in a binary, so it is not in the linked closure; the binary also does
+not depend on `dfo-buildfile`. They stay listed because the lock names them and
+the notices cover the whole workspace build (resolver 2 unifies the `derive`
+feature across the workspace).
 
 `flate2` and the crates it pulls in are
 dev-dependencies of `dfo-core` and `dfo-forge` and a dependency of the `xtask`
