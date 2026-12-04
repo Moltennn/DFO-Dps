@@ -16,8 +16,8 @@ use crate::fault::CoreFault;
 use crate::firmament_law::{Tree, TreeFault};
 use crate::forge::{tree_fault_of, ApplyFault, Budget};
 use crate::forge_gear::{
-    attach_enchantments, attach_sockets, build_item, can_wear_main_hand, common_item, item_group,
-    loose_item, GearFault, GearSpec,
+    attach_enchantments, attach_sockets, build_item, common_item, item_group, loose_item,
+    GearFault, GearSpec,
 };
 use crate::gear_lines::sockets_for;
 use crate::generated::data::RACE_NAMES;
@@ -268,16 +268,80 @@ pub enum Origin {
     Imported,
 }
 
-/// An affix kind: one `AFFIX_KIND_NAMES` name.
+/// An affix kind: one `AFFIX_KIND_NAMES` name. Closed, so a decoded line can never carry a kind the
+/// registry does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AffixKind(pub &'static str);
+pub enum AffixKind {
+    Damage,
+    Armor,
+    Weight,
+    Stat,
+    Resist,
+    Skill,
+    Elemental,
+    Leech,
+    Thorns,
+    Focus,
+    Slayer,
+    Standing,
+    Warmth,
+    Dry,
+    CastSpeed,
+    Potency,
+    Wellspring,
+    Technique,
+}
+
+const AFFIX_KINDS: [AffixKind; 18] = [
+    AffixKind::Damage,
+    AffixKind::Armor,
+    AffixKind::Weight,
+    AffixKind::Stat,
+    AffixKind::Resist,
+    AffixKind::Skill,
+    AffixKind::Elemental,
+    AffixKind::Leech,
+    AffixKind::Thorns,
+    AffixKind::Focus,
+    AffixKind::Slayer,
+    AffixKind::Standing,
+    AffixKind::Warmth,
+    AffixKind::Dry,
+    AffixKind::CastSpeed,
+    AffixKind::Potency,
+    AffixKind::Wellspring,
+    AffixKind::Technique,
+];
 
 impl AffixKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AffixKind::Damage => "damage",
+            AffixKind::Armor => "armor",
+            AffixKind::Weight => "weight",
+            AffixKind::Stat => "stat",
+            AffixKind::Resist => "resist",
+            AffixKind::Skill => "skill",
+            AffixKind::Elemental => "elemental",
+            AffixKind::Leech => "leech",
+            AffixKind::Thorns => "thorns",
+            AffixKind::Focus => "focus",
+            AffixKind::Slayer => "slayer",
+            AffixKind::Standing => "standing",
+            AffixKind::Warmth => "warmth",
+            AffixKind::Dry => "dry",
+            AffixKind::CastSpeed => "castSpeed",
+            AffixKind::Potency => "potency",
+            AffixKind::Wellspring => "wellspring",
+            AffixKind::Technique => "technique",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<AffixKind> {
         AFFIX_KIND_NAMES
             .iter()
-            .find(|k| **k == name)
-            .map(|k| AffixKind(k))
+            .position(|k| *k == name)
+            .map(|i| AFFIX_KINDS[i])
     }
 }
 
@@ -307,7 +371,7 @@ pub struct Line {
 impl Line {
     fn to_value(&self) -> Value {
         let mut out = Obj(vec![]);
-        out.set("id", Str(self.kind.0.to_owned()));
+        out.set("id", Str(self.kind.as_str().to_owned()));
         if let Some(param) = &self.param {
             out.set("param", param.to_value());
         }
@@ -372,7 +436,7 @@ impl ItemSpec {
                 f64::from(self.template),
                 f64::from(self.material),
                 "common",
-                Vec::new(),
+                self.lines.iter().map(Line::to_value).collect(),
             ),
             Rarity::Magic | Rarity::Rare => GearSpec::lines_of(
                 f64::from(self.template),
@@ -388,12 +452,23 @@ impl ItemSpec {
     }
 
     /// The game item record: the strict builder for a Minted piece, the lenient one for an Imported.
+    ///
+    /// A Minted Common piece is built in `theory_character`'s key order (name, group, templateIndex,
+    /// material, condition, a null `equipSlot`, `affixes`, `sockets`) so the two records are
+    /// byte-identical; [`ItemSpec::mint_for_slot`] then replaces the null slot in place. A Common carries
+    /// no lines: `common_item` refuses them.
     pub fn mint(&self) -> Result<Value, GearFault> {
         let mut item = match (self.origin, self.rarity) {
             (Origin::Imported, _) => loose_item(&self.gear_spec())?,
             (Origin::Minted, Rarity::Common) => common_item(&self.gear_spec())?,
             (Origin::Minted, _) => build_item(&self.gear_spec())?,
         };
+        if self.rarity == Rarity::Common {
+            // The slot placeholder sits before `affixes`/`sockets`, which is where `theory_character`
+            // writes it; `mint_for_slot` replaces it in place.
+            item.set("equipSlot", Null);
+            item.set("affixes", Arr(Vec::new()));
+        }
         let sockets: Vec<Option<String>> = self.sockets.clone();
         attach_sockets(&mut item, &sockets);
         attach_enchantments(
@@ -414,55 +489,11 @@ impl ItemSpec {
         Ok(item)
     }
 
-    /// [`ItemSpec::mint`] with the wear slot stamped. A Minted Common piece is built in the
-    /// `theory_character` key order and with exactly its fields, so the two records are
-    /// byte-identical (the parity test needs that: the card embeds the item record).
+    /// [`ItemSpec::mint`] with the wear slot stamped. A Common's placeholder is replaced in place, so a
+    /// Minted Common keeps the theory item's key order.
     fn mint_for_slot(&self, slot: Slot) -> Result<Value, GearFault> {
-        if !(self.origin == Origin::Minted && self.rarity == Rarity::Common) {
-            let mut item = self.mint()?;
-            item.set("equipSlot", Num(f64::from(slot.0)));
-            return Ok(item);
-        }
-        let group = item_group(f64::from(self.template))
-            .ok_or(GearFault::UnknownTemplate(f64::from(self.template)))?;
-        let name = match &self.name {
-            Some(name) => Str(name.clone()),
-            None => crate::forge_gear::template_name(f64::from(self.template))
-                .map_or(Undefined, |n| Str(n.to_owned())),
-        };
-        let mut item = Obj(vec![]);
-        item.set("name", name);
-        item.set("group", Str(group.to_owned()));
-        item.set("templateIndex", Num(f64::from(self.template)));
-        item.set("material", Num(f64::from(self.material)));
-        match self.condition {
-            Some((current, max)) => {
-                item.set("maxCondition", Num(max));
-                item.set("currentCondition", Num(current));
-            }
-            None => crate::durability::mint_condition(&mut item),
-        }
+        let mut item = self.mint()?;
         item.set("equipSlot", Num(f64::from(slot.0)));
-        item.set(
-            "affixes",
-            Arr(self.lines.iter().map(Line::to_value).collect()),
-        );
-        item.set(
-            "sockets",
-            Arr(self
-                .sockets
-                .iter()
-                .map(|g| g.clone().map_or(Null, Str))
-                .collect()),
-        );
-        attach_enchantments(
-            &mut item,
-            &self
-                .enchantments
-                .iter()
-                .map(|e| (f64::from(e.kind), Some(f64::from(e.param))))
-                .collect::<Vec<_>>(),
-        );
         Ok(item)
     }
 }
@@ -573,6 +604,8 @@ pub enum FieldPath {
     Socket(Slot, u8),
     Enchant(Slot, u8),
     Imprint(Slot, u8),
+    Condition(Slot),
+    Career(CareerField),
     Tree,
     Scenario(&'static str),
     Name,
@@ -588,19 +621,25 @@ pub enum IssueCode {
     StatAboveCap,
     UnknownSkill,
     DuplicateSkill,
+    TooManyMastered,
     UnknownPath,
     UnknownGem,
     UnknownTrait,
+    UnknownAffixKind,
     UnknownImprint,
     UnknownEnchantment,
     TooManyEnchantments,
     TooManySockets,
+    TooManyLines,
+    TooManyImprints,
+    CommonCarriesLines,
     WrongSlotGroup,
     HandLawConflict,
     Gear,
     TreeFault,
     RatioOutOfRange,
     PlayersBelowOne,
+    AboveLimit,
     ImportedFailsStrict,
     SkyUnknown,
     CareerUnknown,
@@ -655,7 +694,8 @@ fn known_path(path: &str) -> bool {
 }
 
 /// The slots a group's own table lets a template be worn in. A compact reading of `SLOT_RULES`, kept
-/// so a GUI can refuse a piece in the wrong place; the mint itself does not depend on it.
+/// so a GUI can refuse a piece in the wrong place; the mint itself does not depend on it. A real slot is
+/// always in `0..=26`; a slot outside it is refused by [`validate`] before this is asked.
 fn slot_accepts(group: &str, template: u16, slot: Slot) -> bool {
     let t = i64::from(template);
     let s = i64::from(slot.0);
@@ -680,8 +720,8 @@ fn slot_accepts(group: &str, template: u16, slot: Slot) -> bool {
             137 => s == 8 || s == 9,
             _ => false,
         },
-        // Clothing owns no hand slot; a piece is shown on the body, so any other slot is accepted.
-        "MensClothing" | "WomensClothing" => s != 19 && s != 21,
+        // Clothing is shown on the body; any real (0..=26) slot except a hand one is accepted.
+        "MensClothing" | "WomensClothing" => (0..=26).contains(&s) && s != 19 && s != 21,
         _ => false,
     }
 }
@@ -724,6 +764,21 @@ fn ratio(code: IssueCode, key: &'static str, value: f64, out: &mut Vec<Issue>) {
 }
 
 /// Check every field and answer every issue at once. Nothing here panics on the typed data.
+///
+/// The upper bounds below are the port's own, documented here: `health` and `blowX` are positive but a
+/// target past a billion HP is not a target; `players` is a party size (at most 1,000); `potencyPct`
+/// and `pierce` are percentages or flat points a piece can roll (at most 1,000); `stacks` is the model's
+/// own clamp (0..=5); an imported piece's lines and a weapon's imprints are capped at eight (the echo
+/// power cap), because no game-minted piece carries more.
+const MAX_HEALTH: f64 = 1_000_000_000.0;
+const MAX_PLAYERS: f64 = 1_000.0;
+const MAX_BLOW_X: f64 = 1_000.0;
+const MAX_POTENCY_PCT: f64 = 1_000.0;
+const MAX_PIERCE: f64 = 1_000.0;
+const MAX_STACKS: f64 = 5.0;
+const MAX_IMPORTED_LINES: usize = 8;
+const MAX_IMPRINTS: usize = crate::model_blow::MAX_ECHO_POWERS;
+
 pub fn validate(b: &Build) -> Vec<Issue> {
     let mut out = Vec::new();
     if b.name.len() > 64 {
@@ -786,6 +841,14 @@ pub fn validate(b: &Build) -> Vec<Issue> {
             ));
         }
     }
+    if c.mastered.len() > 35 {
+        out.push(issue(
+            FieldPath::Skill(0),
+            Severity::Error,
+            IssueCode::TooManyMastered,
+            "at most 35 mastered skills",
+        ));
+    }
     if let Some(path) = &c.martial_path {
         if !known_path(path) {
             out.push(issue(
@@ -796,10 +859,27 @@ pub fn validate(b: &Build) -> Vec<Issue> {
             ));
         }
     }
+    // The character's own numbers the model reads.
+    non_negative(&FieldPath::Scenario("reflexes"), c.reflexes, &mut out);
+    if let Some(renown) = c.renown {
+        non_negative(&FieldPath::Scenario("renown"), renown, &mut out);
+    }
+    for (key, fact) in [
+        ("vitals.maxHealth", c.vitals.max_health),
+        ("vitals.maxMagicka", c.vitals.max_magicka),
+        ("vitals.health", c.vitals.health),
+        ("vitals.magicka", c.vitals.magicka),
+        ("vitals.spellPointBitfield", c.vitals.spell_point_bitfield),
+        ("vitals.hitPointsPerLevel", c.vitals.hit_points_per_level),
+    ] {
+        if let Some(v) = fact.value() {
+            non_negative(&FieldPath::Scenario(key), v, &mut out);
+        }
+    }
     // A career that names none still has the theory default; an explicit one must be finite.
     if let Some(career) = &c.career {
         for (field, value) in &career.fields {
-            non_negative(&FieldPath::Scenario(field.js_key()), *value, &mut out);
+            non_negative(&FieldPath::Career(*field), *value, &mut out);
         }
     }
     // A budget can only be judged when it is known.
@@ -863,9 +943,17 @@ pub fn validate(b: &Build) -> Vec<Issue> {
     // Gear: each piece's group against its slot, the hand law, and the strict mint for a Minted piece.
     for (slot, item) in &b.gear.slots {
         let path = FieldPath::Slot(*slot);
+        if slot.0 > 26 {
+            out.push(issue(
+                path.clone(),
+                Severity::Error,
+                IssueCode::WrongSlotGroup,
+                format!("slot {} is outside the 27-slot table", slot.0),
+            ));
+        }
         let group = item_group(f64::from(item.template));
         if let Some(group) = group {
-            if !slot_accepts(group, item.template, *slot) {
+            if slot.0 <= 26 && !slot_accepts(group, item.template, *slot) {
                 out.push(issue(
                     path.clone(),
                     Severity::Error,
@@ -876,11 +964,12 @@ pub fn validate(b: &Build) -> Vec<Issue> {
         }
         for (i, line) in item.lines.iter().enumerate() {
             non_negative(&FieldPath::Line(*slot, i as u8), line.value, &mut out);
-            if AffixKind::from_name(line.kind.0).is_none() {
+            if AffixKind::from_name(line.kind.as_str()).is_none() {
+                // The typed kind is always a registry name; this arm names a decoded kind outside it.
                 out.push(issue(
                     FieldPath::Line(*slot, i as u8),
                     Severity::Error,
-                    IssueCode::UnknownPath,
+                    IssueCode::UnknownAffixKind,
                     "an affix kind is one of AFFIX_KIND_NAMES",
                 ));
             }
@@ -894,6 +983,26 @@ pub fn validate(b: &Build) -> Vec<Issue> {
                     ));
                 }
             }
+        }
+        if item.rarity == Rarity::Common && !item.lines.is_empty() {
+            let severity = match item.origin {
+                Origin::Minted => Severity::Error,
+                Origin::Imported => Severity::Warning,
+            };
+            out.push(issue(
+                FieldPath::Line(*slot, 0),
+                severity,
+                IssueCode::CommonCarriesLines,
+                "a common piece carries no affixes",
+            ));
+        }
+        if item.origin == Origin::Imported && item.lines.len() > MAX_IMPORTED_LINES {
+            out.push(issue(
+                FieldPath::Line(*slot, 0),
+                Severity::Error,
+                IssueCode::TooManyLines,
+                format!("at most {MAX_IMPORTED_LINES} lines on an imported piece"),
+            ));
         }
         if item.sockets.len() as f64 > sockets_for(&Num(f64::from(item.template))) {
             out.push(issue(
@@ -936,8 +1045,24 @@ pub fn validate(b: &Build) -> Vec<Issue> {
             }
         }
         if let Some((current, max)) = item.condition {
-            non_negative(&FieldPath::Line(*slot, 0), current, &mut out);
-            non_negative(&FieldPath::Line(*slot, 0), max, &mut out);
+            non_negative(&FieldPath::Condition(*slot), current, &mut out);
+            non_negative(&FieldPath::Condition(*slot), max, &mut out);
+            if current.is_finite() && max.is_finite() && current > max {
+                out.push(issue(
+                    FieldPath::Condition(*slot),
+                    Severity::Error,
+                    IssueCode::Negative,
+                    "a condition's current value is at most its maximum",
+                ));
+            }
+        }
+        if item.imprints.len() > MAX_IMPRINTS {
+            out.push(issue(
+                FieldPath::Imprint(*slot, 0),
+                Severity::Error,
+                IssueCode::TooManyImprints,
+                format!("at most {MAX_IMPRINTS} imprints"),
+            ));
         }
         for (i, id) in item.imprints.iter().enumerate() {
             if !imprints::weapon_imprints()
@@ -952,10 +1077,11 @@ pub fn validate(b: &Build) -> Vec<Issue> {
                 ));
             }
         }
-        if *slot == Slot::right_hand() || *slot == Slot::left_hand() {
-            match item.mint() {
-                Ok(value) => {
-                    if *slot == Slot::right_hand() && !can_wear_main_hand(&value) {
+        match item.mint() {
+            Ok(value) => {
+                let ctx = crate::forge_gear::shipped_ctx();
+                if *slot == Slot::right_hand() {
+                    if !crate::gear::can_hold_main_hand(&value, &ctx) {
                         out.push(issue(
                             path.clone(),
                             Severity::Error,
@@ -963,61 +1089,72 @@ pub fn validate(b: &Build) -> Vec<Issue> {
                             "that piece cannot be held in the main hand",
                         ));
                     }
-                }
-                Err(fault) => match item.origin {
-                    Origin::Minted => out.push(issue(
+                } else if *slot == Slot::left_hand()
+                    && !crate::gear::can_hold_off_hand(&value, &ctx)
+                {
+                    out.push(issue(
                         path.clone(),
                         Severity::Error,
-                        IssueCode::Gear,
-                        fault.message(),
-                    )),
-                    Origin::Imported => out.push(issue(
-                        path.clone(),
-                        Severity::Warning,
-                        IssueCode::ImportedFailsStrict,
-                        fault.message(),
-                    )),
-                },
+                        IssueCode::HandLawConflict,
+                        "that piece cannot be held in the off hand",
+                    ));
+                }
             }
-        } else if item.origin == Origin::Minted {
-            if let Err(fault) = item.mint() {
-                out.push(issue(
+            Err(fault) => match item.origin {
+                Origin::Minted => out.push(issue(
                     path.clone(),
                     Severity::Error,
                     IssueCode::Gear,
                     fault.message(),
-                ));
-            }
-        } else if item.origin == Origin::Imported {
-            if let Err(fault) = item.mint() {
-                out.push(issue(
+                )),
+                Origin::Imported => out.push(issue(
                     path.clone(),
                     Severity::Warning,
                     IssueCode::ImportedFailsStrict,
                     fault.message(),
-                ));
-            }
+                )),
+            },
         }
     }
-    // The hand law across both hands: a two-hander leaves no room for a second weapon.
-    if b.scenario.hands == crate::scenario::Hands::Dual {
-        if let (Some(right), Some(_)) = (
-            b.gear.slots.get(&Slot::right_hand()),
-            b.gear.slots.get(&Slot::left_hand()),
-        ) {
-            if right.template == 122
-                || right.template == 123
-                || right.template == 125
-                || right.template == 126
-                || right.template == 128
-            {
-                out.push(issue(
-                    FieldPath::Slot(Slot::right_hand()),
-                    Severity::Error,
-                    IssueCode::HandLawConflict,
-                    "a two-handed weapon leaves no off hand",
-                ));
-            }
+    // The hand law across both hands, read from the same `item_hands_of` the wear uses: a two-hander in
+    // either hand leaves no room for the other, and a pair needs one pistol in the main hand.
+    let right = b.gear.slots.get(&Slot::right_hand());
+    let left = b.gear.slots.get(&Slot::left_hand());
+    let hands = b.scenario.hands;
+    let two_handed = |item: Option<&ItemSpec>| {
+        item.map(|it| {
+            it.mint()
+                .map(|v| crate::gear::is_two_handed(&v, &crate::forge_gear::shipped_ctx()))
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
+    };
+    if hands == crate::scenario::Hands::Dual {
+        if (two_handed(right) && left.is_some()) || (two_handed(left) && right.is_some()) {
+            out.push(issue(
+                FieldPath::Slot(Slot::right_hand()),
+                Severity::Error,
+                IssueCode::HandLawConflict,
+                "a two-handed weapon leaves no off hand",
+            ));
+        }
+    } else if hands == crate::scenario::Hands::Pair {
+        let is_pistol = right.is_some_and(|it| it.template == 562);
+        if !is_pistol {
+            out.push(issue(
+                FieldPath::Slot(Slot::right_hand()),
+                Severity::Error,
+                IssueCode::HandLawConflict,
+                "a paired build needs a Pistolet in the main hand",
+            ));
+        }
+        if two_handed(left) {
+            out.push(issue(
+                FieldPath::Slot(Slot::left_hand()),
+                Severity::Error,
+                IssueCode::HandLawConflict,
+                "a two-handed off hand cannot pair",
+            ));
         }
     }
     // Scenario numbers.
@@ -1040,47 +1177,112 @@ pub fn validate(b: &Build) -> Vec<Issue> {
         s.backstab_uptime,
         &mut out,
     );
-    for (key, value) in [
-        ("health", s.health),
-        ("stacks", s.stacks),
-        ("potencyPct", s.potency_pct),
-        ("pierce", s.pierce),
-    ] {
-        let path = FieldPath::Scenario(key);
-        if !value.is_finite() {
-            out.push(issue(
-                path,
-                Severity::Error,
-                IssueCode::NonFinite,
-                format!("{key} must be finite"),
-            ));
-        }
-    }
+    bounded(
+        &FieldPath::Scenario("health"),
+        s.health,
+        0.0,
+        MAX_HEALTH,
+        &mut out,
+    );
+    bounded(
+        &FieldPath::Scenario("stacks"),
+        s.stacks,
+        0.0,
+        MAX_STACKS,
+        &mut out,
+    );
+    bounded(
+        &FieldPath::Scenario("potencyPct"),
+        s.potency_pct,
+        0.0,
+        MAX_POTENCY_PCT,
+        &mut out,
+    );
+    bounded(
+        &FieldPath::Scenario("pierce"),
+        s.pierce,
+        0.0,
+        MAX_PIERCE,
+        &mut out,
+    );
     match &s.target {
+        crate::scenario::TargetSpec::Reference { level, .. } => {
+            check_level(*level, &mut out);
+        }
         crate::scenario::TargetSpec::Boss {
             level,
             health,
             armor,
             traits,
-            ..
+            mobile,
         } => {
             non_negative(&FieldPath::Scenario("target.level"), *level, &mut out);
-            non_negative(&FieldPath::Scenario("target.health"), *health, &mut out);
+            bounded(
+                &FieldPath::Scenario("target.health"),
+                *health,
+                0.0,
+                MAX_HEALTH,
+                &mut out,
+            );
             non_negative(&FieldPath::Scenario("target.armor"), *armor, &mut out);
             for t in traits {
                 check_trait(*t);
             }
+            if let Some(mobile) = mobile {
+                // A mobile body is the game's stand-in; a type with none cannot be priced.
+                if crate::mint::stand_in_target(f64::from(*mobile), &crate::boot::Boot::shipped())
+                    .is_err()
+                {
+                    out.push(issue(
+                        FieldPath::Scenario("target.mobile"),
+                        Severity::Error,
+                        IssueCode::UnknownTrait,
+                        format!("no stand-in body for mobile type {mobile}"),
+                    ));
+                }
+            }
         }
         crate::scenario::TargetSpec::Gate {
-            players, blow_x, ..
+            level,
+            players,
+            blow_x,
+            health,
+            traits,
         } => {
+            check_level(*level, &mut out);
             check_players(*players, &mut out);
-            non_negative(&FieldPath::Scenario("target.blowX"), *blow_x, &mut out);
+            bounded(
+                &FieldPath::Scenario("target.blowX"),
+                *blow_x,
+                0.0,
+                MAX_BLOW_X,
+                &mut out,
+            );
+            if let Some(health) = health {
+                bounded(
+                    &FieldPath::Scenario("target.health"),
+                    *health,
+                    0.0,
+                    MAX_HEALTH,
+                    &mut out,
+                );
+            }
+            for t in traits {
+                check_trait(*t);
+            }
         }
-        crate::scenario::TargetSpec::Encounter { players, .. } => {
+        crate::scenario::TargetSpec::Encounter {
+            level,
+            players,
+            traits,
+            ..
+        } => {
+            check_level(*level, &mut out);
             check_players(*players, &mut out);
+            for t in traits {
+                check_trait(*t);
+            }
         }
-        crate::scenario::TargetSpec::Reference { .. } => {}
     }
     for t in &s.traits {
         check_trait(*t);
@@ -1093,6 +1295,21 @@ fn check_trait(_t: crate::scenario::Trait) {
     // `UnknownTrait` code exists for a decoder that could still name one.
 }
 
+fn check_level(level: Option<f64>, out: &mut Vec<Issue>) {
+    if let Some(level) = level {
+        let path = FieldPath::Scenario("target.level");
+        non_negative(&path, level, out);
+        if level.is_finite() && !(1.0..=LEVEL_CAP).contains(&level) {
+            out.push(issue(
+                path,
+                Severity::Error,
+                IssueCode::LevelOutOfRange,
+                format!("a level is 1..={LEVEL_CAP}"),
+            ));
+        }
+    }
+}
+
 fn check_players(players: f64, out: &mut Vec<Issue>) {
     let path = FieldPath::Scenario("target.players");
     if finite(&path, players, out) && players < 1.0 {
@@ -1102,6 +1319,42 @@ fn check_players(players: f64, out: &mut Vec<Issue>) {
             IssueCode::PlayersBelowOne,
             "players is at least 1",
         ));
+    } else if players.is_finite() && players > MAX_PLAYERS {
+        out.push(issue(
+            path,
+            Severity::Error,
+            IssueCode::AboveLimit,
+            format!("players is at most {MAX_PLAYERS}"),
+        ));
+    }
+}
+
+/// A finite number in `[low, high]`, reporting `NonFinite`, `Negative` (below zero) or `AboveLimit`.
+fn bounded(path: &FieldPath, value: f64, low: f64, high: f64, out: &mut Vec<Issue>) {
+    if !finite(path, value, out) {
+        return;
+    }
+    if value < low {
+        out.push(issue(
+            path.clone(),
+            Severity::Error,
+            IssueCode::Negative,
+            format!("{} is at least {low}", label(path)),
+        ));
+    } else if value > high {
+        out.push(issue(
+            path.clone(),
+            Severity::Error,
+            IssueCode::AboveLimit,
+            format!("{} is at most {high}", label(path)),
+        ));
+    }
+}
+
+fn label(path: &FieldPath) -> String {
+    match path {
+        FieldPath::Scenario(key) => (*key).to_owned(),
+        _ => "the value".to_owned(),
     }
 }
 
@@ -1266,9 +1519,7 @@ pub fn to_scenario(b: &Build, ch: &Value) -> Result<Value, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyze::analyze;
-    use crate::scenario::{CoreRules, GameBuild, Hands, RefFoe, Swing, TargetSpec};
-    use crate::spells::Spellbook;
+    use crate::scenario::ScenarioSpec;
 
     fn theory_build() -> Build {
         let mut gear = Gear::empty();
@@ -1281,206 +1532,14 @@ mod tests {
             notes: String::new(),
             character: CharacterSpec::theory(),
             gear,
-            firmament: FirmamentSpec {
-                sky: Sky::Unknown,
-                preset: "longblade".to_owned(),
-                budget: None,
-            },
-            scenario: ScenarioSpec {
-                target: TargetSpec::Reference {
-                    preset: RefFoe::Tough,
-                    level: None,
-                },
-                core: CoreRules::Overhaul,
-                game_build: GameBuild::B14631,
-                rri: true,
-                traits: vec![],
-                health: 0.0,
-                swing: Swing::Random,
-                crit_damage: true,
-                passive_on: true,
-                stacks: 5.0,
-                rhythm: false,
-                unaware: false,
-                first_blow: false,
-                health_share: 1.0,
-                attacker_health_share: 1.0,
-                backstab_uptime: 0.0,
-                hands: Hands::Main,
-                bow_spam: false,
-                potency_pct: 0.0,
-                pierce: 0.0,
-            },
+            firmament: FirmamentSpec::none(),
+            scenario: ScenarioSpec::theory(),
             stash: vec![],
         }
     }
 
-    #[test]
-    fn a_build_mirroring_the_theory_character_prices_the_same_card() {
-        let book = Spellbook::default();
-        let mut build = theory_build();
-        // `theory_character` writes an explicit 100/100 condition on its own blade.
-        build.gear.slots.insert(
-            Slot::right_hand(),
-            ItemSpec {
-                condition: Some((100.0, 100.0)),
-                ..ItemSpec::minted(123, 9, Rarity::Common, vec![])
-            },
-        );
-        let ch = to_character(&build).expect("the theory build prices");
-        let theory = crate::theory::theory_character(&Obj(vec![("blade".to_owned(), Num(123.0))]))
-            .expect("the theory character");
-        let scenario = crate::scenario::scenario_of(&build.scenario, &theory).unwrap();
-        let got = analyze(&ch, &scenario, &book).to_value();
-        let want = analyze(&theory, &scenario, &book).to_value();
-        assert_eq!(
-            crate::value::write(&got),
-            crate::value::write(&want),
-            "the build path and the theory builder must price the same card"
-        );
-    }
-
-    #[test]
-    fn validate_reports_every_issue_and_never_panics() {
-        let mut build = theory_build();
-        build.name = "x".repeat(65);
-        build.character.level = f64::NAN;
-        build.character.stats[0] = MAX_ENEMY_TYPE_BONUS + 1.0;
-        build.character.mastered = vec![29, 29, 99];
-        build.character.martial_path = Some("nope".to_owned());
-        let issues = validate(&build);
-        let codes: Vec<IssueCode> = issues.iter().map(|i| i.code).collect();
-        for want in [
-            IssueCode::NameTooLong,
-            IssueCode::NonFinite,
-            IssueCode::StatAboveCap,
-            IssueCode::DuplicateSkill,
-            IssueCode::UnknownSkill,
-            IssueCode::UnknownPath,
-        ] {
-            assert!(codes.contains(&want), "missing {want:?}: {issues:?}");
-        }
-    }
-
-    #[test]
-    fn every_issue_code_has_a_case() {
-        let mut build = theory_build();
-        // The untouched theory build already carries the three "unknown" warnings.
-        let base: std::collections::BTreeSet<String> = validate(&build)
-            .iter()
-            .map(|i| format!("{:?}", i.code))
-            .collect();
-        for want in [
-            "SkyUnknown",
-            "CareerUnknown",
-            "RenownUnknown",
-            "Unmodelled14631",
-        ] {
-            assert!(base.contains(want), "missing {want}: {base:?}");
-        }
-        build.name = "x".repeat(65);
-        build.character.level = -1.0;
-        build.character.race = RaceId(99);
-        build.character.stats[1] = MAX_ENEMY_TYPE_BONUS + 1.0;
-        build.character.mastered = vec![34, 34, 35];
-        build.character.martial_path = Some("nope".to_owned());
-        build.firmament.preset = "nope".to_owned();
-        build.scenario.health_share = 2.0;
-        let mut bad = ItemSpec::minted(118, 0, Rarity::Rare, vec![]);
-        bad.sockets = vec![Some("nope".to_owned()); 9];
-        bad.enchantments = (0..11).map(|i| Enchantment { kind: i, param: 0 }).collect();
-        // One kind outside the registered list, so the "unknown" arm is exercised distinctly.
-        bad.enchantments[0].kind = 99;
-        bad.imprints = vec!["nope".to_owned()];
-        bad.origin = Origin::Minted;
-        bad.template = 118;
-        build.gear.slots.insert(Slot(18), bad);
-        // A Minted piece whose own strict spec fails: `build_item`'s GearFault becomes a Gear issue.
-        let mut illegal = ItemSpec::minted(
-            107,
-            0,
-            Rarity::Rare,
-            vec![Line {
-                kind: AffixKind("armor"),
-                param: None,
-                value: 999.0,
-            }],
-        );
-        illegal.origin = Origin::Minted;
-        build.gear.slots.insert(Slot(12), illegal);
-        build.gear.slots.insert(
-            Slot::right_hand(),
-            ItemSpec::minted(123, 9, Rarity::Rare, vec![]),
-        );
-        build.scenario.hands = Hands::Dual;
-        build.gear.slots.insert(
-            Slot::left_hand(),
-            ItemSpec::minted(118, 0, Rarity::Rare, vec![]),
-        );
-        build.character.career = None;
-        build.character.renown = None;
-        let with_tree = {
-            let mut t = build.clone();
-            t.firmament.sky = Sky::Tree(Tree {
-                start: Some("sp.start".to_owned()),
-                keys: vec!["nope".to_owned()],
-            });
-            t.firmament.budget = Some(Budget::new(0.0, 0.0));
-            t
-        };
-        let codes: std::collections::BTreeSet<String> = validate(&build)
-            .iter()
-            .map(|i| format!("{:?}", i.code))
-            .collect();
-        let tree_codes: std::collections::BTreeSet<String> = validate(&with_tree)
-            .iter()
-            .map(|i| format!("{:?}", i.code))
-            .collect();
-        for want in [
-            "NameTooLong",
-            "Negative",
-            "UnknownRace",
-            "StatAboveCap",
-            "DuplicateSkill",
-            "UnknownSkill",
-            "UnknownPath",
-            "SkyUnknown",
-            "UnknownBuild",
-            "RatioOutOfRange",
-            "CareerUnknown",
-            "RenownUnknown",
-            "WrongSlotGroup",
-            "TooManySockets",
-            "UnknownGem",
-            "TooManyEnchantments",
-            "UnknownEnchantment",
-            "UnknownImprint",
-            "Gear",
-            "HandLawConflict",
-        ] {
-            assert!(codes.contains(want), "missing {want}: {codes:?}");
-        }
-        assert!(
-            tree_codes.contains("TreeFault"),
-            "missing TreeFault: {tree_codes:?}"
-        );
-    }
-
-    #[test]
-    fn boundary_values_never_panic_and_do_not_move_the_input() {
-        let mut build = theory_build();
-        build.character.level = f64::INFINITY;
-        build.character.stats = [f64::NEG_INFINITY; 8];
-        build.character.skills = [1e308; 35];
-        build.character.reflexes = -0.0;
-        build.scenario.pierce = f64::NAN;
-        let before = format!("{build:?}");
-        let _ = validate(&build);
-        let _ = canonical(&build);
-        let _ = to_character(&build);
-        let _ = to_scenario(&build, &Null);
-        assert_eq!(format!("{build:?}"), before, "no call mutates its input");
-    }
+    // The behavior tests (parity, every issue code, boundaries, the wrong slot) live in
+    // `tests/build.rs`; these three read crate internals the integration target cannot.
 
     #[test]
     fn canonical_normalizes_without_moving_a_number() {
@@ -1500,14 +1559,22 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_slot_group_is_refused() {
-        let mut build = theory_build();
-        build
-            .gear
-            .slots
-            .insert(Slot(18), ItemSpec::minted(118, 0, Rarity::Rare, vec![]));
-        assert!(validate(&build)
-            .iter()
-            .any(|i| i.code == IssueCode::WrongSlotGroup));
+    fn the_affix_kinds_round_trip_every_registry_name() {
+        for name in AFFIX_KIND_NAMES {
+            let kind = AffixKind::from_name(name).unwrap_or_else(|| panic!("kind {name} is typed"));
+            assert_eq!(kind.as_str(), *name);
+        }
+        assert!(AffixKind::from_name("nope").is_none());
+    }
+
+    #[test]
+    fn the_packed_character_is_a_pure_function_of_the_canonical_build() {
+        let build = theory_build();
+        let mut moved = build.clone();
+        moved.character.mastered = vec![34, 19, 29];
+        // `pack_character` is crate-private; the integration test exercises the public evaluator.
+        let a = crate::evaluate::pack_character(&canonical(&build));
+        let b = crate::evaluate::pack_character(&canonical(&moved));
+        assert_eq!(a, b, "a canonical mastered order packs the same");
     }
 }

@@ -696,6 +696,14 @@ pub fn common_item(spec: &GearSpec) -> Result<Value, GearFault> {
         .into_iter()
         .map(|m| s(&m))
         .collect()))?;
+    // A Common piece carries no lines: the game rolls none, so a Minted Common with one is refused and an
+    // Imported one is priced with a warning (see `build::validate`).
+    if !spec.lines.is_empty() {
+        return Err(GearFault::Illegal(vec![format!(
+            "{}: a common piece carries no affixes",
+            number_to_string(spec.template)
+        )]));
+    }
     // A common piece carries no rarity mark: the game writes one only for Magic and above. Its `affixes`
     // list is added by the caller that knows the slot, so the key order matches `theory_character`'s.
     let mut out = obj([

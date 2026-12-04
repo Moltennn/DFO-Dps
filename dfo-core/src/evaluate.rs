@@ -8,19 +8,19 @@
 
 use std::sync::Arc;
 
-use crate::analyze::{analyze_checked, ScenarioFault};
+use crate::analyze::analyze_checked;
 use crate::build::{
-    canonical, errors, to_character, to_scenario, Build, Fault as BuildFault, Issue, IssueCode,
-    Severity, Slot,
+    canonical, errors, to_character, to_scenario, Build, Issue, IssueCode, Severity, Slot,
 };
-use crate::fault::{guard, CoreFault};
+use crate::fault::guard;
 use crate::firmament_law::Tree;
-use crate::forge::ApplyFault;
-use crate::forge_gear::GearFault;
 use crate::save::skill_value;
 use crate::sidebar::{vitals, Fact, Layer, Sky as SidebarSky, Vitals};
 use crate::spells::Spellbook;
 use crate::value::Value::{self, Num, Obj, Str};
+
+/// The one fault enum: a build cannot be priced for one of these reasons.
+pub use crate::build::Fault;
 
 /// Sampled metrics a caller may ask for. Fixed seeds, at most `MAX_FIGHT_SEEDS` trials; results reproduce.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,47 +36,6 @@ pub struct Options<'b> {
     pub book: &'b Spellbook,
     pub sidebar: bool,
     pub sampled: Option<Sampled>,
-}
-
-/// Why a build cannot be priced.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Fault {
-    Invalid(Vec<Issue>),
-    Gear(Slot, GearFault),
-    Firmament(ApplyFault),
-    Scenario(ScenarioFault),
-    Target(String),
-    Core(CoreFault),
-}
-
-impl From<BuildFault> for Fault {
-    fn from(fault: BuildFault) -> Fault {
-        match fault {
-            BuildFault::Invalid(issues) => Fault::Invalid(issues),
-            BuildFault::Gear(slot, gear) => Fault::Gear(slot, gear),
-            BuildFault::Firmament(f) => Fault::Firmament(f),
-            BuildFault::Scenario(s) => Fault::Scenario(s),
-            BuildFault::Target(t) => Fault::Target(t),
-            BuildFault::Core(c) => Fault::Core(c),
-        }
-    }
-}
-
-impl Fault {
-    pub fn message(&self) -> String {
-        match self {
-            Fault::Invalid(issues) => issues
-                .iter()
-                .map(|i| i.message.clone())
-                .collect::<Vec<_>>()
-                .join("; "),
-            Fault::Gear(_, fault) => fault.message(),
-            Fault::Firmament(fault) => fault.message(),
-            Fault::Scenario(fault) => fault.message(),
-            Fault::Target(why) => why.clone(),
-            Fault::Core(fault) => fault.message(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,12 +211,6 @@ const STATS: [&str; 8] = [
     "personality",
     "speed",
     "luck",
-];
-
-const SKILLS_OF_INTEREST: [(u8, &str); 3] = [
-    (29, "Long Blade"),
-    (34, "Critical Strike"),
-    (19, "Backstabbing"),
 ];
 
 fn f(v: &Value, key: &str) -> f64 {
@@ -457,16 +410,50 @@ fn attributes(ch: &Value, tree: Option<&Tree>) -> [Stat3; 8] {
     })
 }
 
-fn skills(ch: &Value) -> Vec<Skill3> {
-    SKILLS_OF_INTEREST
-        .iter()
-        .map(|(id, name)| Skill3 {
-            id: *id,
-            name,
-            raw: ch.get("skills").prop(&Num(f64::from(*id))).finite_or(0.0),
-            effective: skill_value(ch, &Num(f64::from(*id))),
+fn skills(ch: &Value, weapons: &[f64]) -> Vec<Skill3> {
+    // The worn weapons' skill ids (main hand, then off hand for a dual build), plus the two skills a card
+    // always reads. A missing id falls back to Hand-to-Hand, exactly as `weapon_of`'s `skillId` read does.
+    let mut ids: Vec<u8> = Vec::new();
+    for id in weapons {
+        let id = id.rem_euclid(256.0) as u8;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    for id in [34u8, 19u8] {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids.into_iter()
+        .map(|id| {
+            let name = crate::generated::data::SKILL_NAMES
+                .get(id as usize)
+                .copied()
+                .unwrap_or("");
+            Skill3 {
+                id,
+                name,
+                raw: ch.get("skills").prop(&Num(f64::from(id))).finite_or(0.0),
+                effective: skill_value(ch, &Num(f64::from(id))),
+            }
         })
         .collect()
+}
+
+/// The skill ids a build's worn weapons swing with, main hand first. The character's weapon record is an
+/// item, so its skill comes from `save::weapon_skill(template)` (the same table `weapon_of` reads).
+fn weapon_skills(ch: &Value) -> Vec<f64> {
+    let mut out = Vec::new();
+    for key in ["weapon", "offWeapon"] {
+        let w = ch.get(key);
+        if w.truthy() {
+            if let Some(id) = crate::save::weapon_skill(w.get("templateIndex")) {
+                out.push(id);
+            }
+        }
+    }
+    out
 }
 
 fn sidebar(build: &Build, ch: &Value, tree: Option<&Tree>) -> SidebarBlock {
@@ -529,6 +516,23 @@ fn caveats(_build: &Build, issues: &[Issue]) -> Vec<Caveat> {
     out
 }
 
+/// A test-only fault injector: when armed on this thread, the next [`price_with`] panics with the core's
+/// own `RangeError` inside the guard, so `Evaluator::evaluate` takes its real `Fault::Core` path and clears
+/// the memo. A `Build` alone cannot reach a core cap (the model clamps what it reads), so this is the
+/// documented test hook.
+#[doc(hidden)]
+pub fn arm_core_fault_for_test() {
+    CORE_FAULT.with(|f| f.set(true));
+}
+
+thread_local! {
+    static CORE_FAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn take_core_fault() -> bool {
+    CORE_FAULT.with(|f| f.replace(false))
+}
+
 /// The pristine character and scenario behind a report, for an [`Evaluator`]'s two caches.
 struct Priced {
     character: Arc<Value>,
@@ -537,6 +541,11 @@ struct Priced {
 
 /// Build the report from an already-built character (or mint it). The evaluator passes a cached
 /// character on a scenario-only edit; a plain [`evaluate`] passes `None`.
+///
+/// Everything after `errors` runs inside ONE [`guard`]: the mint, the scenario, `analyze`, the sidebar's
+/// `combat_stat`/`skill_value`, and the report assembly. A panic anywhere becomes `Fault::Core` and the
+/// caller drops every cached value, which is what `fault.rs` requires (a panic may leave a value
+/// half-written).
 fn price_with(
     build: &Build,
     options: &Options,
@@ -546,34 +555,40 @@ fn price_with(
     if !issues.is_empty() {
         return Err(Fault::Invalid(issues));
     }
-    let ch = match cached {
-        Some(ch) => ch,
-        None => Arc::new(to_character(build).map_err(Fault::from)?),
-    };
-    let scenario = to_scenario(build, &ch).map_err(Fault::from)?;
     let book = options.book;
-    let analysis = guard(|| analyze_checked(&ch, &scenario, book))
-        .map_err(Fault::Core)?
-        .map_err(Fault::Scenario)?;
-    let card = analysis.to_value();
+    let (analysis, ch, card) = guard(|| {
+        if take_core_fault() {
+            crate::model_blow::js_range_error_for_test("RangeError: Invalid array length");
+        }
+        let ch = match cached {
+            Some(ch) => ch,
+            None => Arc::new(to_character(build)?),
+        };
+        let scenario = to_scenario(build, &ch)?;
+        let analysis = analyze_checked(&ch, &scenario, book).map_err(Fault::Scenario)?;
+        let card = analysis.to_value();
+        Ok::<_, Fault>((analysis, ch, card))
+    })
+    .map_err(Fault::Core)??;
     let tree = match &build.firmament.sky {
         crate::build::Sky::Tree(tree) => Some(tree),
         crate::build::Sky::Unknown => None,
     };
     let warnings = crate::build::validate(build);
-    let report = Report {
+    let report = guard(|| Report {
         headline: headline(&card, &analysis.totals),
         hit: hit_block(&card),
         damage: damage_block(&card),
         cadence: cadence_block(&card),
         target: target_block(&card),
         attributes: attributes(&ch, tree),
-        skills: skills(&ch),
+        skills: skills(&ch, &weapon_skills(&ch)),
         sidebar: options.sidebar.then(|| sidebar(build, &ch, tree)),
         caveats: caveats(build, &warnings),
         model: ModelInfo::current(),
         raw: card,
-    };
+    })
+    .map_err(Fault::Core)?;
     Ok(Priced {
         character: ch,
         report,
@@ -589,22 +604,28 @@ pub fn evaluate(build: &Build, options: &Options) -> Result<Report, Fault> {
 // ─── the memo key: exact bytes ─────────────────────────────────────
 
 /// A stable byte encoding of the parts that decide a price. It is deliberately simple: length-prefixed
-/// values and every `f64` as its exact bits, so two keys are equal exactly when the inputs are. The
-/// share-code packer (a later slice) can reuse the shape.
+/// values and every number as its exact bytes, so two keys are equal exactly when the inputs are. The
+/// share-code packer (a later slice) can reuse the shape. Private: a caller never builds a key itself.
 #[derive(Default)]
-pub struct Packer {
+struct Packer {
     bytes: Vec<u8>,
 }
 
 impl Packer {
-    pub fn new() -> Packer {
+    fn new() -> Packer {
         Packer { bytes: Vec::new() }
     }
-    pub fn finish(self) -> Vec<u8> {
+    fn finish(self) -> Vec<u8> {
         self.bytes
     }
     fn tag(&mut self, tag: u8) {
         self.bytes.push(tag);
+    }
+    fn u16(&mut self, n: u16) {
+        self.bytes.extend_from_slice(&n.to_le_bytes());
+    }
+    fn i16(&mut self, n: i16) {
+        self.bytes.extend_from_slice(&n.to_le_bytes());
     }
     fn f64(&mut self, value: f64) {
         self.bytes.extend_from_slice(&value.to_bits().to_le_bytes());
@@ -634,7 +655,7 @@ impl Packer {
 }
 
 /// The character, gear and Firmament parts: what a scenario-only edit leaves unchanged.
-pub fn pack_character(build: &Build) -> Vec<u8> {
+pub(crate) fn pack_character(build: &Build) -> Vec<u8> {
     let mut p = Packer::new();
     p.tag(1); // schema
     let c = &build.character;
@@ -717,8 +738,8 @@ pub fn pack_character(build: &Build) -> Vec<u8> {
 }
 
 fn pack_item(p: &mut Packer, item: &crate::build::ItemSpec) {
-    p.tag(item.template as u8);
-    p.tag(item.material as u8);
+    p.u16(item.template);
+    p.u16(item.material);
     p.tag(item.rarity as u8);
     match &item.record {
         Some(r) => {
@@ -729,7 +750,7 @@ fn pack_item(p: &mut Packer, item: &crate::build::ItemSpec) {
     }
     p.len(item.lines.len());
     for line in &item.lines {
-        p.str(line.kind.0);
+        p.str(line.kind.as_str());
         match &line.param {
             Some(crate::build::Param::Name(n)) => {
                 p.tag(1);
@@ -755,8 +776,8 @@ fn pack_item(p: &mut Packer, item: &crate::build::ItemSpec) {
     }
     p.len(item.enchantments.len());
     for e in &item.enchantments {
-        p.tag(e.kind as u8);
-        p.tag(e.param as u8);
+        p.i16(e.kind);
+        p.i16(e.param);
     }
     p.len(item.imprints.len());
     for id in &item.imprints {
@@ -781,7 +802,7 @@ fn pack_item(p: &mut Packer, item: &crate::build::ItemSpec) {
 }
 
 /// The evaluation key: the character key plus the scenario, build and options.
-pub fn pack_eval(build: &Build, options: &Options) -> Vec<u8> {
+pub(crate) fn pack_eval(build: &Build, options: &Options) -> Vec<u8> {
     let mut bytes = pack_character(build);
     let mut p = Packer::new();
     let s = &build.scenario;
@@ -807,7 +828,7 @@ pub fn pack_eval(build: &Build, options: &Options) -> Vec<u8> {
             match mobile {
                 Some(m) => {
                     p.tag(1);
-                    p.tag(*m as u8);
+                    p.u16(*m);
                 }
                 None => p.tag(0),
             }
@@ -844,7 +865,6 @@ pub fn pack_eval(build: &Build, options: &Options) -> Vec<u8> {
     p.bool(s.rri);
     pack_traits(&mut p, &s.traits);
     p.f64(s.health);
-    p.tag(s.swing.as_str().len() as u8);
     p.str(s.swing.as_str());
     p.bool(s.crit_damage);
     p.bool(s.passive_on);
@@ -882,32 +902,43 @@ fn pack_traits(p: &mut Packer, traits: &[crate::scenario::Trait]) {
 
 // ─── the evaluator ─────────────────────────────────────────────────
 
-/// A worker-owned cache. Keys are exact packed bytes, so a hit cannot collide and an edit makes a new key;
-/// an LRU drops the old ones. A `Fault::Core` clears it, per `fault.rs`'s "drop state after a fault".
-#[derive(Default)]
+/// A worker-owned cache bound to ONE `Spellbook`. Keys are exact packed bytes, so a hit cannot collide
+/// and an edit makes a new key; an LRU drops the old ones. A `Fault::Core` clears it, per `fault.rs`'s
+/// "drop state after a fault". Because the book is fixed at construction, it need not enter the key: two
+/// books can never share an `Evaluator`.
 pub struct Evaluator {
+    book: Spellbook,
     chars: Lru<Vec<u8>, Arc<Value>>,
     reports: Lru<Vec<u8>, Arc<Report>>,
 }
+
 impl Evaluator {
-    pub fn new() -> Evaluator {
+    /// A cache bound to `book`; every [`Evaluator::evaluate`] call prices with it.
+    pub fn new(book: Spellbook) -> Evaluator {
         Evaluator {
+            book,
             chars: Lru::new(256),
             reports: Lru::new(256),
         }
     }
 
     /// Price a build, reusing the character when only the scenario moved and the report when nothing did.
+    /// `options.book` is ignored in favour of the book the evaluator was built with.
     pub fn evaluate(&mut self, build: &Build, options: &Options) -> Result<Arc<Report>, Fault> {
+        let opts = Options {
+            book: &self.book,
+            sidebar: options.sidebar,
+            sampled: options.sampled,
+        };
         let canon = canonical(build);
         let char_key = pack_character(&canon);
-        let eval_key = pack_eval(&canon, options);
+        let eval_key = pack_eval(&canon, &opts);
         if let Some(report) = self.reports.get(&eval_key) {
             return Ok(report.clone());
         }
         // A scenario-only edit reuses the minted character; the memo reports are rebuilt around it.
         let cached = self.chars.get(&char_key).cloned();
-        match price_with(&canon, options, cached) {
+        match price_with(&canon, &opts, cached) {
             Ok(priced) => {
                 self.chars.insert(char_key, priced.character);
                 let report = Arc::new(priced.report);
@@ -989,173 +1020,3 @@ impl<K: PartialEq + Clone, V: Clone> Lru<K, V> {
 }
 
 // A tree's attribute totals, exposed from the Forge for the report's attribute split.
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::build::{CharacterSpec, FirmamentSpec, Gear, ItemSpec, Rarity};
-
-    fn build() -> Build {
-        let mut gear = Gear::empty();
-        gear.slots.insert(
-            Slot::right_hand(),
-            ItemSpec {
-                condition: Some((100.0, 100.0)),
-                ..ItemSpec::minted(123, 9, Rarity::Common, vec![])
-            },
-        );
-        Build {
-            name: "theory".to_owned(),
-            notes: String::new(),
-            character: CharacterSpec::theory(),
-            gear,
-            firmament: FirmamentSpec::none(),
-            scenario: crate::scenario::ScenarioSpec::theory(),
-            stash: vec![],
-        }
-    }
-
-    fn options(book: &Spellbook) -> Options<'_> {
-        Options {
-            book,
-            sidebar: true,
-            sampled: None,
-        }
-    }
-
-    #[test]
-    fn report_fields_equal_the_analysis_fields() {
-        let book = Spellbook::default();
-        let b = build();
-        let report = evaluate(&b, &options(&book)).expect("the theory build prices");
-        let ch = to_character(&b).unwrap();
-        let scenario = to_scenario(&b, &ch).unwrap();
-        let analysis = crate::analyze::analyze_checked(&ch, &scenario, &book).unwrap();
-        let card = analysis.to_value();
-        assert_eq!(report.headline.dps, card.get("dps").to_number());
-        assert_eq!(
-            report.headline.capped_dps,
-            card.get("cappedDps").to_number()
-        );
-        assert_eq!(report.hit.chance, card.get("hit").get("hit").to_number());
-        assert_eq!(report.damage.min, card.get("damage").get("min").to_number());
-        assert_eq!(
-            report.cadence.swings_per_second,
-            card.get("cadence").get("aps").to_number()
-        );
-        assert_eq!(report.raw, card);
-    }
-
-    #[test]
-    fn a_memo_hit_returns_the_same_arc() {
-        let book = Spellbook::default();
-        let b = build();
-        let mut ev = Evaluator::new();
-        let first = ev.evaluate(&b, &options(&book)).expect("prices");
-        let second = ev.evaluate(&b, &options(&book)).expect("prices");
-        assert!(Arc::ptr_eq(&first, &second), "a memo hit is the same Arc");
-    }
-
-    #[test]
-    fn a_scenario_edit_reuses_the_character() {
-        let book = Spellbook::default();
-        let b = build();
-        let mut ev = Evaluator::new();
-        ev.evaluate(&b, &options(&book)).unwrap();
-        let mut moved = b.clone();
-        moved.scenario.health_share = 0.5;
-        ev.evaluate(&moved, &options(&book)).unwrap();
-        assert!(ev.has_character(&moved), "the character key is unchanged");
-        assert_eq!(ev.cached_reports(), 2);
-    }
-
-    #[test]
-    fn a_core_fault_clears_the_memo() {
-        use crate::model_blow::js_range_error_for_test;
-        // The evaluator's `evaluate` calls `price_with`, which the test cannot force to panic through a
-        // Build. So the guard's Clear path is exercised directly, as the evaluator does it.
-        let book = Spellbook::default();
-        let b = build();
-        let mut ev = Evaluator::new();
-        ev.evaluate(&b, &options(&book)).unwrap();
-        assert!(!ev.chars.is_empty());
-        let fault = guard(|| js_range_error_for_test("RangeError: too big"));
-        assert!(matches!(fault, Err(CoreFault::Range(_))));
-        ev.clear();
-        assert!(ev.chars.is_empty());
-        assert!(ev.reports.is_empty());
-    }
-
-    #[test]
-    fn an_invalid_build_is_a_fault_and_the_memo_stays_clean() {
-        let book = Spellbook::default();
-        let mut b = build();
-        b.character.level = 0.0;
-        let mut ev = Evaluator::new();
-        let fault = ev.evaluate(&b, &options(&book)).unwrap_err();
-        assert!(matches!(fault, Fault::Invalid(_)));
-        assert_eq!(ev.cached_reports(), 0);
-    }
-
-    #[test]
-    fn the_pack_is_a_pure_function_of_the_canonical_build() {
-        let b = build();
-        let mut moved = b.clone();
-        moved.character.mastered = vec![34, 19, 29];
-        assert_eq!(
-            pack_character(&canonical(&b)),
-            pack_character(&canonical(&moved))
-        );
-        // A scenario move alone changes the evaluation key but not the character key.
-        let mut s = b.clone();
-        s.scenario.pierce = 3.0;
-        assert_ne!(
-            pack_eval(&b, &options(&Spellbook::default())),
-            pack_eval(&s, &options(&Spellbook::default()))
-        );
-        assert_eq!(pack_character(&b), pack_character(&s));
-    }
-
-    /// A timing bench, ignored by default: `cargo test -p dfo-core --lib evaluate::tests::timing -- --ignored
-    /// --nocapture`. `Instant` lives here, never in core.
-    #[test]
-    #[ignore]
-    fn timing_bench_prints_p50_and_p95() {
-        use std::time::Instant;
-        let book = Spellbook::default();
-        let b = build();
-        let opts = options(&book);
-        // Warm the caches and the lazy generated tables.
-        let _ = evaluate(&b, &opts).unwrap();
-        let mut cold = Vec::new();
-        for _ in 0..200 {
-            let mut ev = Evaluator::new();
-            let started = Instant::now();
-            let _ = ev.evaluate(&b, &opts).unwrap();
-            cold.push(started.elapsed().as_secs_f64() * 1000.0);
-        }
-        let mut warm = Vec::new();
-        let mut ev = Evaluator::new();
-        let _ = ev.evaluate(&b, &opts).unwrap();
-        for _ in 0..1_000 {
-            let started = Instant::now();
-            let _ = ev.evaluate(&b, &opts).unwrap();
-            warm.push(started.elapsed().as_secs_f64() * 1000.0);
-        }
-        let pct = |mut xs: Vec<f64>, p: f64| {
-            xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let i = ((xs.len() as f64 - 1.0) * p).round() as usize;
-            xs[i]
-        };
-        println!(
-            "evaluate cold: p50 {:.3} ms, p95 {:.3} ms",
-            pct(cold.clone(), 0.50),
-            pct(cold, 0.95)
-        );
-        println!(
-            "evaluate memo hit: p50 {:.4} ms, p95 {:.4} ms",
-            pct(warm.clone(), 0.50),
-            pct(warm, 0.95)
-        );
-    }
-}

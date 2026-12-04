@@ -117,6 +117,9 @@ fn a_scenario_of_builds_the_target_and_the_record() {
         mobile: None,
     };
     spec.hands = Hands::Dual;
+    spec.core = CoreRules::Classic;
+    spec.game_build = GameBuild::B14512;
+    spec.swing = Swing::StrikeDown;
     let value = scenario_of(&spec, &ch).expect("a boss scenario");
     assert_eq!(value.get("health").to_number(), 1234.0);
     assert_eq!(value.get("dual"), &Bool(true));
@@ -124,9 +127,7 @@ fn a_scenario_of_builds_the_target_and_the_record() {
         value.get("target").get("bossTraits"),
         &Arr(vec![Str("warded".into())])
     );
-    let _ = (
-        CoreRules::Classic,
-        GameBuild::B14512,
-        Swing::Dir("StrikeDown"),
-    );
+    assert_eq!(value.get("core"), &Str("classic".into()));
+    assert_eq!(value.get("gameBuild"), &Str("14512".into()));
+    assert_eq!(value.get("swing"), &Str("StrikeDown".into()));
 }

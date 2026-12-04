@@ -297,6 +297,19 @@ pub fn can_hold_main_hand(item: &Value, ctx: &Ctx) -> bool {
     )
 }
 
+/// `mayHold(item, hand)` for the off hand: `Either`, `LeftOnly` or `Both`. A main-hand-only piece is refused.
+pub fn can_hold_off_hand(item: &Value, ctx: &Ctx) -> bool {
+    matches!(
+        item_hands_of(item, ctx),
+        HAND_LEFT_ONLY | HAND_EITHER | HAND_BOTH
+    )
+}
+
+/// Whether a piece takes both hands (`getItemHands` is `Both`), the one case that leaves no off hand.
+pub fn is_two_handed(item: &Value, ctx: &Ctx) -> bool {
+    item_hands_of(item, ctx) == HAND_BOTH
+}
+
 /// The equip table a character's worn list makes (`createEquipTable`, characters/equipTable.js:79): 27 slots, each the
 /// item worn there. `leavers_for` is `wearLeavers` over it.
 pub struct ValueTable {

@@ -180,18 +180,29 @@ impl CoreRules {
     }
 }
 
-/// The swing direction a card is priced at (`--swing`).
+/// The swing direction a card is priced at (`--swing`). Closed, so a value decoded from a code can never
+/// carry a direction the model does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Swing {
     Random,
-    Dir(&'static str),
+    StrikeLeft,
+    StrikeRight,
+    StrikeUp,
+    StrikeDownRight,
+    StrikeDownLeft,
+    StrikeDown,
 }
 
 impl Swing {
     pub fn as_str(self) -> &'static str {
         match self {
             Swing::Random => "random",
-            Swing::Dir(d) => d,
+            Swing::StrikeLeft => "StrikeLeft",
+            Swing::StrikeRight => "StrikeRight",
+            Swing::StrikeUp => "StrikeUp",
+            Swing::StrikeDownRight => "StrikeDownRight",
+            Swing::StrikeDownLeft => "StrikeDownLeft",
+            Swing::StrikeDown => "StrikeDown",
         }
     }
 
@@ -199,12 +210,12 @@ impl Swing {
     pub fn from_name(name: &str) -> Option<Swing> {
         match name {
             "random" => Some(Swing::Random),
-            "StrikeLeft" => Some(Swing::Dir("StrikeLeft")),
-            "StrikeRight" => Some(Swing::Dir("StrikeRight")),
-            "StrikeUp" => Some(Swing::Dir("StrikeUp")),
-            "StrikeDownRight" => Some(Swing::Dir("StrikeDownRight")),
-            "StrikeDownLeft" => Some(Swing::Dir("StrikeDownLeft")),
-            "StrikeDown" => Some(Swing::Dir("StrikeDown")),
+            "StrikeLeft" => Some(Swing::StrikeLeft),
+            "StrikeRight" => Some(Swing::StrikeRight),
+            "StrikeUp" => Some(Swing::StrikeUp),
+            "StrikeDownRight" => Some(Swing::StrikeDownRight),
+            "StrikeDownLeft" => Some(Swing::StrikeDownLeft),
+            "StrikeDown" => Some(Swing::StrikeDown),
             _ => None,
         }
     }

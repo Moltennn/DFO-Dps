@@ -92,13 +92,70 @@ fn every_issue_code_has_a_case() {
         0,
         Rarity::Rare,
         vec![Line {
-            kind: AffixKind("armor"),
+            kind: AffixKind::Armor,
             param: None,
             value: 999.0,
         }],
     );
     illegal.origin = Origin::Minted;
     build.gear.slots.insert(Slot(12), illegal);
+    // A Minted Common with a line is refused; an Imported one warns.
+    let mut common = ItemSpec::minted(
+        118,
+        0,
+        Rarity::Common,
+        vec![Line {
+            kind: AffixKind::Damage,
+            param: None,
+            value: 5.0,
+        }],
+    );
+    common.origin = Origin::Minted;
+    build.gear.slots.insert(Slot(23), common);
+    // Condition and career paths, a slot past the table, and imported over-counts.
+    let mut with_condition = ItemSpec::minted(118, 0, Rarity::Rare, vec![]);
+    with_condition.condition = Some((5.0, 1.0));
+    build.gear.slots.insert(Slot(26), with_condition);
+    build.gear.slots.insert(
+        Slot(200),
+        ItemSpec {
+            origin: Origin::Imported,
+            rarity: Rarity::Rare,
+            lines: std::iter::repeat_n(
+                Line {
+                    kind: AffixKind::Damage,
+                    param: None,
+                    value: 1.0,
+                },
+                9,
+            )
+            .collect(),
+            imprints: std::iter::repeat_n("nope".to_owned(), 9).collect(),
+            ..ItemSpec::minted(118, 0, Rarity::Common, vec![])
+        },
+    );
+    let mut career = std::collections::BTreeMap::new();
+    career.insert(dfo_core::build::CareerField::AttackModifierFlags, -1.0);
+    build.character.career = Some(dfo_core::build::CareerRecord {
+        name: "custom".to_owned(),
+        fields: career,
+    });
+    build.character.mastered = (0..36).map(|i| i as u8).collect();
+    build.character.mastered.push(34); // a duplicate, so `DuplicateSkill` has its case
+    build.character.reflexes = -1.0;
+    build.character.renown = Some(-1.0);
+    build.character.vitals.health = dfo_core::sidebar::Fact::Known(-1.0);
+    build.scenario.health = 1e12;
+    build.scenario.stacks = 6.0;
+    build.scenario.potency_pct = 1e5;
+    build.scenario.pierce = 1e5;
+    build.scenario.target = TargetSpec::Gate {
+        level: Some(99.0),
+        players: 1e6,
+        blow_x: 1e5,
+        health: Some(1e12),
+        traits: vec![],
+    };
     build.scenario.hands = Hands::Dual;
     build.gear.slots.insert(
         Slot::left_hand(),
@@ -119,8 +176,6 @@ fn every_issue_code_has_a_case() {
         "SkyUnknown",
         "UnknownBuild",
         "RatioOutOfRange",
-        "CareerUnknown",
-        "RenownUnknown",
         "WrongSlotGroup",
         "TooManySockets",
         "UnknownGem",
@@ -129,9 +184,42 @@ fn every_issue_code_has_a_case() {
         "UnknownImprint",
         "Gear",
         "HandLawConflict",
+        "CommonCarriesLines",
+        "TooManyMastered",
+        "TooManyLines",
+        "TooManyImprints",
+        "AboveLimit",
+        "LevelOutOfRange",
     ] {
         assert!(codes.contains(want), "missing {want}: {codes:?}");
     }
+    // `players < 1` is its own arm (not the upper bound above).
+    let mut few = theory_build();
+    few.scenario.target = TargetSpec::Gate {
+        level: None,
+        players: 0.5,
+        blow_x: 1.0,
+        health: None,
+        traits: vec![],
+    };
+    assert!(validate(&few)
+        .iter()
+        .any(|i| i.code == IssueCode::PlayersBelowOne));
+    // The condition and career paths are their own variants, not Line/Scenario.
+    let issues = validate(&build);
+    let paths: Vec<&dfo_core::build::FieldPath> = issues.iter().map(|i| &i.path).collect();
+    assert!(
+        paths
+            .iter()
+            .any(|p| matches!(p, dfo_core::build::FieldPath::Condition(_))),
+        "a bad condition is pathed Condition(slot): {paths:?}"
+    );
+    assert!(
+        paths
+            .iter()
+            .any(|p| matches!(p, dfo_core::build::FieldPath::Career(_))),
+        "a bad career field is pathed Career(field): {paths:?}"
+    );
     let mut tree = build.clone();
     tree.firmament.sky = Sky::Tree(Tree {
         start: Some("sp.start".to_owned()),
@@ -141,6 +229,55 @@ fn every_issue_code_has_a_case() {
     assert!(validate(&tree)
         .iter()
         .any(|i| i.code == IssueCode::TreeFault));
+}
+
+/// A Common piece with lines is an error when Minted and only a warning when Imported, and the mint refuses
+/// neither a Minted Common with no lines nor an Imported one.
+#[test]
+fn common_pieces_refuse_lines_by_origin() {
+    let line = Line {
+        kind: AffixKind::Damage,
+        param: None,
+        value: 5.0,
+    };
+    let mut minted = theory_build();
+    minted.gear.slots.insert(
+        Slot(23),
+        ItemSpec::minted(118, 0, Rarity::Common, vec![line.clone()]),
+    );
+    assert!(validate(&minted).iter().any(|i| {
+        i.code == IssueCode::CommonCarriesLines
+            && i.path == dfo_core::build::FieldPath::Line(Slot(23), 0)
+    }));
+    // The mint itself refuses the line: `common_item` is the single path.
+    let item = ItemSpec::minted(118, 0, Rarity::Common, vec![line.clone()]);
+    assert!(item.mint().is_err(), "a Minted Common line is refused");
+    let mut imported = theory_build();
+    imported.gear.slots.insert(
+        Slot(23),
+        ItemSpec {
+            origin: Origin::Imported,
+            ..ItemSpec::minted(118, 0, Rarity::Common, vec![line])
+        },
+    );
+    let issue = validate(&imported)
+        .into_iter()
+        .find(|i| i.code == IssueCode::CommonCarriesLines)
+        .expect("an imported common's line warns");
+    assert_eq!(issue.severity, dfo_core::build::Severity::Warning);
+}
+
+/// A slot outside the 27-slot table is refused rather than silently accepted.
+#[test]
+fn a_slot_past_the_table_is_refused() {
+    let mut build = theory_build();
+    build
+        .gear
+        .slots
+        .insert(Slot(200), ItemSpec::minted(118, 0, Rarity::Common, vec![]));
+    assert!(validate(&build).iter().any(|i| {
+        i.code == IssueCode::WrongSlotGroup && i.path == dfo_core::build::FieldPath::Slot(Slot(200))
+    }));
 }
 
 #[test]
