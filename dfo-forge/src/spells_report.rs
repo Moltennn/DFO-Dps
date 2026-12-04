@@ -8,7 +8,7 @@
 //!
 //! No file I/O, no `--data` lookup, no pool resolution, no `--out` name, no page write and no CLI wiring: the command
 //! that reads `standardSpells`/`resolveSpells`, applies the theory caster, writes `spells.html` and prints
-//! `spells page written:` lives in `main.rs`. The empty list is the caller's `No standard damage spells found. Check
+//! `spells page written:` lives in `commands/spells.rs`. The empty list is the caller's `No standard damage spells found. Check
 //! --data / ARENA2.` line (`:1495`), before any page is built.
 //!
 //! [`fmt`] is a local copy of the CLI's private helper (`src/cli.js:386`), as `spell`, `imprints` and `tradeoff` keep

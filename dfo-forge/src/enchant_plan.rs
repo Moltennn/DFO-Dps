@@ -4,7 +4,7 @@
 //! Pure data in, one string out: the plan is `dfo_core::enchant_plan::plan_enchants`'s own value, so every number is the
 //! shared core's and nothing here prices an effect. This module owns only the branch's captions, its `fmt`/`table` and
 //! the JS `effectLine`/`enchantmentName` calls, and no file I/O: the page write, the `enchant plan written:` line, the
-//! flag parsing and the `--json` document are the CLI's (see `main.rs`, still wiring this module). The `--all` matrix
+//! flag parsing and the `--json` document are the CLI's (see `commands/enchant_plan.rs`). The `--all` matrix
 //! and the HTML page are not ported here; the single plan's text card is.
 //!
 //! [`fmt`] and [`table`] are local copies of the CLI's private helpers (`src/cli.js:386-399`), as `imprints`' are, so

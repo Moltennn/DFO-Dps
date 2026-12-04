@@ -3,10 +3,10 @@
 //! The rows are `dfo_core::imprints::rank_all`'s (already ported and differentially pinned); this module owns only the
 //! rendering: the JS number format and ASCII table, the per-family terminal block, the bar chart, the section table and
 //! the page shell. It is pure data in, strings out: no file I/O, no clock, no CLI wiring, no decision that changes a
-//! DPS number. [`super::imprints_command`] owns the I/O, the flag resolution and the `--json` document
-//! (`src/cli.js:1219-1263`); [`page`] and [`text`] are its two outputs.
+//! DPS number. [`crate::commands::imprints::imprints_command`] owns the I/O, the flag resolution and the `--json`
+//! document (`src/cli.js:1219-1263`); [`page`] and [`text`] are its two outputs.
 //!
-//! `--json` is not part of this module: its document is assembled in `main.rs` from the same rows.
+//! `--json` is not part of this module: its document is assembled by that command from the same rows.
 //!
 //! [`fmt`] and [`table`] mirror the CLI's private helpers (`src/cli.js:386-399`). They are kept local, as `report`'s
 //! `n1`/`n2`/`pct` are, so this module and `tests/imprints.rs` compile on their own; `main.rs` keeps its own copies for
