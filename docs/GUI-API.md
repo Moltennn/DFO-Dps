@@ -1,12 +1,14 @@
 # The GUI API: builds, evaluation and the report so far
 
-`dfo_core::build`, `dfo_core::scenario` and `dfo_core::evaluate` are the typed layer a GUI (the iced app)
-uses over the existing rules. This page covers what is implemented today (slices 1–3 of the plan in
-`/tmp/opencode/forge/gui-api-design.md`); the design's remaining slices are not here yet. The Forge's manual
-Firmament and gear editing is documented separately in [`FORGE-API.md`](FORGE-API.md).
+`dfo_core::build`, `dfo_core::scenario`, `dfo_core::evaluate`, `dfo_core::edit`, `dfo_core::catalog` and
+`dfo_core::share` are the typed layer a GUI (the iced app) uses over the existing rules. This page covers what
+is implemented today (slices 1–6 of the plan in `/tmp/opencode/forge/gui-api-design.md`); the design's
+remaining slices are not here yet. The Forge's manual Firmament and gear editing is documented separately in
+[`FORGE-API.md`](FORGE-API.md).
 
 Everything prices through the same `analyze` the CLI uses. These modules add typed data, validation, one
-normalization path for the character, and a memo; they add no rules and change no number.
+normalization path for the character, a memo, edits, catalogues and a share code; they add no rules and change
+no number.
 
 ## 1. The scenario and target (`dfo_core::scenario`)
 
@@ -146,6 +148,62 @@ the character, and the LRU drops old entries. A `Fault::Core` clears it, per the
 must be dropped after a fault. The byte packer is private and deliberately simple now; the share code (a later
 slice) can reuse its shape.
 
+## 3. Edits, what-ifs, compare (`dfo_core::edit`)
+
+An edit changes one part of a build, then prices the result through the same `Evaluator`. Nothing here adds a
+rule: gear and Firmament edits are the Forge's own previews.
+
+```rust
+pub enum Edit { Stat(u8, f64), Skill(u8, f64), Level(f64), Race(RaceId), Path(Option<String>),
+                Equip(Slot, ItemSpec), Unequip(Slot), Line(Slot, u8, Option<Line>),
+                Socket(Slot, u8, Option<String>), Allocate(String), Refund(String), Tree(Tree),
+                Scenario(ScenarioEdit), GameBuild(GameBuild), Batch(Vec<Edit>) }
+pub fn apply_edit(b: &Build, e: &Edit) -> Result<EditOutcome, EditFault>; // { build, displaced }
+pub fn what_if(ev: &mut Evaluator, b: &Build, e: &Edit, o: &Options) -> Result<(Report, Delta), Fault>;
+pub fn compare(a: &Report, b: &Report) -> Delta;
+pub fn compare_slot(ev: &mut Evaluator, b: &Build, slot: Slot, cands: &[ItemSpec], o: &Options)
+    -> Vec<Result<SlotRow, Fault>>;
+pub fn star_deltas(ev: &mut Evaluator, b: &Build, o: &Options) -> Vec<(String, Result<Delta, AllocateFault>)>;
+```
+
+- `apply_edit` is pure (the input is cloned) and a `Minted` piece is held to the strict spec it would be
+  minted under. `Equip` is `gear::leavers_for` over the wear's own hand law, so a two-hander clears both hands,
+  a shield is refused in the main hand, and a piece in the wrong hand is `EditFault::HandLaw`. `Allocate` and
+  `Refund` are `forge::preview_allocate` / `preview_refund`, so their faults are the law's own
+  (`EditFault::Allocate`/`Refund`). `Line`/`Socket` edits append at the list's length and remove by index.
+- `what_if` == `evaluate(apply_edit(e))`, tested for every arm; the baseline is a memo hit when the GUI has
+  just shown that build. `compare(a, a)` is all zeros. `Delta` is a list of `DeltaRow { metric, a, b, abs, pct }`
+  over the headline figures (dps, capped dps, per-swing, hit chance, damage min/max, swings a second); a zero
+  baseline gives `pct: None`, never a divide-by-zero.
+- `compare_slot` prices each candidate against one base report and returns its headline, delta and the pieces
+  it would displace. `star_deltas` walks every star of the sky once, answering the law's refusal or the priced
+  delta; a star the law allows always prices.
+
+## 4. Catalogues (`dfo_core::catalog`)
+
+Every list is the game's own ids with display names, in the table's order: `weapons`, `items_for(slot)`,
+`materials(group)`, `affixes(group, rarity)`, `gems`/`all_gems`/`gem_grades`/`gem_line`, `legendaries_for`,
+`enchantments`, `imprints_for`, `firmament_nodes`/`firmament_edges`/`signs`/`start_keys`/`presets`, `races`,
+`martial_paths`, `skills`, `traits`/`trait_text`, `targets`, `game_builds` and `slots`. **Careers**: the
+repository has no player-class catalogue (Q1), so `careers()` answers the theory record only — what a hand-made
+build starts from; a build's Custom editor edits the typed `CareerField`s directly.
+
+## 5. The share code (`dfo_core::share`)
+
+```rust
+pub fn encode(b: &Build) -> String;
+pub fn decode(code: &str) -> Result<Build, ShareFault>;
+```
+
+`DFO` + base64url (no pad) of `version:u8 | flags:u8 | payload | crc32:u32le`. Version 1; flag bit 0
+(deflate) is reserved and must be 0. The payload is a varint stream: integral numbers as zigzag varints,
+other numbers as a tag + eight exact bytes; catalogue ids as indices into the frozen v1 tables
+(`v1_nodes`/`v1_affixes`/`v1_gems`/`v1_legendaries`/`v1_paths`/`v1_traits`/`v1_encounters`/`v1_imprints`/
+`v1_presets`). `notes` (file-only) and `stash` never travel. Caps: 8 KiB of text and 4 KiB decoded are
+`TooLong`, checked before allocation. A data regeneration that changes a frozen table fails the table test and
+forces a v2, while this decoder keeps reading v1. The CRC catches paste damage, not tampering. Sizes: a theory
+build is ~250 characters and an all-fields build ~363; the design's 700-character hard target holds.
+
 ## Decisions this layer follows
 
 The owner's answers from the design's open questions are in force: `career: Option<CareerRecord>` defaults to
@@ -156,6 +214,6 @@ refused (Q7); an unknown figure is a caveat, never a zero (Q8); sampled runs use
 
 ## What is not here yet
 
-Slices 4–10 of the plan: edits and what-ifs, catalogues, the share code, the build file, import, the sidebar
-inside the report, the background planners, and the CLI hooks. `Sampled` is reserved in `Options` but no
-sampled metric is priced by this layer.
+Slices 7–10 of the plan: the build file (`dfo-buildfile`), import from a save, the sidebar inside the report,
+the background planners, and the CLI hooks. `Sampled` is reserved in `Options` but no sampled metric is priced
+by this layer.

@@ -601,6 +601,74 @@ pub fn evaluate(build: &Build, options: &Options) -> Result<Report, Fault> {
     price_with(&canon, options, None).map(|p| p.report)
 }
 
+/// One row of a [`compare`]: each headline number in both reports, its absolute change and its percentage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeltaRow {
+    pub metric: &'static str,
+    pub a: f64,
+    pub b: f64,
+    pub abs: f64,
+    pub pct: Option<f64>,
+}
+
+/// The rows [`compare`] answers.
+pub type Delta = Vec<DeltaRow>;
+
+/// The headline figures [`compare`] diffs, in the order a GUI shows them.
+const METRICS: [&str; 8] = [
+    "dps",
+    "cappedDps",
+    "perSwing",
+    "cappedPerSwing",
+    "hit",
+    "damageMin",
+    "damageMax",
+    "swingsPerSecond",
+];
+
+fn headline_of(report: &Report) -> [f64; 8] {
+    [
+        report.headline.dps,
+        report.headline.capped_dps,
+        report.headline.per_swing,
+        report.headline.capped_per_swing,
+        report.hit.chance,
+        report.damage.min,
+        report.damage.max,
+        report.cadence.swings_per_second,
+    ]
+}
+
+/// Compare two priced reports. Pure, no pricing: `a` and `b` are the numbers the reports already carry.
+pub fn compare(a: &Report, b: &Report) -> Delta {
+    let left = headline_of(a);
+    let right = headline_of(b);
+    METRICS
+        .iter()
+        .enumerate()
+        .map(|(i, metric)| {
+            let (x, y) = (left[i], right[i]);
+            DeltaRow {
+                metric,
+                a: x,
+                b: y,
+                abs: y - x,
+                // A zero baseline has no percentage; `None`, never a divide-by-zero.
+                pct: if x == 0.0 {
+                    None
+                } else {
+                    Some((y - x) / x * 100.0)
+                },
+            }
+        })
+        .collect()
+}
+
+/// [`compare`] over two shared reports (what an [`Evaluator`] hands back).
+pub(crate) fn compare_priced(a: &Arc<Report>, b: &Arc<Report>) -> Delta {
+    compare(a, b)
+}
+
 // ─── the memo key: exact bytes ─────────────────────────────────────
 
 /// A stable byte encoding of the parts that decide a price. It is deliberately simple: length-prefixed

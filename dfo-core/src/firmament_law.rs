@@ -590,6 +590,17 @@ impl TreeFault {
             TreeFault::Points => "firm-points",
         }
     }
+
+    /// A one-line reason a player can read.
+    pub fn message(self) -> String {
+        match self {
+            TreeFault::Key => "a key is not a star of the sky, is a sign, or repeats",
+            TreeFault::Start => "no sign the sky has is chosen",
+            TreeFault::Path => "a star is not joined to the sign through the stars allocated",
+            TreeFault::Points => "the allocation costs more than the purses hold",
+        }
+        .to_owned()
+    }
 }
 
 /// `treeFault(tree, stars, craft)`. A tree whose keys are not a list at all reads as `Key`; the typed `Tree` always

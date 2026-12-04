@@ -554,7 +554,7 @@ pub struct Build {
     pub stash: Vec<ItemSpec>,
 }
 
-/// A build-level fault.
+/// Why a build cannot be priced.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fault {
     Invalid(Vec<Issue>),
@@ -564,6 +564,8 @@ pub enum Fault {
     /// A target body the typed spec could not build (its own sentence).
     Target(String),
     Core(CoreFault),
+    /// An edit the Forge's own previews refused.
+    Edit(crate::edit::EditFault),
 }
 
 impl Fault {
@@ -579,6 +581,7 @@ impl Fault {
             Fault::Scenario(fault) => fault.message(),
             Fault::Target(why) => why.clone(),
             Fault::Core(fault) => fault.message(),
+            Fault::Edit(fault) => fault.message(),
         }
     }
 }
