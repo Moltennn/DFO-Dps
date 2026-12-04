@@ -14,8 +14,7 @@
 //! input is `claim` here.
 //!
 //! The engine does NOT model what the JS engine documents as out of scope (pose/floor/court test,
-//! Sundered halves, stun multiplier, `restoreShare`, the Wrath clock, multi-body `spendBlow`;
-//! assumptions register M30).
+//! Sundered halves, stun multiplier, `restoreShare`, the Wrath clock, multi-body `spendBlow`).
 
 // The JS writes `!(tokens >= 1)` on purpose: it is also true for NaN, which `tokens < 1` is not.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]

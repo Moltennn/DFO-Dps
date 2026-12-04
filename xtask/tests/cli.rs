@@ -83,21 +83,41 @@ fn the_loop_runs_one_suite_and_refuses_an_unknown_one() {
 
 #[test]
 fn the_mutator_lists_candidates_for_a_real_file() {
-    let (ok, text) = xtask(&["mutate", "round.rs", "--list"]);
+    let (ok, text) = xtask(&["mutate", "dfo-core/src/round.rs", "--list"]);
     assert!(ok, "{text}");
-    assert!(text.contains("candidate mutants in round.rs"), "{text}");
+    assert!(
+        text.contains("candidate mutants in dfo-core/src/round.rs"),
+        "{text}"
+    );
+}
+
+/// `clean` prints each tree's size and removes nothing under `--dry-run`; a non-empty repo's `target/` (which a test run
+/// always has) must be reported, so a silent no-op cannot pass.
+#[test]
+fn clean_reports_sizes_and_a_dry_run_removes_nothing() {
+    let (ok, text) = xtask(&["clean", "--dry-run"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("target"), "{text}");
+    assert!(text.contains("dry run, nothing removed"), "{text}");
+    assert!(
+        text.lines().any(|l| l.contains("target: directory")),
+        "the build tree is reported with a size:\n{text}"
+    );
 }
 
 /// The candidate list is the original tool's list: same count, same order for the same seed, same spans.
 #[test]
 fn the_mutator_lists_the_round_file_mutants() {
-    let (ok, text) = xtask(&["mutate", "round.rs", "--list", "--seed", "1"]);
+    let (ok, text) = xtask(&["mutate", "dfo-core/src/round.rs", "--list", "--seed", "1"]);
     assert!(ok, "{text}");
     let first = text
         .lines()
         .find(|l| l.contains("candidate mutants"))
         .unwrap_or("");
-    assert_eq!(first, "46 candidate mutants in round.rs", "{text}");
+    assert_eq!(
+        first, "46 candidate mutants in dfo-core/src/round.rs",
+        "{text}"
+    );
     // Every line after the header is `line:col:len:repl:what`, in the seeded order.
     let rows: Vec<&str> = text
         .lines()
@@ -111,25 +131,35 @@ fn the_mutator_lists_the_round_file_mutants() {
 
 #[test]
 fn the_mutator_refuses_a_file_outside_the_core() {
-    let (ok, text) = xtask(&["mutate", "no_such_file.rs", "--list"]);
+    let (ok, text) = xtask(&["mutate", "dfo-core/src/no_such_file.rs", "--list"]);
     assert!(!ok);
     assert!(text.contains("not a readable file"), "{text}");
 }
 
-/// An absolute path, and a `..` climb, are refused before anything is read or written. `Path::join` would
-/// silently replace its base for an absolute name, so this is the check that keeps a mutant off a real file.
+/// An absolute path, a `..` climb, a bare file name and a third crate are refused before anything is read or written.
+/// `Path::join` would silently replace its base for an absolute name, so this is the check that keeps a mutant off a
+/// real file.
 #[test]
 fn the_mutator_refuses_an_escaping_path() {
     for bad in [
-        "/etc/passwd",
-        "../../dfo-forge/src/main.rs",
-        "../Cargo.toml",
-        "./round.rs",
+        "dfo-core/src/../../dfo-forge/src/main.rs",
+        "dfo-core/src/../../../xtask/src/lib.rs",
+        "dfo-core/src/../../Cargo.toml",
+        "dfo-core/src/./round.rs",
+        "dfo-core/src//etc/passwd",
+        "dfo-core/round.rs",
+        "dfo-forge/main.rs",
+        "xtask/src/lib.rs",
+        "probe.rs",
+        "src/probe.rs",
     ] {
         let (ok, text) = xtask(&["mutate", bad, "--list"]);
         assert!(!ok, "{bad} must be refused:\n{text}");
         assert!(
-            text.contains("relative") || text.contains("climbs out") || text.contains("`.`"),
+            text.contains("relative")
+                || text.contains("climbs out")
+                || text.contains("`.`")
+                || text.contains("must name a file as"),
             "{bad}: {text}"
         );
     }
@@ -142,11 +172,11 @@ fn unknown_flags_are_refused_by_name() {
         (vec!["gate", "--live"], "unknown option --live"),
         (vec!["gate", "--spot", "0.25"], "unknown option --spot"),
         (
-            vec!["mutate", "round.rs", "--list", "--full"],
+            vec!["mutate", "dfo-core/src/round.rs", "--list", "--full"],
             "unknown option --full",
         ),
         (
-            vec!["mutate", "round.rs", "--list", "--no-mem-cap"],
+            vec!["mutate", "dfo-core/src/round.rs", "--list", "--no-mem-cap"],
             "unknown option --no-mem-cap",
         ),
         (vec!["data", "--check", "--bogus"], "unknown option --bogus"),
@@ -169,7 +199,7 @@ fn a_gate_cannot_run_with_zero_workers() {
 #[test]
 fn a_malformed_lines_option_fails_the_cli() {
     for bad in ["x", "1-", "0", "3-1", "1-2-3"] {
-        let (ok, text) = xtask(&["mutate", "round.rs", "--list", "--lines", bad]);
+        let (ok, text) = xtask(&["mutate", "dfo-core/src/round.rs", "--list", "--lines", bad]);
         assert!(!ok, "--lines {bad:?} must be refused:\n{text}");
         assert!(text.contains("--lines"), "{bad}: {text}");
     }
@@ -255,7 +285,7 @@ fn the_full_gate_passes() {
 fn a_capped_mutation_sweep_on_one_file() {
     let (ok, text) = xtask(&[
         "mutate",
-        "round.rs",
+        "dfo-core/src/round.rs",
         "--tests",
         "round",
         "--lines",
@@ -271,6 +301,33 @@ fn a_capped_mutation_sweep_on_one_file() {
     assert!(
         text.contains("3 killed"),
         "the mutants must be applied and killed, not silently skipped:\n{text}"
+    );
+    assert!(text.contains("0 survived"), "{text}");
+}
+
+/// One tiny sweep in `dfo-forge/src`, to prove the runner's path rule, the two-crate copy and the `-p dfo-forge` test
+/// selection work end to end. Line 51 is this crate's own `--players` refusal, which `cli_hardening`'s new cases kill.
+#[test]
+#[ignore]
+fn a_capped_mutation_smoke_on_a_forge_file() {
+    let (ok, text) = xtask(&[
+        "mutate",
+        "dfo-forge/src/probe.rs",
+        "--tests",
+        "probe,cli_hardening",
+        "--lines",
+        "51",
+        "--jobs",
+        "1",
+        "--max-mem",
+        "4G",
+    ]);
+    assert!(ok, "{text}");
+    assert!(text.contains("file unchanged: true"), "{text}");
+    assert!(text.contains("cap 4096 MiB per worker"), "{text}");
+    assert!(
+        text.contains("killed"),
+        "the mutant must be applied and killed:\n{text}"
     );
     assert!(text.contains("0 survived"), "{text}");
 }

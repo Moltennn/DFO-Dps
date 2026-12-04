@@ -1,6 +1,6 @@
 //! Ported from `test/procBudget.test.js` §66-200 and §243-439 (the LOCAL assertions): one DoT round is one claim (the
 //! tick 555, the summed cap 600, `dotDpsMax` 120), a dual pair claims the round once, the DoT round is 5 s, the enchant
-//! and ceiling bands, the Pistolet pair, the no-proc pin, the ordinary-foe totals, and the M44 alias/label split.
+//! and ceiling bands, the Pistolet pair, the no-proc pin, the ordinary-foe totals, and the alias/label split.
 //!
 //! LOCAL INVARIANTS on known values. Every literal marked ORACLE-DERIVED was printed by the reference at `last-js`.
 
@@ -527,7 +527,7 @@ fn the_no_proc_pin_and_the_ordinary_foe_totals() {
 
 #[test]
 fn the_ceiling_and_claim_aliases_are_the_fields_they_name() {
-    // ORACLE-DERIVED (M44): ceilingTotalDps = cappedDps + enchantDps; ceilingTotalTtk = totalTtkCapOnly; claimTotalTtk =
+    // ORACLE-DERIVED: ceilingTotalDps = cappedDps + enchantDps; ceilingTotalTtk = totalTtkCapOnly; claimTotalTtk =
     // allowance.ttk; claimSustainedDps = allowance.sustainedDps; the default totalDps/totalTtk are the claim figures.
     // With no allowance they are null instead of borrowing the ceiling.
     let (_ch, main, book) = dot_pair();
@@ -641,7 +641,7 @@ fn a_declared_allowance_without_a_run_has_no_total_kill_time() {
 
 #[test]
 fn the_ceiling_can_promise_a_kill_the_allowance_refuses() {
-    // ORACLE-DERIVED (procBudget M44): the three-proc gate build's ceiling is 22.90 s, the allowance-sustained claim is
+    // ORACLE-DERIVED: the three-proc gate build's ceiling is 22.90 s, the allowance-sustained claim is
     // 75.69 s: the ceiling is shorter and more than twice as short.
     let (ch, item, book) = heavy_procs();
     let gate = dfo_core::analyze::gate_target(&n(45.0), &Value::Undefined);
@@ -711,7 +711,7 @@ fn a_censored_kill_stays_null_in_the_raw_card() {
 
 #[test]
 fn the_ceiling_and_claim_aliases_hold_for_the_single_dual_pistolet_and_pin_cards() {
-    // ORACLE-DERIVED (procBudget M44 "the ceiling aliases are the same numbers"): for the single-hand DoT card, the dual
+    // ORACLE-DERIVED: for the single-hand DoT card, the dual
     // pair, and the three-proc pin, ceilingTotalDps = cappedDps + enchantDps, ceilingTotalTtk = totalTtkCapOnly,
     // claimTotalTtk = allowance.ttk, claimSustainedDps = allowance.sustainedDps, and totalDps/totalTtk are the claim ones.
     let check = |v: &Value, name: &str| {
@@ -798,7 +798,7 @@ fn the_ceiling_and_claim_aliases_hold_for_the_single_dual_pistolet_and_pin_cards
 
 #[test]
 fn a_weak_fixture_can_make_the_allowance_the_shorter_figure() {
-    // ORACLE-DERIVED (procBudget M44 "the gap note names its direction"): a level-45 gate at 1,000 HP on a weak theory
+    // ORACLE-DERIVED: a level-45 gate at 1,000 HP on a weak theory
     // build (rawBlade 100, rawCrit 50, rawBackstab 100, no mastered skills) puts the allowance-sustained claim at
     // 20.308226383336848 s and the ceiling at 21.3770111274142 s - the CLAIM is the shorter one, so a fixed "the ceiling
     // can promise a kill" sentence would be wrong. totalTtk is the claim figure.
@@ -830,7 +830,7 @@ fn a_weak_fixture_can_make_the_allowance_the_shorter_figure() {
 
 #[test]
 fn without_an_allowance_the_kill_time_is_the_capped_ceiling_and_the_claim_is_null() {
-    // ORACLE-DERIVED (procBudget M44 "without an allowance"): a tough reference foe (no allowance block) at 5,000 HP
+    // ORACLE-DERIVED: a tough reference foe (no allowance block) at 5,000 HP
     // gives totalTtk = ceilingTotalTtk = 72.94153683869717, totalDps = ceilingTotalDps, claimSustainedDps null.
     let weak = dfo_core::theory::theory_character(&obj([
         ("level", n(45.0)),

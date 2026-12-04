@@ -42,10 +42,10 @@ DoT billing use the seeded relay fight; the card does not reproduce that lifecyc
 weaponMastery.js:148-150, martialPowers.js:232-235 and firmamentPowers.js:111-115 (ceil for a loss, never below 1 at
 :181). The plain card, its deterministic consumers and the explicit sampled `carry: false` stream do not have a live
 remainder. This differs from the held-item stream, not from upstream's fresh-item estimate: `info.estimate` reads any
-existing carry but never writes it. Ordinary and relay sampled fights now carry by default, resetting to zero per fight
-(M43). Pricing uses the exact long-run percentage share instead, not live per-blow carry: its remaining rounding bias is
+existing carry but never writes it. Ordinary and relay sampled fights now carry by default, resetting to zero per fight.
+Pricing uses the exact long-run percentage share instead, not live per-blow carry: its remaining rounding bias is
 about 0.25% on the card fixture (19.4051 vs 19.4536); the theory `damagePct` floor can also differ when evaluated on
-the mean (M41).
+the mean.
 
 **Evidence.** test/pricing.test.js §5 pins the 25% slayer card gap (+2.2% on the 250,000-blow held stream);
 carriedPerSwing is within 0.5%. test/wardSuppression.test.js and test/gearLines.test.js pin the fresh-item estimate

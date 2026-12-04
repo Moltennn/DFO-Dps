@@ -848,6 +848,17 @@ pub fn run_gate(args: &crate::Args) -> i32 {
     };
     let started = Instant::now();
 
+    // Disk hygiene, not a failure: a `target/` past 20 GB is worth a `cargo xtask clean` before the next cold build.
+    // One line, printed before the first step; it never changes the gate's result.
+    let target_bytes = crate::clean::bytes_under(&root().join("target"));
+    const TARGET_WARN_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+    if target_bytes > TARGET_WARN_BYTES {
+        println!(
+            "       target/ is {} (over 20 GiB); `cargo xtask clean` removes target/ and tests/vectors/ after printing their sizes",
+            crate::clean::human(target_bytes)
+        );
+    }
+
     // The gate owns the tier the tests read. See `clear_tier_env` for why all three variables are cleared.
     println!(
         "       {}",

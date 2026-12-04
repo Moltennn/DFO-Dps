@@ -3,8 +3,8 @@
 //! `dfo_core` is written for a CLI that lets a panic end the process, but a GUI hosts it in a long-lived process where a
 //! panic must not take the window down. [`guard`] runs a closure behind `std::panic::catch_unwind` and reports the fault
 //! as a typed [`CoreFault`] instead. The panics it is meant for are the two the port deliberately keeps: the JS
-//! `RangeError` crash class ([`crate::model_blow::JsRangeError`]), and the "not representable" panic a JS `TypeError`
-//! would raise.
+//! `RangeError` crash class ([`crate::model_blow::JsRangeError`]), and the `Value::set` on a non-object panic a JS
+//! property write onto a primitive would raise as a `TypeError`.
 //!
 //! Rules a GUI must follow:
 //! - **`panic = "unwind"`.** `catch_unwind` cannot catch an abort; a build with `panic = "abort"` in any profile turns

@@ -26,7 +26,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-use dfo_core::probe::{chart_totals, summarize_probe};
+use dfo_core::probe::{chart_totals, summarize_probe, MAX_PROBE_PLAYERS};
 use dfo_core::value::{number_to_string, Value};
 
 use crate::graph::{self, escape, LineChart, Point, Section, Series};
@@ -45,6 +45,20 @@ pub fn command(
     as_json: bool,
     out_flag: Option<&str>,
 ) -> Result<String, CliError> {
+    // The core's fill guard caps a group at `MAX_PROBE_PLAYERS`; a flag far past any real group is refused here as a
+    // usage error instead of reaching that `RangeError` crash line.
+    if let Some(players) = players {
+        if players > MAX_PROBE_PLAYERS {
+            return Err(CliError {
+                message: format!(
+                    "probe: --players must be at most {}, got {}",
+                    number_to_string(MAX_PROBE_PLAYERS),
+                    number_to_string(players)
+                ),
+                code: 2,
+            });
+        }
+    }
     let named = positional.or(data_flag).filter(|f| !f.is_empty());
     let file = named.ok_or_else(|| CliError {
         message:

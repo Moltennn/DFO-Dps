@@ -169,7 +169,7 @@ pub fn gate_outcome(gate: &Value, samples: &[Value]) -> &'static str {
 /// The most filled players this prices (`Array(Math.max(0, count - known.length)).fill(fill)`). A port guard: the JS
 /// allocates until V8 throws or the process dies, and a real capture lists a handful of players, so every card the JS
 /// prices still prices. A count past it raises the JS `RangeError` (the CLI prints it as its crash line, exit 1).
-const MAX_PROBE_PLAYERS: f64 = 1_000_000.0;
+pub const MAX_PROBE_PLAYERS: f64 = 1_000_000.0;
 
 /// `fightSummary(samples, opts)` (`:52-191`): the capture's damage figures for one fight.
 ///

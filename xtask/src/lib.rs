@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod cap;
+pub mod clean;
 pub mod dist;
 pub mod docs;
 pub mod gate;

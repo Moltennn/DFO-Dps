@@ -159,7 +159,7 @@ magicka on a kill, spell damage) show 0 melee DPS. **Many Endings** is
 special: on a relay body the echo is owed into the **same** claim and shares
 the blow's cap, while on an ordinary foe it is its own hit. The imprint
 ranking still prices it as a separate capped hit; treat that column as a
-pricing convention, not the relay law (the assumptions register M23). Cast When
+pricing convention, not the relay law. Cast When
 Strikes spells are separate claims on a relay body; chain/quake hit other
 targets separately. Flow, Serpent's Kiss, Potent Vs, bane, sanctified, moon,
 rage and the other same-hit modifiers share the main hit's cap. The imprint
@@ -310,7 +310,7 @@ The Breach's per-blow cap is `HIT_CAP_X × dpsRef(level)` = 420 at level 30 (unl
 
 ## The real Breach boss pool
 
-`net/gate/gateBrain.js`: a player's share of the Breach boss is `BOSS_TTK_S = 240` seconds of reference damage, `dpsRef(level) = 5 + level` (level 1..60). Solo at level 30 that is **8,400 HP**. He has plate armour 60 and a **per-blow server cap of `HIT_CAP_X = 12` x reference (420 at level 30)**. The model applies phase shields at 66% and 33% for **3 seconds each**; that is a declared parameter, not a measured duration (A8: the source can hold the ward longer). The Breach's default relay traits at this pin are **spellproof + stoneskin** (the relay selector picks one element proof and one blow trait); it does not use Curbing or Wrath. The tool adds the model's shield seconds to TTK, and the 75 s Wrath is reported but does not terminate the fight in the simulation.
+`net/gate/gateBrain.js`: a player's share of the Breach boss is `BOSS_TTK_S = 240` seconds of reference damage, `dpsRef(level) = 5 + level` (level 1..60). Solo at level 30 that is **8,400 HP**. He has plate armour 60 and a **per-blow server cap of `HIT_CAP_X = 12` x reference (420 at level 30)**. The model applies phase shields at 66% and 33% for **3 seconds each**; that is a declared parameter, not a measured duration (the source can hold the ward longer). The Breach's default relay traits at this pin are **spellproof + stoneskin** (the relay selector picks one element proof and one blow trait); it does not use Curbing or Wrath. The tool adds the model's shield seconds to TTK, and the 75 s Wrath is reported but does not terminate the fight in the simulation.
 
 ## Boss cap
 
@@ -326,7 +326,7 @@ The Breach's per-blow cap is `HIT_CAP_X × dpsRef(level)` = 420 at level 30 (unl
 Relay bosses draw **one element proof and one blow trait** from the game's
 `RELAY_BOSS_TRAITS`; the Breach's default at this pin is **spellproof +
 stoneskin**. They have no Curbing or Wrath by default. The three-second phase
-shield is the model's A8 parameter; the source can hold the ward longer.
+shield is the model's own declared parameter; the source can hold the ward longer.
 
 The cap is applied **after** backstab's ×3 and after any flat addition to the blow; backstab and poison are not exemptions. It is **per player**: `HIT_CAP_X * dpsRef(level)` for that fighter (times the relay bucket's `blowX`), while the health pool adds a `BOSS_TTK_S * dpsRef(level)` share for each player, so a group's cap does not grow with the group. Curbing only binds when the final blow would take more than 5% of **maximum** health. `analyze` stops at the per-blow cap. The loadout page's purse simulation adds the per-account bucket (`BUCKET_RATE_X` reference damage a second, `BUCKET_DEPTH_X` deep) and the `GATE_HIT_HZ_MAX` blows/s token limit.
 If your per-hit is 40 and the boss has 5,000 HP, the cap is 250 and does

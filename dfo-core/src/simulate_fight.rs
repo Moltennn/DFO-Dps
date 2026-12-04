@@ -556,7 +556,7 @@ impl Durability {
         // The build's own hand entries, read before `ch` is mutated: `worn` is only rewritten for a hand whose item IS the
         // build's occupant (`src/simulateFight.js:219-226`, `cloneRef`'s identity lookup). An override piece is a fresh
         // clone the JS never puts in `worn`, so its OWN `equipSlot` (a what-if weapon may carry the slot it was minted
-        // for - the A2 note at `src/cws.js:217-220`) must never move a worn entry: the reported case was an override
+        // for, `src/cws.js:217-220`) must never move a worn entry: the reported case was an override
         // with `equipSlot: 4` displacing the ring there and zeroing its potency.
         let occupants = [ch.get("weapon").clone(), ch.get("offWeapon").clone()];
         let mut items = [

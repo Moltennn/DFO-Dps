@@ -294,14 +294,9 @@ Every command named above is handled. Every flag a command does not read is refu
 and ignored; the shared flags a branch does not price (`--objective` outside `objective`/`loadout --shortlist`, and the
 placeholders) are accepted and ignored.";
 
-fn main() -> ExitCode {
-    // A JS crash is a message line and exit 1 (the JavaScript CLI, at `last-js`, printed `e.stack`; this CLI prints
-    // the line only). Two
-    // paths reach here as a panic: the `JsRangeError` a JS `RangeError` raises, and the core's "not representable"
-    // refusals (writing a property onto a primitive, which the JS would silently succeed at or throw a `TypeError` on).
-    // Both print one line and exit 1 instead of a panic report.
-    // The `objective` branch is the one exception: it catches an `isUsageFailure` error (a `RangeError` included) and
-    // exits 2 with the bare message, so the flag below tells the hook to do that.
+/// The one process-wide panic hook: a JS crash class prints one line and exits, like the JS CLI; every other panic is a
+/// port bug and keeps its full Rust panic report.
+fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let payload = info.payload();
@@ -318,19 +313,15 @@ fn main() -> ExitCode {
             eprintln!("{}", for_terminal(&line));
             std::process::exit(code);
         }
-        let line = {
-            // A save whose `_mods.statMax` (or another channel) is a primitive makes the JS `TypeError` on the write.
-            // That is not a port bug: the JS crashes, so this prints the line and exits 1 like every other JS crash.
-            // Any other panic keeps its report, because that IS a port bug.
-            let text = payload
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| payload.downcast_ref::<&str>().copied());
-            text.filter(|t| {
-                t.starts_with("not representable") || t.starts_with("Value::set on a non-object")
-            })
-            .map(str::to_owned)
-        };
+        // A save whose `_mods.statMax` (or another channel) is a primitive makes the JS `TypeError` on the write. That
+        // is not a port bug: the JS crashes, so this prints the line and exits 1 like every other JS crash. Any other
+        // panic keeps its report, because that IS a port bug.
+        let line = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .filter(|t| t.starts_with("Value::set on a non-object"))
+            .map(str::to_owned);
         match line {
             Some(line) => {
                 eprintln!("{}", for_terminal(&line));
@@ -339,6 +330,22 @@ fn main() -> ExitCode {
             None => default_hook(info),
         }
     }));
+}
+
+fn main() -> ExitCode {
+    // A JS crash is a message line and exit 1 (the JavaScript CLI, at `last-js`, printed `e.stack`; this CLI prints
+    // the line only). One path reaches here as a panic: the `JsRangeError` a JS `RangeError` raises, and the core's
+    // write-onto-a-primitive refusal, which the JS itself crashes on with a `TypeError` (a save whose `_mods.statMax`
+    // is a number). Both print one line and exit 1 instead of a panic report.
+    // The `objective` branch is the one exception: it catches an `isUsageFailure` error (a `RangeError` included) and
+    // exits 2 with the bare message, so the flag below tells the hook to do that.
+    install_panic_hook();
+    // TEST HOOK, debug builds only (never in a release/installed binary): the process-level test for "a port bug keeps
+    // its full panic report" needs a real unexpected panic, and the hook itself is what is under test.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("DFO_FORGE_PANIC_PROBE").is_some() {
+        panic!("port bug probe: an unexpected panic keeps its full report");
+    }
     // `process.argv`: Node decodes an argument as UTF-8 and replaces an invalid byte with U+FFFD, where
     // `std::env::args` panics. The lossy read keeps the JS refusal (an unknown option, exit 2) instead of a panic.
     let args: Vec<String> = std::env::args_os()

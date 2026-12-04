@@ -164,7 +164,8 @@ fn a_huge_player_group_is_the_js_range_error() {
         "no panic report: {}",
         String::from_utf8_lossy(&got.stderr)
     );
-    // `--players 1e15` alone is the same count on a capture with a small gate.
+    // Fifth line: `--players` above the core's fill cap is refused as a usage error here (exit 2, one line), instead
+    // of reaching that `RangeError` crash line; a capture's own huge gate still takes the JS path above.
     let small = r#"{"version":1,"build":"players","level":45,"players":1,"samples":[
 {"t":0,"boss":{"hp":100,"name":"The Warden","content":"breach"}},
 {"t":1000,"boss":{"hp":90,"name":"The Warden","content":"breach"}},
@@ -173,22 +174,71 @@ fn a_huge_player_group_is_the_js_range_error() {
     let file = root.join("small.json");
     fs::write(&file, small).expect("capture fixture");
     let path = file.to_str().unwrap();
-    let got = rust(
-        &[
-            "probe",
-            path,
-            "--players",
-            "1e15",
-            "--out",
-            root.join("p.html").to_str().unwrap(),
-        ],
-        &root,
+    for players in ["1e6", "1000001", "1e15"] {
+        let page = root.join(format!("p-{players}.html"));
+        let got = rust(
+            &[
+                "probe",
+                path,
+                "--players",
+                players,
+                "--out",
+                page.to_str().unwrap(),
+            ],
+            &root,
+        );
+        if players == "1e6" {
+            // The cap's own value is still priced: the guard is `>`, not `>=`.
+            assert_eq!(got.status.code(), Some(0), "rust --players {players}");
+            assert!(page.exists(), "the priced page is written");
+            fs::remove_file(&page).expect("the priced page");
+            continue;
+        }
+        assert_eq!(
+            got.status.code(),
+            Some(2),
+            "rust --players {players}: {}",
+            String::from_utf8_lossy(&got.stderr)
+        );
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert!(
+            err.starts_with("probe: --players must be at most 1000000, got "),
+            "a clean refusal for {players}: {err}"
+        );
+        assert!(!err.contains("panicked"), "no panic report: {err}");
+        assert!(got.stdout.is_empty(), "no card for {players}");
+        assert!(!page.exists(), "no page for a refused {players}");
+    }
+    fs::remove_dir_all(&root).expect("cleanup");
+}
+
+#[test]
+fn an_unexpected_panic_keeps_its_full_report() {
+    // The panic hook answers only the two JS crash classes. Any other panic is a port bug and must keep the standard
+    // Rust report (a `panicked at ...` line and exit 101), not a disguised refusal line and exit 1. A debug build has an
+    // env-gated probe that panics inside `main` before any parsing, so this exercises the real hook in the real binary.
+    let root = temp_root("panic");
+    let got = std::process::Command::new(env!("CARGO_BIN_EXE_dfo-forge"))
+        .current_dir(&root)
+        .env("DFO_FORGE_PANIC_PROBE", "1")
+        .env("HOME", common::home_root())
+        .output()
+        .expect("the Rust CLI runs");
+    assert_eq!(got.status.code(), Some(101), "a panic exit status");
+    let err = String::from_utf8_lossy(&got.stderr);
+    assert!(
+        err.contains("port bug probe: an unexpected panic keeps its full report"),
+        "the panic's own message is printed: {err}"
     );
-    assert_eq!(got.status.code(), Some(1), "rust --players");
-    assert_eq!(
-        String::from_utf8_lossy(&got.stderr).trim_end(),
-        "RangeError: Invalid array length"
+    assert!(
+        err.contains("panicked at"),
+        "the standard panic report is printed: {err}"
     );
+    assert!(
+        !err.starts_with("Value::set on a non-object") && !err.starts_with("RangeError:"),
+        "a port bug is not disguised as a JS refusal: {err}"
+    );
+    assert!(got.stdout.is_empty(), "no card from a port bug");
     fs::remove_dir_all(&root).expect("cleanup");
 }
 
@@ -637,15 +687,16 @@ fn a_closed_stdout_keeps_the_js_exit_status() {
 }
 
 /// `HOME` unset on Linux: Node's `os.homedir()` reads the OS user database, where a relative path would make save
-/// discovery read the working directory. The test plants a save under `<cwd>/.config/Daggerfall JavaScript/Saves` in its
-/// own fixture root, so a relative read shows up as that save's unmistakeable name (`PLANTED-CWD-SAVE`) rather than as a
-/// guess about paths; the same root named through `XDG_CONFIG_HOME` proves the plant is loadable at all. With an empty
-/// `HOME` both CLIs read that empty path (libuv does not fall back), which is a RELATIVE path in Node - the empty-HOME
-/// half therefore stays on its unplanted root (a committed snapshot) and is not used for the trap.
+/// discovery read the working directory. The test plants a decoy save under a TEMP `HOME` (never the real one), in a
+/// temp fixture root, so a relative or temp-HOME read shows up as that save's unmistakeable name
+/// (`PLANTED-HOME-SAVE`) rather than as a guess about paths; pointing `HOME` at the same temp root proves the decoy is
+/// loadable at all. With an empty `HOME` both CLIs read that empty path (libuv does not fall back), which is a RELATIVE
+/// path in Node - the empty-HOME half therefore stays on its unplanted root (a committed snapshot) and is not used for
+/// the trap.
 ///
 /// The expectation cannot be built by running with `HOME` set to the OS home: `std::env::home_dir()` consults `HOME`
 /// first, so that would replay the same host listing the code under test reads. Frozen instead: the card's own shape and
-/// the plant's absence.
+/// the decoy's absence.
 #[test]
 fn home_unset_is_the_os_user_database() {
     let root = temp_root("home");
@@ -711,8 +762,10 @@ fn home_unset_is_the_os_user_database() {
     }
     fs::remove_dir_all(&root).expect("cleanup");
 
-    // The trap: a save where a relative read would look for one. On its own root, so the empty-HOME snapshot above (a
-    // relative `.config` in ITS root) keeps its unplanted fixture.
+    // The trap: a decoy save under a TEMP HOME, never the real one. It sits where a relative `.config` read would look
+    // (`<cwd>/.config/...`) and where `HOME` points, so setting `HOME` to the temp root is the positive control and
+    // running with `HOME` unset in that same root is the assertion: the OS user database's home is not the cwd, so the
+    // decoy must not be listed.
     let planted_root = temp_root("home-planted");
     let planted = planted_root
         .join(".config")
@@ -722,7 +775,7 @@ fn home_unset_is_the_os_user_database() {
     fs::create_dir_all(&planted).expect("planted save folder");
     fs::write(
         planted.join("SaveInfo.txt"),
-        r#"{"saveName":"PLANTED-CWD-SAVE","characterName":"Planted"}"#,
+        r#"{"saveName":"PLANTED-HOME-SAVE","characterName":"Planted"}"#,
     )
     .expect("planted save");
     fs::write(
@@ -730,18 +783,13 @@ fn home_unset_is_the_os_user_database() {
         r#"{"name":"Planted","level":1,"raceId":1,"race":"Breton","health":10,"maxHealth":10,"stats":{},"skills":[],"items":[]}"#,
     )
     .expect("planted save data");
-    // The plant is a real save: naming its folder as the user-data base makes the listing show it, which is what makes
-    // the absence below an assertion about where the CLI looked rather than about a path that could never match.
-    let direct = std::process::Command::new(rust)
-        .arg("saves")
-        .current_dir(&planted_root)
-        .env("XDG_CONFIG_HOME", planted_root.join(".config"))
-        .env_remove("DAGGER_USER_DATA")
-        .output()
-        .expect("the CLI runs");
+    // The plant is a real save: naming its folder as HOME makes the listing show it, which is what makes the absence
+    // below an assertion about where the CLI looked rather than about a path that could never match.
+    let home = planted_root.to_str().expect("utf-8 temp root");
+    let direct = run(&planted_root, Some(home));
     assert!(
-        String::from_utf8_lossy(&direct.stdout).contains("PLANTED-CWD-SAVE"),
-        "the planted save must be loadable ({:?}): {}",
+        String::from_utf8_lossy(&direct.stdout).contains("PLANTED-HOME-SAVE"),
+        "the planted save must be loadable through HOME ({:?}): {}",
         planted_root,
         String::from_utf8_lossy(&direct.stderr)
     );
@@ -749,8 +797,8 @@ fn home_unset_is_the_os_user_database() {
     assert_eq!(got.status.code(), Some(0), "rust HOME unset, planted root");
     let text = String::from_utf8_lossy(&got.stdout);
     assert!(
-        !text.contains("PLANTED-CWD-SAVE") && !text.contains("SAVE7"),
-        "HOME unset read the working directory's launcher folder ({planted_root:?}) instead of the OS user database:\n{text}"
+        !text.contains("PLANTED-HOME-SAVE") && !text.contains("SAVE7"),
+        "HOME unset read the temp HOME's launcher folder ({planted_root:?}) instead of the OS user database:\n{text}"
     );
     fs::remove_dir_all(&planted_root).expect("cleanup");
 }

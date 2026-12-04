@@ -3,8 +3,8 @@
 //!
 //! In the JS, `src/target.js:629` `UPSTREAM_BOOT` is the shipped boot: each mod's `Enabled` default
 //! (`shippedOn`, target.js:626, over `MOD_SETTINGS`), so `pcaao`, `meanerMonsters` and `enemyExpansion` are all true
-//! (`systems/modSettings.js`). `"boot"` in the JS names the set of mods the minted rows assume (the assumptions
-//! register A15): a builder's `boot` parameter is one such set, and `gearEnemy` reads the module-level one. The port
+//! (`systems/modSettings.js`). `"boot"` in the JS names the set of mods the minted rows assume: a builder's `boot`
+//! parameter is one such set, and `gearEnemy` reads the module-level one. The port
 //! takes the set explicitly everywhere. Every switch the JS reads from the settings store is a field here, at its
 //! shipped default (from the generated tables, `tools/rust-data.mjs`).
 

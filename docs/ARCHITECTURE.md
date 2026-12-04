@@ -165,8 +165,17 @@ cargo xtask frozen              # verify the golden sample against its MANIFEST
 cargo xtask frozen --oracle     # the same for the frozen oracle answers
 cargo xtask data --check        # the generated tables match their lock
 cargo xtask dist                # the dist pin records and the citations that use them
-cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped
+cargo xtask mutate <file> --tests <suite>   # the mutation run, memory-capped; <file> is dfo-core/src/<name> or dfo-forge/src/<name>
+cargo xtask clean [--dry-run]   # remove target/ and tests/vectors/ after printing their sizes (manual, never a gate step)
 ```
+
+`cargo xtask clean` is disk hygiene only: it prints each tree's size, then removes
+`target/` and `tests/vectors/` (a symlink is removed as a link, never followed), and
+nothing else. It is never run by another command, because a cold rebuild costs minutes.
+The gate prints one warning line when `target/` passes 20 GiB and never fails on it.
+
+The dev profile keeps `incremental` on: the fast edit-compile-test loop relies on it.
+Delete `target/` with `cargo xtask clean`, not by turning incremental builds off.
 
 `gate-timings.json` is the gate's own input: it orders the test queue
 longest-first, and `--record-timings` rewrites it. `cargo xtask gate --quick` is

@@ -291,21 +291,29 @@ fn applied(source: &str, m: &Mutant) -> String {
 /// The private crate copy a worker owns, prepared the way the JS tool prepares it (own workspace, own target dir, the
 /// sample symlinked so the tests read the committed answers). `target/` is kept between runs: only the sources are
 /// refreshed, so the warm build makes every mutant's timeout measure the mutant, not rustc.
-fn prepare(root: &Path, w: usize) -> Result<PathBuf, String> {
+///
+/// `mutated` names the crate whose source is under test (`dfo-core` or `dfo-forge`); `dfo-core` is always copied because
+/// `dfo-forge` depends on it.
+fn prepare(root: &Path, w: usize, mutated: &str) -> Result<PathBuf, String> {
     let workspace = crate::root();
     let dir = root.join(format!("w{w}")).join("ws");
     fs::create_dir_all(dir.join("dfo-core")).map_err(|e| format!("{}: {e}", dir.display()))?;
     fs::copy(workspace.join("Cargo.lock"), dir.join("Cargo.lock"))
         .map_err(|e| format!("Cargo.lock: {e}"))?;
-    // Keep the workspace manifest's comments and profile, narrow its members: a copied `dfo-forge` member would make
-    // cargo fail on a path this worker does not own.
+    // Keep the workspace manifest's comments and profile, narrow its members: a copied crate the worker is not sweeping
+    // would make cargo build targets nobody needs (and `xtask` has no copy at all).
     let manifest =
         fs::read_to_string(workspace.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
+    let members = if mutated == "dfo-core" {
+        "members = [\"dfo-core\"]\n"
+    } else {
+        "members = [\"dfo-core\", \"dfo-forge\"]\n"
+    };
     let mut out = String::new();
     let mut replaced = false;
     for line in manifest.lines() {
         if line.trim_start().starts_with("members") && line.contains('[') {
-            out.push_str("members = [\"dfo-core\"]\n");
+            out.push_str(members);
             replaced = true;
         } else {
             out.push_str(line);
@@ -313,18 +321,26 @@ fn prepare(root: &Path, w: usize) -> Result<PathBuf, String> {
         }
     }
     if !replaced {
-        return Err("could not narrow the workspace to dfo-core".to_owned());
+        return Err("could not narrow the workspace members".to_owned());
     }
     fs::write(dir.join("Cargo.toml"), out).map_err(|e| format!("Cargo.toml: {e}"))?;
-    fs::copy(
-        workspace.join("dfo-core").join("Cargo.toml"),
-        dir.join("dfo-core").join("Cargo.toml"),
-    )
-    .map_err(|e| format!("dfo-core/Cargo.toml: {e}"))?;
-    for d in ["src", "tests"] {
-        let to = dir.join("dfo-core").join(d);
-        let _ = fs::remove_dir_all(&to);
-        copy_tree(&workspace.join("dfo-core").join(d), &to)?;
+    let crates: &[&str] = if mutated == "dfo-core" {
+        &["dfo-core"]
+    } else {
+        &["dfo-core", "dfo-forge"]
+    };
+    for krate in crates {
+        fs::create_dir_all(dir.join(krate)).map_err(|e| format!("{}: {e}", dir.display()))?;
+        fs::copy(
+            workspace.join(krate).join("Cargo.toml"),
+            dir.join(krate).join("Cargo.toml"),
+        )
+        .map_err(|e| format!("{krate}/Cargo.toml: {e}"))?;
+        for d in ["src", "tests"] {
+            let to = dir.join(krate).join(d);
+            let _ = fs::remove_dir_all(&to);
+            copy_tree(&workspace.join(krate).join(d), &to)?;
+        }
     }
     // A stray file at the copy root (from an older layout) must not linger: only the expected entries are kept.
     for entry in fs::read_dir(&dir)
@@ -332,10 +348,12 @@ fn prepare(root: &Path, w: usize) -> Result<PathBuf, String> {
         .flatten()
     {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !matches!(
-            name.as_str(),
-            "Cargo.toml" | "Cargo.lock" | "dfo-core" | "tests" | "target"
-        ) {
+        let kept = name == "Cargo.toml"
+            || name == "Cargo.lock"
+            || name == "tests"
+            || name == "target"
+            || crates.contains(&name.as_str());
+        if !kept {
             let path = entry.path();
             if path.is_dir() {
                 let _ = fs::remove_dir_all(&path);
@@ -418,15 +436,36 @@ pub fn run(args: &Args) -> i32 {
     }
     let Some(file) = args.positional() else {
         eprintln!(
-            "usage: cargo xtask mutate <file under dfo-core/src> --tests a,b [--count N] [--seed S] [--lines a-b,c] [--jobs J] [--timeout S] [--max-mem SIZE] [--list]"
+            "usage: cargo xtask mutate <file under dfo-core/src or dfo-forge/src> --tests a,b [--count N] [--seed S] [--lines a-b,c] [--jobs J] [--timeout S] [--max-mem SIZE] [--list]"
         );
         return 2;
     };
-    // The name is a path INSIDE `dfo-core/src`. `Path::join` replaces its base on an absolute path, so an
-    // unchecked name would let `--file /etc/passwd` (or `../../dfo-forge/src/main.rs`) read — and a mutant write — a real
-    // file outside the crate. `inside` accepts only normal relative components.
-    let src = root().join("dfo-core").join("src");
-    let path = match crate::inside(&src, &file) {
+    // The name is a path INSIDE a crate's `src`. `Path::join` replaces its base on an absolute path, so an unchecked name
+    // would let `--file /etc/passwd` (or `../../xtask/src/main.rs`) read — and a mutant write — a real file outside the
+    // crate. `inside` accepts only normal relative components, and the base is a directory below the repository root, so
+    // the result is confined no matter what the name says.
+    //
+    // `dfo-core/src/<name>` and `dfo-forge/src/<name>` are the only two spellings: the crate and the `src/` segment are
+    // part of the argument so a bare `probe.rs` can never silently pick one.
+    let (crate_name, rel_name) = match file.split_once('/') {
+        Some((krate @ ("dfo-core" | "dfo-forge"), rest)) => match rest.strip_prefix("src/") {
+            Some(name) => (krate.to_owned(), name.to_owned()),
+            None => {
+                eprintln!(
+                    "mutate: {file} must name a file as dfo-core/src/<file> or dfo-forge/src/<file>"
+                );
+                return 2;
+            }
+        },
+        _ => {
+            eprintln!(
+                "mutate: {file} must name a file as dfo-core/src/<file> or dfo-forge/src/<file>"
+            );
+            return 2;
+        }
+    };
+    let src = root().join(&crate_name).join("src");
+    let path = match crate::inside(&src, &rel_name) {
         Ok(path) => path,
         Err(why) => {
             eprintln!("mutate: {why}");
@@ -435,16 +474,16 @@ pub fn run(args: &Args) -> i32 {
     };
     let Ok(original) = fs::read_to_string(&path) else {
         eprintln!(
-            "mutate: {} is not a readable file under dfo-core/src",
+            "mutate: {} is not a readable file under {crate_name}/src",
             path.display()
         );
         return 2;
     };
-    // `path` resolved inside `src`; the write target is the same suffix under the copy's `dfo-core/src`.
-    let rel = Path::new("dfo-core").join("src").join(
+    // `path` resolved inside `src`; the write target is the same suffix under the copy's `<crate>/src`.
+    let rel = Path::new(&crate_name).join("src").join(
         path.strip_prefix(&src)
             .map(|p| p.to_path_buf())
-            .unwrap_or_else(|_| PathBuf::from(&file)),
+            .unwrap_or_else(|_| PathBuf::from(&rel_name)),
     );
     let tests = args.list("tests");
     // `--list` prints the candidates and exits: it needs no tests. A sweep without tests would run `cargo test --lib`
@@ -592,7 +631,7 @@ pub fn run(args: &Args) -> i32 {
         }
     };
     let dirs: Vec<PathBuf> = match (0..plan.jobs)
-        .map(|w| prepare(&root, w))
+        .map(|w| prepare(&root, w, &crate_name))
         .collect::<Result<_, _>>()
     {
         Ok(dirs) => dirs,
@@ -605,11 +644,14 @@ pub fn run(args: &Args) -> i32 {
     // Each worker's own target directory, so a mutant's timeout never pays for (or is spent on) another worker's
     // build, and an inherited `CARGO_TARGET_DIR` cannot point every worker at the same tree.
     let target_dirs: Vec<PathBuf> = dirs.iter().map(|dir| dir.join("target")).collect();
-    let cargo_args: Vec<String> = ["test", "-q"]
+    // `--lib` runs a crate's unit tests: `dfo-core` has a library, `dfo-forge` does not (its tests are all under
+    // `tests/`), and cargo refuses `--lib` when no selected package has one. `-p` pins the swept crate: both crates have
+    // a `probe`/`firmament` target, and a bare `--test probe` would be ambiguous.
+    let cargo_args: Vec<String> = ["test", "-q", "-p", crate_name.as_str()]
         .iter()
         .map(|s| (*s).to_owned())
         .chain(tests.iter().flat_map(|t| ["--test".to_owned(), t.clone()]))
-        .chain(["--lib".to_owned()])
+        .chain((crate_name == "dfo-core").then(|| "--lib".to_owned()))
         .collect();
     let run_mutant = |dir: &Path, target: &Path, timeout_s: u64| -> Outcome {
         let (cmd, args) = cap::wrap(mech, Some(cap_bytes), "cargo", &cargo_args);
@@ -918,7 +960,7 @@ mod tests {
         assert_eq!(applied(source, &mutants[1]), "let a = 3;\nlet b = 2.5;\n");
     }
 
-    /// The worker's write target: `dfo-core/src/<relative>` under the copy, never `<relative>` at the copy root (a bug
+    /// The worker's write target: `<crate>/src/<relative>` under the copy, never `<relative>` at the copy root (a bug
     /// that left the real source unchanged and every mutant "SURVIVED").
     #[test]
     fn the_write_target_is_the_crate_relative_source_path() {
@@ -936,6 +978,44 @@ mod tests {
             rel,
             std::path::Path::new("dfo-core/src/generated/allowance.rs")
         );
+    }
+
+    /// The accepted argument spelling: exactly `dfo-core/src/<name>` or `dfo-forge/src/<name>`, and the resolved path is
+    /// the same suffix under that crate. Anything else (`probe.rs`, a third crate, an absolute path, a `..` climb) is
+    /// refused before a file is read, so a mutant can never reach `xtask/` or a real file outside a crate's `src`.
+    #[test]
+    fn only_the_two_crate_source_roots_are_accepted() {
+        for good in ["dfo-core/src/round.rs", "dfo-forge/src/probe.rs"] {
+            let (krate, rest) = good.split_once('/').expect("a crate prefix");
+            assert!(matches!(krate, "dfo-core" | "dfo-forge"), "{good}");
+            let name = rest.strip_prefix("src/").expect("the src/ segment");
+            let base = std::path::Path::new("/repo").join(krate).join("src");
+            assert!(crate::inside(&base, name).is_ok(), "{good}");
+        }
+        for bad in [
+            "probe.rs",
+            "src/probe.rs",
+            "xtask/src/main.rs",
+            "round.rs",
+            "dfo-forge",
+            "dfo-core/round.rs",
+            "dfo-core/src/../../dfo-forge/src/probe.rs",
+            "/etc/passwd",
+            "dfo-core/src/../../../xtask/src/lib.rs",
+        ] {
+            let accepted = match bad.split_once('/') {
+                Some((krate @ ("dfo-core" | "dfo-forge"), rest)) => match rest.strip_prefix("src/")
+                {
+                    Some(name) => {
+                        let base = std::path::Path::new("/repo").join(krate).join("src");
+                        crate::inside(&base, name).is_ok()
+                    }
+                    None => false,
+                },
+                _ => false,
+            };
+            assert!(!accepted, "{bad} must be refused");
+        }
     }
 
     #[test]

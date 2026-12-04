@@ -10,6 +10,7 @@
 //! cargo xtask dist                     the dist pin records (chunk, sha256, version) and the citations that use them
 //! cargo xtask frozen [--check|--update --reason ID] [--oracle] [--allow-fewer] [--lock]
 //! cargo xtask mutate <file> --tests a,b [--count N] [--seed S] [--lines a-b,c] [--jobs J] [--timeout S] [--max-mem SIZE]
+//! cargo xtask clean [--dry-run]      remove target/ and tests/vectors/ after printing their sizes (manual only, no gate)
 //! cargo xtask --help
 //! ```
 //!
@@ -19,9 +20,9 @@
 //! Every command validates its own command line (`Args::validate`) and refuses an option it does not implement, so a
 //! removed option such as `--live` fails loudly instead of changing nothing.
 
-use xtask::{dist, docs, gate, manifests, mutate, snapshots, Args};
+use xtask::{clean, dist, docs, gate, manifests, mutate, snapshots, Args};
 
-const HELP: &str = "usage: cargo xtask <gate|docs|test|bless|snapshots|data|dist|frozen|mutate> [options]   (see xtask/src/main.rs)";
+const HELP: &str = "usage: cargo xtask <gate|docs|test|bless|snapshots|data|dist|frozen|mutate|clean> [options]   (see xtask/src/main.rs)";
 
 /// The `data` command: a lock is written by hand or from a generator run, and provenance says which.
 const DATA_FLAGS: [&str; 3] = ["check", "lock", "hand-edited"];
@@ -65,6 +66,7 @@ fn main() {
         }
         "frozen" => frozen_command(&args),
         "mutate" => mutate::run(&args),
+        "clean" => clean::run(&args),
         other => {
             eprintln!("unknown command \"{other}\"\n{HELP}");
             2

@@ -260,7 +260,7 @@ fn potency_of(result: &Value) -> f64 {
     result.get("cwsDamage").to_number()
 }
 
-/// A2/A: an override weapon whose own `equipSlot` collides with a worn ring's slot must not displace that ring (the JS
+/// An override weapon whose own `equipSlot` collides with a worn ring's slot must not displace that ring (the JS
 /// matches the build's own hand item by identity, never the what-if's minted slot). The ring's potency feeds a CWS cast,
 /// so a displaced ring is a visible zero.
 #[test]
