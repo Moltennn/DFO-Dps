@@ -9,10 +9,11 @@
 //! option record the CLI hands over - a plain struct, but flag-named) and `CliError` (for the usage errors
 //! `boss_target` and `theory_character` raise). `obj` is the local `Value` object builder.
 
-use dfo_core::analyze::{boss_target, gate_target, reference_foe};
-use dfo_core::encounters::{encounter_by_id, encounter_target};
 use dfo_core::generated::theory::THEORY_LEVEL;
 use dfo_core::maxprofile::Profiles;
+use dfo_core::scenario::{
+    CoreRules, EncounterId, GameBuild, Hands, RefFoe, ScenarioSpec, Swing, TargetSpec, Trait,
+};
 use dfo_core::spells::Spellbook;
 use dfo_core::theory::theory_character;
 use dfo_core::value::{Value, Value::*};
@@ -162,6 +163,12 @@ fn obj_pairs(pairs: &[(String, f64)]) -> Value {
     out
 }
 
+/// A validated `--traits` list as the typed values. Every name is checked in `Values::new`, so the
+/// filter never drops one on the CLI path; a name that slips through is not a trait of the card.
+fn typed_traits(names: &[String]) -> Vec<Trait> {
+    names.iter().filter_map(|t| Trait::from_name(t)).collect()
+}
+
 pub fn target_of(
     ch: &Value,
     values: &Values,
@@ -170,105 +177,89 @@ pub fn target_of(
 ) -> Result<Value, CliError> {
     let requested = values.target.to_lowercase();
     let level = values.num("level", ch.get("level").to_number());
-    let trait_list = || Arr(traits.iter().map(|t| Str(t.clone())).collect());
-    Ok(match requested.as_str() {
+    let traits = typed_traits(traits);
+    let spec = match requested.as_str() {
         // The JS remap: for the theory character `armoured` is a reference preset that prices the gate; a save keeps it
         // as the reference foe it names (`src/cli.js:505`).
-        "armoured" if values.theory => gate_body(values, traits, level, health),
-        "gate" | "breach" | "ruhn" => gate_body(values, traits, level, health),
-        "boss" => boss_target(&obj([
-            ("level", Num(level)),
-            ("armorValue", Num(values.num("armor", 0.0))),
-            ("health", Num(health.unwrap_or(5000.0))),
-            (
-                "traits",
-                if traits.is_empty() {
-                    Arr(vec![])
-                } else {
-                    trait_list()
-                },
-            ),
-        ]))
-        .map_err(usage)?,
-        id if encounter_by_id(&Str(id.to_owned())).is_some() => {
-            let mut opts = obj([("players", Num(values.num("players", 1.0)))]);
-            if !traits.is_empty() {
-                opts.set("traits", trait_list());
-            }
-            encounter_target(&Str(id.to_owned()), &Num(level), &opts)
-        }
-        preset => reference_foe(&Num(level), &Str(preset.to_owned())),
-    })
-}
-
-/// The Breach gate body (`gateTarget`) at the scenario's level and options.
-fn gate_body(values: &Values, traits: &[String], level: f64, health: Option<f64>) -> Value {
-    let mut opts = obj([
-        ("players", Num(values.num("players", 1.0))),
-        ("blowX", Num(values.num("blow-x", 1.0))),
-    ]);
-    if let Some(health) = health {
-        opts.set("health", Num(health));
-    }
-    if !traits.is_empty() {
-        opts.set(
-            "traits",
-            Arr(traits.iter().map(|t| Str(t.clone())).collect()),
-        );
-    }
-    gate_target(&Num(level), &opts)
+        "armoured" if values.theory => TargetSpec::Gate {
+            level: Some(level),
+            players: values.num("players", 1.0),
+            blow_x: values.num("blow-x", 1.0),
+            health,
+            traits,
+        },
+        "gate" | "breach" | "ruhn" => TargetSpec::Gate {
+            level: Some(level),
+            players: values.num("players", 1.0),
+            blow_x: values.num("blow-x", 1.0),
+            health,
+            traits,
+        },
+        "boss" => TargetSpec::Boss {
+            level,
+            armor: values.num("armor", 0.0),
+            health: health.unwrap_or(5000.0),
+            traits,
+            mobile: None,
+        },
+        id if EncounterId::from_name(id).is_some() => TargetSpec::Encounter {
+            id: EncounterId::from_name(id).expect("the guard names an encounter"),
+            level: Some(level),
+            players: values.num("players", 1.0),
+            traits,
+        },
+        preset => TargetSpec::Reference {
+            preset: RefFoe::from_name(preset).unwrap_or(RefFoe::Tough),
+            level: Some(level),
+        },
+    };
+    dfo_core::scenario::target_value(&spec, ch).map_err(usage)
 }
 
 pub fn scenario_of(ch: &Value, values: &Values, traits: &[String], target: &Value) -> Value {
-    let health = if target.get("isBoss").truthy() {
-        target.get("maxHealth").to_number()
-    } else {
-        values.num("health", 0.0)
+    let spec = ScenarioSpec {
+        // The target is already built; a placeholder kind is never read by `scenario_value`.
+        target: TargetSpec::Reference {
+            preset: RefFoe::Tough,
+            level: None,
+        },
+        core: CoreRules::from_name(&values.core),
+        game_build: GameBuild::from_name(&values.game_build),
+        rri: values.rri,
+        traits: typed_traits(traits),
+        health: values.num("health", 0.0),
+        swing: Swing::from_name(&values.swing).unwrap_or(Swing::Random),
+        crit_damage: values.crit_damage,
+        passive_on: values.passive_on,
+        stacks: values.num("stacks", 5.0),
+        rhythm: values.rhythm,
+        unaware: values.unaware,
+        first_blow: values.first_blow,
+        health_share: values.num("health-share", 1.0),
+        attacker_health_share: values.num("self-health-share", 1.0),
+        backstab_uptime: if values.behind {
+            1.0
+        } else {
+            values.num("backstab", 0.0)
+        },
+        hands: if values.pair {
+            Hands::Pair
+        } else if values.dual {
+            Hands::Dual
+        } else {
+            Hands::Main
+        },
+        bow_spam: values.spam,
+        potency_pct: values.num("potency", 0.0),
+        pierce: values.num("pierce", 0.0),
     };
-    obj([
-        ("target", target.clone()),
-        ("core", Str(values.core.to_lowercase())),
-        // The shipped build a card is priced under (`src/cli.js:541-546`, `docs/BUILD-14631.md`). `14631` is the live
-        // default; only an explicit `14512` selects the vendored cut.
-        ("gameBuild", Str(values.game_build.clone())),
-        ("rri", Bool(values.rri)),
-        (
-            "traits",
-            if traits.is_empty() {
-                Null
-            } else {
-                Arr(traits.iter().map(|t| Str(t.clone())).collect())
-            },
-        ),
-        ("health", Num(health)),
-        ("swing", Str(values.swing.clone())),
-        ("critDamage", Bool(values.crit_damage)),
-        ("passiveOn", Bool(values.passive_on)),
-        ("stacks", Num(values.num("stacks", 5.0))),
-        ("rhythm", Bool(values.rhythm)),
-        ("unaware", Bool(values.unaware)),
-        ("firstBlow", Bool(values.first_blow)),
-        ("healthShare", Num(values.num("health-share", 1.0))),
-        (
-            "attackerHealthShare",
-            Num(values.num("self-health-share", 1.0)),
-        ),
-        (
-            "backstabUptime",
-            Num(if values.behind {
-                1.0
-            } else {
-                values.num("backstab", 0.0)
-            }),
-        ),
-        (
-            "firmamentDamagePct",
-            Num(ch.get("firmamentDamagePct").finite_or(0.0)),
-        ),
-        ("pair", Bool(values.pair)),
-        ("dual", Bool(values.dual)),
-        ("bowSpam", Bool(values.spam)),
-        ("potencyPct", Num(values.num("potency", 0.0))),
-        ("pierce", Num(values.num("pierce", 0.0))),
-    ])
+    let value = dfo_core::scenario::scenario_value(&spec, target, ch);
+    // Both flags at once is not a `Hands` layout, and the CLI accepts it: keep its exact record.
+    if values.pair && values.dual {
+        let mut both = value;
+        both.set("dual", Bool(true));
+        both
+    } else {
+        value
+    }
 }

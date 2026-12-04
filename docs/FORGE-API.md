@@ -1,5 +1,8 @@
 # The Forge API: manual Firmament and gear editing for `DFO Forge`
 
+The typed build/evaluation layer a GUI edits (scenarios, builds and reports) is described in
+[`GUI-API.md`](GUI-API.md); this page covers manual Firmament and gear editing.
+
 `dfo_core::forge` (re-exported from `dfo_core::lib`) is the Rust-core API a GUI uses to let a player spend and take
 back Firmament stars, and to build and wear gear. It is plain data in, plain data out: `Tree` and `Value` records,
 typed errors, no ambient state, and **no input is mutated**. Every preview answers the tree or character it would leave,

@@ -207,8 +207,8 @@ fn group_of(template: f64) -> Option<&'static str> {
     None
 }
 
-/// `templateByIndex(templateIndex)?.name` (itemTemplates.js:187), from the game's own template-name table.
-fn template_name(template: f64) -> Option<&'static str> {
+/// The `templateByIndex(templateIndex)?.name` (`itemTemplates.js:187`), from the game's own table.
+pub fn template_name(template: f64) -> Option<&'static str> {
     str_at(ITEM_ENCHANTMENT_NAMES, template)
 }
 
@@ -393,13 +393,6 @@ fn legal(bad: Value) -> Result<(), GearFault> {
 /// (`Either`, `RightOnly` or `Both`). A GUI can grey a shield out with it.
 pub fn can_wear_main_hand(item: &Value) -> bool {
     can_hold_main_hand(item, &shipped_ctx())
-}
-
-fn shipped_ctx() -> Ctx {
-    Ctx {
-        rri: RriSwitches::shipped(),
-        bow_left_hand: false,
-    }
 }
 
 // ─── (2) A MAIN-HAND WEAR ──────────────────────────────────────────
@@ -679,12 +672,159 @@ fn rebuild_character(
     ch
 }
 
+// ─── (3) THE PIECES A BUILD LAYER MINTS ───────────────────────────
+
+/// The group a template is built as, or `None` for a template no table names. Public so a GUI can
+/// check a slot against it without restating the tables.
+pub fn item_group(template: f64) -> Option<&'static str> {
+    group_of(template)
+}
+
+/// The shipped hand law's context, public for a Build validator that asks the same question.
+pub fn shipped_ctx() -> Ctx {
+    Ctx {
+        rri: RriSwitches::shipped(),
+        bow_left_hand: false,
+    }
+}
+/// (3) A Common piece: no rarity roll and no lines, so it is not `build_item`'s Magic/Rare/Legendary
+/// case. Its group, material, name and condition are `setItemFields`' own; `lines` is kept even though
+/// a game Common piece never carries one, so a caller can see what it sent.
+pub fn common_item(spec: &GearSpec) -> Result<Value, GearFault> {
+    let group = group_of(spec.template).ok_or(GearFault::UnknownTemplate(spec.template))?;
+    legal(Arr(strict_spec(spec, group)
+        .into_iter()
+        .map(|m| s(&m))
+        .collect()))?;
+    // A common piece carries no rarity mark: the game writes one only for Magic and above. Its `affixes`
+    // list is added by the caller that knows the slot, so the key order matches `theory_character`'s.
+    let mut out = obj([
+        (
+            "name",
+            template_name(spec.template).map_or(Value::Undefined, s),
+        ),
+        ("group", s(group)),
+        ("templateIndex", Num(spec.template)),
+        ("material", Num(cloth_material(spec))),
+    ]);
+    mint_condition(&mut out);
+    Ok(out)
+}
+
+/// (3) A piece assembled from its fields with NO validator: what an imported item is priced as when the
+/// strict spec refuses it (the game minted it, so Forge still prices it). Only the template must name a
+/// group, because the record cannot carry a group it does not know.
+pub fn loose_item(spec: &GearSpec) -> Result<Value, GearFault> {
+    let group = group_of(spec.template).ok_or(GearFault::UnknownTemplate(spec.template))?;
+    if spec.rarity == "legendary" {
+        let id = spec.record.as_deref().unwrap_or("");
+        let record = legendaries_for(&Num(spec.template), &s(group))
+            .into_iter()
+            .find(|r| r.get("id").is_str(id));
+        let mut out = obj([
+            ("group", s(group)),
+            ("templateIndex", Num(spec.template)),
+            ("material", Num(cloth_material(spec))),
+            (
+                "name",
+                record
+                    .as_ref()
+                    .and_then(|r| r.get("name").as_str())
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(|| s(id), s),
+            ),
+            ("rarity", s("legendary")),
+            ("affixes", Arr(spec.lines.clone())),
+        ]);
+        if id.is_empty() {
+            // No record id: still keep the marker so `power_ids_of` does not read a Legendary power.
+            out.set("legendary", s(""));
+        } else {
+            out.set("legendary", s(id));
+        }
+        mint_condition(&mut out);
+        return Ok(out);
+    }
+    let mut out = obj([
+        ("group", s(group)),
+        ("templateIndex", Num(spec.template)),
+        ("material", Num(cloth_material(spec))),
+        ("rarity", s(&spec.rarity)),
+        ("affixes", Arr(spec.lines.clone())),
+        (
+            "name",
+            template_name(spec.template).map_or(Value::Undefined, s),
+        ),
+    ]);
+    mint_condition(&mut out);
+    Ok(out)
+}
+
+/// Set a piece's sockets from the gems a Build holds: `Some(id)` is a set socket, `None` an empty one.
+/// A non-object item is left untouched (nothing to attach a socket list to).
+pub fn attach_sockets(item: &mut Value, sockets: &[Option<String>]) {
+    if matches!(item, Obj(_)) {
+        item.set(
+            "sockets",
+            Arr(sockets
+                .iter()
+                .map(|g| g.clone().map_or(Null, Str))
+                .collect()),
+        );
+    }
+}
+
+/// Set a piece's enchantments from `(type, param)` pairs, in the order given. An empty list writes no
+/// field: a game Common piece carries none.
+pub fn attach_enchantments(item: &mut Value, enchantments: &[(f64, Option<f64>)]) {
+    if enchantments.is_empty() || !matches!(item, Obj(_)) {
+        return;
+    }
+    item.set(
+        "enchantments",
+        Arr(enchantments
+            .iter()
+            .map(|(kind, param)| obj([("type", Num(*kind)), ("param", param.map_or(Null, Num))]))
+            .collect()),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn spec(template: f64, material: f64, rarity: &str, lines: Vec<Value>) -> GearSpec {
         GearSpec::lines_of(template, material, rarity, lines)
+    }
+
+    #[test]
+    fn common_loose_sockets_and_enchantments() {
+        let mut common = common_item(&GearSpec::lines_of(118.0, 0.0, "common", vec![]))
+            .expect("a common broadsword");
+        assert_eq!(common.get("name"), &s("Broadsword"));
+        attach_sockets(&mut common, &[Some("ruby".to_owned()), None]);
+        assert_eq!(common.get("sockets"), &Arr(vec![s("ruby"), Null]));
+        attach_enchantments(&mut common, &[(2.0, Some(25.0)), (10.0, None)]);
+        assert_eq!(common.get("enchantments").items().len(), 2);
+        assert_eq!(common.get("enchantments").at(1).get("param"), &Null);
+        // An empty enchantment list writes no field.
+        let mut bare = common_item(&GearSpec::lines_of(118.0, 0.0, "common", vec![])).unwrap();
+        attach_enchantments(&mut bare, &[]);
+        assert!(!bare.has("enchantments"));
+        // A loose piece never validates its lines: the same out-of-band line builds.
+        let loose = loose_item(&GearSpec::lines_of(
+            118.0,
+            0.0,
+            "rare",
+            vec![obj([("id", s("damage")), ("value", Num(999.0))])],
+        ))
+        .expect("a loose piece");
+        assert_eq!(loose.get("rarity"), &s("rare"));
+        // An unknown template still names no group.
+        assert!(matches!(
+            loose_item(&GearSpec::lines_of(999.0, 0.0, "common", vec![])),
+            Err(GearFault::UnknownTemplate(_))
+        ));
     }
 
     fn line(id: &str, param: Option<&str>, value: f64) -> Value {
