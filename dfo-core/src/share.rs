@@ -25,6 +25,7 @@ use crate::build::{
 use crate::scenario::{
     CoreRules, EncounterId, GameBuild, Hands, RefFoe, ScenarioSpec, Swing, TargetSpec, Trait,
 };
+use crate::share_tables::*;
 use crate::sidebar::Fact;
 
 /// The text prefix.
@@ -59,6 +60,10 @@ pub enum ShareFault {
     Table(&'static str, u32),
     /// Bytes remain after the build's last field.
     Trailing,
+    /// A varint is overlong or has a stray high bit.
+    BadVarint,
+    /// A text field is not valid UTF-8.
+    Utf8,
 }
 
 impl ShareFault {
@@ -77,112 +82,89 @@ impl ShareFault {
             ShareFault::Flags(flags) => format!("share code flags {flags:#04x} are not used by v1"),
             ShareFault::Table(table, index) => format!("{table} index {index} is out of range"),
             ShareFault::Trailing => "bytes remain after the build".to_owned(),
+            ShareFault::BadVarint => "a packed number is malformed".to_owned(),
+            ShareFault::Utf8 => "a text field is not valid UTF-8".to_owned(),
         }
     }
 }
 
 // ─── the frozen v1 tables ───────────────────────────────────────────
 
-fn frozen<T: 'static + Send + Sync>(
-    cell: &'static std::sync::OnceLock<Vec<T>>,
-    build: impl FnOnce() -> Vec<T>,
-) -> &'static [T] {
-    cell.get_or_init(build).as_slice()
-}
-
-/// The Firmament star keys, v1.
+/// The Firmament star keys, v1 (frozen).
 pub fn v1_nodes() -> &'static [&'static str] {
-    static CELL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    frozen(&CELL, || {
-        crate::generated::firmament::FIRM_NODES
-            .iter()
-            .map(|(key, _)| *key)
-            .collect()
-    })
+    V1_NODES
 }
 
-/// The affix kind names, v1.
+/// The affix kind names, v1 (frozen).
 pub fn v1_affixes() -> &'static [&'static str] {
-    crate::generated::loot_rarity::AFFIX_KIND_NAMES
+    V1_AFFIXES
 }
 
-/// Every gem id (grade-prefixed included), v1.
+/// Every gem id (grade-prefixed included), v1 (frozen).
 pub fn v1_gems() -> &'static [&'static str] {
-    crate::generated::gem_grades::ALL_GEM_IDS
+    V1_GEMS
 }
 
-/// The Legendary record ids, v1.
+/// The Legendary record ids, v1 (frozen).
 pub fn v1_legendaries() -> &'static [&'static str] {
-    static CELL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    frozen(&CELL, || {
-        crate::gear_profile::all_records()
-            .iter()
-            .map(|record| record.get("id").as_str().unwrap_or(""))
-            .collect()
-    })
+    V1_LEGENDARIES
 }
 
-/// The martial path keys, v1.
+/// The martial path keys, v1 (frozen).
 pub fn v1_paths() -> &'static [&'static str] {
-    static CELL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    frozen(&CELL, || {
-        crate::catalog::martial_paths()
-            .into_iter()
-            .map(|path| path.id)
-            .collect()
-    })
+    V1_PATHS
 }
 
-/// The boss trait keys, v1.
+/// The boss trait keys, v1 (frozen).
 pub fn v1_traits() -> &'static [&'static str] {
-    crate::generated::data::BOSS_TRAITS
+    V1_TRAITS
 }
 
-/// The encounter ids, v1.
+/// The encounter ids, v1 (frozen).
 pub fn v1_encounters() -> &'static [&'static str] {
-    &crate::encounters::ENCOUNTER_IDS
+    V1_ENCOUNTERS
 }
 
-/// The weapon imprint ids, v1.
+/// The weapon imprint ids, v1 (frozen).
 pub fn v1_imprints() -> &'static [&'static str] {
-    static CELL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    frozen(&CELL, || {
-        crate::imprints::weapon_imprints()
-            .iter()
-            .map(|record| record.get("id").as_str().unwrap_or(""))
-            .collect()
-    })
+    V1_IMPRINTS
 }
 
-/// The Firmament preset ids, v1.
+/// The Firmament preset ids, v1 (frozen).
 pub fn v1_presets() -> &'static [&'static str] {
-    static CELL: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    frozen(&CELL, || {
-        crate::catalog::presets()
-            .into_iter()
-            .map(|preset| &*Box::leak(preset.id.into_boxed_str()))
-            .collect()
-    })
+    V1_PRESETS
 }
 
 // ─── encode ────────────────────────────────────────────────────────
 
 /// Encode a build. Defined for any `Build`; an edit the wire refuses simply fails to [`decode`].
-pub fn encode(build: &Build) -> String {
+/// Encode a build. The build is canonicalized first ([`crate::build::canonical`]), so two builds the model
+/// cannot tell apart share one code, and this refuses anything [`decode`] would: a text over the cap, a
+/// count past its limit, or a payload over 4 KiB.
+pub fn encode(build: &Build) -> Result<String, ShareFault> {
+    let build = crate::build::canonical(build);
     let mut w = Writer::default();
-    write_build(&mut w, build);
+    write_build(&mut w, &build);
+    if let Some(fault) = w.fault {
+        return Err(fault);
+    }
     let mut body = Vec::with_capacity(w.bytes.len() + 6);
     body.push(VERSION);
     body.push(0); // flags
     body.extend_from_slice(&w.bytes);
+    if body.len() > MAX_BYTES {
+        return Err(ShareFault::TooLong);
+    }
     let crc = crc32(&body);
     body.extend_from_slice(&crc.to_le_bytes());
-    format!("{PREFIX}{}", base64_encode(&body))
+    Ok(format!("{PREFIX}{}", base64_encode(&body)))
 }
 
 #[derive(Default)]
 struct Writer {
     bytes: Vec<u8>,
+    /// The first refusal the build would hit on decode; further writes are harmless.
+    fault: Option<ShareFault>,
 }
 
 impl Writer {
@@ -234,12 +216,32 @@ impl Writer {
     }
 
     fn count(&mut self, count: usize) {
+        if count > MAX_BYTES {
+            self.refuse(ShareFault::Table("count", count as u32));
+        }
+        self.varint(count as u64);
+    }
+
+    /// A count the decoder caps at `max`; a larger one would be `Table` on the way back, so refuse it here.
+    fn count_max(&mut self, count: usize, max: usize, name: &'static str) {
+        if count > max {
+            self.refuse(ShareFault::Table(name, count as u32));
+        }
         self.varint(count as u64);
     }
 
     fn text(&mut self, text: &str) {
+        if text.len() > MAX_STRING {
+            self.refuse(ShareFault::Table("string", text.len() as u32));
+        }
         self.varint(text.len() as u64);
         self.bytes.extend_from_slice(text.as_bytes());
+    }
+
+    fn refuse(&mut self, fault: ShareFault) {
+        if self.fault.is_none() {
+            self.fault = Some(fault);
+        }
     }
 
     /// A catalogue id: its index plus one, or `0` and the raw string when the id is not in the table.
@@ -277,7 +279,7 @@ fn write_character(w: &mut Writer, c: &CharacterSpec) {
         Some(career) => {
             w.varint(1);
             w.text(&career.name);
-            w.count(career.fields.len());
+            w.count_max(career.fields.len(), 17, "career field");
             for (field, value) in &career.fields {
                 w.varint(career_field_index(*field) as u64);
                 w.num(*value);
@@ -292,7 +294,7 @@ fn write_character(w: &mut Writer, c: &CharacterSpec) {
         w.num(value);
     }
     w.boolean(c.master_skills);
-    w.count(c.mastered.len());
+    w.count_max(c.mastered.len(), 35, "mastered");
     for id in &c.mastered {
         w.varint(u64::from(*id));
     }
@@ -334,7 +336,7 @@ fn write_item(w: &mut Writer, item: &ItemSpec) {
         }
         None => w.varint(0),
     }
-    w.count(item.lines.len());
+    w.count_max(item.lines.len(), 16, "lines");
     for line in &item.lines {
         w.key(v1_affixes(), line.kind.as_str());
         match &line.param {
@@ -350,7 +352,7 @@ fn write_item(w: &mut Writer, item: &ItemSpec) {
         }
         w.num(line.value);
     }
-    w.count(item.sockets.len());
+    w.count_max(item.sockets.len(), 8, "sockets");
     for gem in &item.sockets {
         match gem {
             Some(gem) => {
@@ -360,12 +362,12 @@ fn write_item(w: &mut Writer, item: &ItemSpec) {
             None => w.varint(0),
         }
     }
-    w.count(item.enchantments.len());
+    w.count_max(item.enchantments.len(), 10, "enchantments");
     for enchantment in &item.enchantments {
         w.zigzag(i64::from(enchantment.kind));
         w.zigzag(i64::from(enchantment.param));
     }
-    w.count(item.imprints.len());
+    w.count_max(item.imprints.len(), 8, "imprints");
     for imprint in &item.imprints {
         w.key(v1_imprints(), imprint);
     }
@@ -402,7 +404,7 @@ fn write_firmament(w: &mut Writer, f: &FirmamentSpec) {
                 }
                 None => w.varint(0),
             }
-            w.count(tree.keys.len());
+            w.count_max(tree.keys.len(), v1_nodes().len(), "tree keys");
             for key in &tree.keys {
                 w.key(v1_nodes(), key);
             }
@@ -518,7 +520,7 @@ fn write_scenario(w: &mut Writer, s: &ScenarioSpec) {
 }
 
 fn write_traits(w: &mut Writer, traits: &[Trait]) {
-    w.count(traits.len());
+    w.count_max(traits.len(), v1_traits().len(), "traits");
     for trait_ in traits {
         w.key(v1_traits(), trait_.as_str());
     }
@@ -568,22 +570,20 @@ pub fn decode(code: &str) -> Result<Build, ShareFault> {
     if bytes.len() < 6 {
         return Err(ShareFault::Truncated);
     }
-    let (version, rest) = bytes.split_first().ok_or(ShareFault::Truncated)?;
+    // The CRC covers everything but itself, so it is checked before the version and flags: a damaged frame is
+    // `Checksum`, not a misleading `UnknownVersion`/`Flags` read out of a corrupt byte.
+    let (covered, crc_bytes) = bytes.split_at(bytes.len() - 4);
+    let expected = u32::from_le_bytes(crc_bytes.try_into().map_err(|_| ShareFault::Truncated)?);
+    if crc32(covered) != expected {
+        return Err(ShareFault::Checksum);
+    }
+    let (version, rest) = covered.split_first().ok_or(ShareFault::Truncated)?;
     if *version != VERSION {
         return Err(ShareFault::UnknownVersion(*version));
     }
-    let (flags, rest) = rest.split_first().ok_or(ShareFault::Truncated)?;
+    let (flags, payload) = rest.split_first().ok_or(ShareFault::Truncated)?;
     if *flags != 0 {
         return Err(ShareFault::Flags(*flags));
-    }
-    let (payload, crc_bytes) = rest.split_at(rest.len() - 4);
-    let expected = u32::from_le_bytes(crc_bytes.try_into().map_err(|_| ShareFault::Truncated)?);
-    let mut covered = Vec::with_capacity(payload.len() + 2);
-    covered.push(*version);
-    covered.push(*flags);
-    covered.extend_from_slice(payload);
-    if crc32(&covered) != expected {
-        return Err(ShareFault::Checksum);
     }
     let mut r = Reader {
         bytes: payload,
@@ -614,10 +614,19 @@ impl<'a> Reader<'a> {
         loop {
             let byte = self.byte()?;
             if shift >= 64 {
-                return Err(ShareFault::Truncated);
+                return Err(ShareFault::BadVarint);
+            }
+            // The ninth byte (shift 63) may carry only one value bit; a stray high bit there or a tenth byte
+            // would silently wrap, so both are refused.
+            if shift == 63 && byte & 0x7f > 1 {
+                return Err(ShareFault::BadVarint);
             }
             value |= u64::from(byte & 0x7f) << shift;
             if byte & 0x80 == 0 {
+                // A continuation byte that adds nothing (leading zero groups) is an overlong encoding.
+                if shift > 0 && byte == 0 {
+                    return Err(ShareFault::BadVarint);
+                }
                 return Ok(value);
             }
             shift += 7;
@@ -683,7 +692,7 @@ impl<'a> Reader<'a> {
             .get(self.at..self.at + len)
             .ok_or(ShareFault::Truncated)?;
         self.at += len;
-        String::from_utf8(slice.to_vec()).map_err(|_| ShareFault::Truncated)
+        String::from_utf8(slice.to_vec()).map_err(|_| ShareFault::Utf8)
     }
 
     fn key(
@@ -708,8 +717,15 @@ fn read_build(r: &mut Reader) -> Result<Build, ShareFault> {
     let name = r.text()?;
     let character = read_character(r)?;
     let mut gear = Gear::empty();
+    let mut last_slot: Option<u8> = None;
     for _ in 0..r.count()? {
         let slot = u8::try_from(r.varint()?).map_err(|_| ShareFault::Table("slot", 0))?;
+        // Slots travel in ascending order, one piece each: a duplicate or an out-of-order slot is not a build
+        // this encoder writes, so it is refused rather than silently collapsing in the map.
+        if last_slot.is_some_and(|last| slot <= last) {
+            return Err(ShareFault::Table("slot order", u32::from(slot)));
+        }
+        last_slot = Some(slot);
         gear.slots.insert(Slot(slot), read_item(r)?);
     }
     let firmament = read_firmament(r)?;
@@ -809,8 +825,8 @@ fn fact(value: Option<f64>) -> Fact {
 }
 
 fn read_item(r: &mut Reader) -> Result<ItemSpec, ShareFault> {
-    let template = r.varint()? as u16;
-    let material = r.varint()? as u16;
+    let template = u16::try_from(r.varint()?).map_err(|_| ShareFault::Table("template", 0))?;
+    let material = u16::try_from(r.varint()?).map_err(|_| ShareFault::Table("material", 0))?;
     let rarity = match r.varint()? {
         0 => Rarity::Common,
         1 => Rarity::Magic,
@@ -976,7 +992,7 @@ fn read_scenario(r: &mut Reader) -> Result<ScenarioSpec, ShareFault> {
             traits: read_traits(r)?,
             mobile: match r.varint()? {
                 0 => None,
-                1 => Some(r.varint()? as u16),
+                1 => Some(u16::try_from(r.varint()?).map_err(|_| ShareFault::Table("mobile", 0))?),
                 other => return Err(ShareFault::Table("mobile", other as u32)),
             },
         },
@@ -1088,6 +1104,10 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 fn base64_decode(text: &str) -> Result<Vec<u8>, ShareFault> {
+    // A base64url body is 0, 2 or 3 characters past a multiple of four; one leftover character cannot decode.
+    if text.len() % 4 == 1 {
+        return Err(ShareFault::Base64);
+    }
     let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
     let mut acc: u32 = 0;
     let mut bits = 0u32;

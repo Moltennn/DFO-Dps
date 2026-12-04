@@ -9,13 +9,12 @@ use dfo_core::build::{
 use dfo_core::edit::{
     apply_edit, compare_slot, star_deltas, what_if, Edit, EditFault, ScenarioEdit,
 };
-use dfo_core::evaluate::{compare, evaluate, Caveat, Evaluator, Options, Report};
-use dfo_core::firmament::build_ids;
+use dfo_core::evaluate::{compare, evaluate, Caveat, EvalOptions, Evaluator, Options, Report};
 use dfo_core::firmament_law::Tree;
 use dfo_core::forge::{preview_allocate, preview_equip_main_hand, Budget};
-use dfo_core::scenario::{Hands, ScenarioSpec};
+use dfo_core::scenario::{GameBuild, ScenarioSpec};
 use dfo_core::spells::Spellbook;
-use dfo_core::value::Value;
+use std::sync::Arc;
 
 fn theory_build() -> Build {
     let mut gear = Gear::empty();
@@ -45,11 +44,17 @@ fn options(book: &Spellbook) -> Options<'_> {
     }
 }
 
+fn eval_options() -> EvalOptions {
+    EvalOptions {
+        sidebar: false,
+        sampled: None,
+    }
+}
+
 fn fresh_evaluator(book: &Spellbook) -> Evaluator {
     Evaluator::new(book.clone())
 }
 
-/// A Longsword (118): a main-hand-eligible weapon whose wear leaves the long blade in place.
 fn longsword() -> ItemSpec {
     ItemSpec {
         condition: Some((100.0, 100.0)),
@@ -58,7 +63,6 @@ fn longsword() -> ItemSpec {
 }
 
 fn claymore() -> ItemSpec {
-    // A two-hander: wearing it takes both hands.
     ItemSpec {
         condition: Some((100.0, 100.0)),
         ..ItemSpec::minted(122, 9, Rarity::Common, vec![])
@@ -72,29 +76,96 @@ fn shield() -> ItemSpec {
     }
 }
 
+fn tree_build() -> Build {
+    let mut build = theory_build();
+    build.firmament.budget = Some(Budget::new(98.0, 0.0));
+    build.firmament.sky = dfo_core::build::Sky::Tree(Tree {
+        start: Some("sp.start".to_owned()),
+        keys: vec![],
+    });
+    build
+}
+
 #[test]
-fn what_if_equals_evaluate_of_apply_edit() {
+fn what_if_matches_evaluate_for_every_edit_arm() {
     let book = Spellbook::default();
-    let build = theory_build();
-    let edits = vec![
-        Edit::Stat(0, 120.0),
-        Edit::Skill(29, 220.0),
-        Edit::Level(40.0),
-        Edit::Path(Some("blademaster".to_owned())),
-        Edit::Equip(Slot::right_hand(), longsword()),
-        Edit::Scenario(ScenarioEdit::HealthShare(0.5)),
-        Edit::Scenario(ScenarioEdit::Hands(Hands::Main)),
-        Edit::GameBuild(dfo_core::scenario::GameBuild::B14512),
+    // One base per arm, plus the edit. Every arm appears exactly once.
+    let mut with_line = theory_build();
+    with_line.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec::minted(118, 9, Rarity::Rare, vec![]),
+    );
+    let mut with_renown = tree_build();
+    with_renown.character.renown = Some(20.0);
+    with_renown.firmament.sky = dfo_core::build::Sky::Tree(Tree {
+        start: Some("sp.start".to_owned()),
+        keys: vec!["mg.bt".to_owned()],
+    });
+
+    let cases: Vec<(Build, Edit)> = vec![
+        (theory_build(), Edit::Stat(0, 120.0)),
+        (theory_build(), Edit::Skill(29, 220.0)),
+        (theory_build(), Edit::Level(40.0)),
+        (theory_build(), Edit::Race(dfo_core::build::RaceId(5))),
+        (theory_build(), Edit::Path(Some("blademaster".to_owned()))),
+        (theory_build(), Edit::Equip(Slot::right_hand(), longsword())),
+        (theory_build(), Edit::Unequip(Slot::right_hand())),
+        (
+            with_line,
+            Edit::Line(
+                Slot::right_hand(),
+                0,
+                Some(Line {
+                    kind: AffixKind::Damage,
+                    param: None,
+                    value: 8.0,
+                }),
+            ),
+        ),
+        (
+            theory_build(),
+            Edit::Socket(Slot::right_hand(), 0, Some("ruby".to_owned())),
+        ),
+        (tree_build(), Edit::Allocate("mg.bt".to_owned())),
+        (with_renown, Edit::Refund("mg.bt".to_owned())),
+        (
+            theory_build(),
+            Edit::Tree(Tree {
+                start: Some("sp.start".to_owned()),
+                keys: vec!["mg.bt".to_owned()],
+            }),
+        ),
+        (theory_build(), Edit::Scenario(ScenarioEdit::Pierce(3.0))),
+        (theory_build(), Edit::GameBuild(GameBuild::B14512)),
+        (
+            theory_build(),
+            Edit::Batch(vec![Edit::Level(40.0), Edit::Stat(0, 110.0)]),
+        ),
     ];
+    assert_eq!(cases.len(), 15, "one case per Edit variant");
+
     let mut ev = fresh_evaluator(&book);
-    for edit in &edits {
-        let (from_what_if, _) = what_if(&mut ev, &build, edit, &options(&book))
-            .unwrap_or_else(|e| panic!("{edit:?} does not price: {e:?}"));
-        let outcome = apply_edit(&build, edit).expect("the edit applies");
+    for (base, edit) in &cases {
+        let (report, delta) = what_if(&mut ev, base, edit, &eval_options())
+            .unwrap_or_else(|fault| panic!("{edit:?}: {fault:?}"));
+        let outcome = apply_edit(base, edit).expect("the edit applies");
         let direct = evaluate(&outcome.build, &options(&book)).expect("the edited build prices");
-        assert_eq!(from_what_if.headline.dps, direct.headline.dps, "{edit:?}");
-        assert_eq!(from_what_if.raw, direct.raw, "{edit:?}");
+        assert_eq!(report.headline.dps, direct.headline.dps, "{edit:?}");
+        assert_eq!(report.raw, direct.raw, "{edit:?}");
+        assert!(delta.is_some(), "{edit:?}");
     }
+}
+
+#[test]
+fn what_if_prices_the_edit_even_on_an_invalid_base() {
+    let book = Spellbook::default();
+    let mut invalid = theory_build();
+    invalid.character.level = 0.0; // validate refuses the base
+    let mut ev = fresh_evaluator(&book);
+    let (report, delta) = what_if(&mut ev, &invalid, &Edit::Level(45.0), &eval_options())
+        .expect("the edited build prices");
+    assert!(report.headline.dps > 0.0);
+    assert!(delta.is_none(), "an invalid base has no delta");
 }
 
 #[test]
@@ -115,20 +186,20 @@ fn compare_prices_a_delta_not_a_report() {
     let book = Spellbook::default();
     let mut ev = fresh_evaluator(&book);
     let base = theory_build();
-    let (_report, delta) = what_if(&mut ev, &base, &Edit::Stat(0, 130.0), &options(&book)).unwrap();
-    for row in &delta {
+    let (_report, delta) = what_if(&mut ev, &base, &Edit::Stat(0, 130.0), &eval_options()).unwrap();
+    for row in delta.as_ref().unwrap() {
         assert_eq!(row.abs, row.b - row.a);
-        if !(row.a == 0.0) {
+        if row.a != 0.0 {
             assert_eq!(row.pct, Some((row.b - row.a) / row.a * 100.0));
         }
     }
 }
 
-/// Review parity: a main-hand `Equip`'s displaced pieces equal `preview_equip_main_hand`'s, in the wear's order.
+/// Review parity: a main-hand `Equip`'s displaced pieces equal `preview_equip_main_hand`'s, in the wear's
+/// order, and every hand matches.
 #[test]
 fn main_hand_displacement_matches_the_forge_preview() {
     let mut base = theory_build();
-    // An off-hand long sword worn already.
     base.gear.slots.insert(Slot::left_hand(), longsword());
     let ch = dfo_core::build::to_character(&base).unwrap();
     for candidate in [longsword(), claymore()] {
@@ -136,26 +207,23 @@ fn main_hand_displacement_matches_the_forge_preview() {
         let preview = preview_equip_main_hand(&ch, &item_value).unwrap();
         let outcome =
             apply_edit(&base, &Edit::Equip(Slot::right_hand(), candidate.clone())).unwrap();
-        assert_eq!(
-            preview.displaced.len(),
-            outcome.displaced.len(),
-            "the wear takes off the same count: {:?} vs {:?}",
-            preview.displaced,
-            outcome.displaced
-        );
-        // Every piece the edit took off is one the preview took off: same template and material.
-        for (_, displaced) in &outcome.displaced {
-            assert!(
-                preview.displaced.iter().any(|value| {
-                    value.get("templateIndex").to_number() == f64::from(displaced.template)
-                        && value.get("material").to_number() == f64::from(displaced.material)
-                }),
-                "the preview does not displace {:?}",
-                displaced
+        // Same count, same order, same piece at each index.
+        assert_eq!(preview.displaced.len(), outcome.displaced.len());
+        for (i, (_, displaced)) in outcome.displaced.iter().enumerate() {
+            let want = &preview.displaced[i];
+            assert_eq!(
+                want.get("templateIndex").to_number(),
+                f64::from(displaced.template),
+                "displaced #{i} template"
+            );
+            assert_eq!(
+                want.get("material").to_number(),
+                f64::from(displaced.material),
+                "displaced #{i} material"
             );
         }
-        // The worn hands the preview leaves are exactly the edited build's hands.
-        let mut preview_hands: Vec<i64> = preview
+        // Every hand the preview leaves is the edited build's hand.
+        let mut preview_hands: Vec<(i64, i64)> = preview
             .character
             .get("worn")
             .items()
@@ -163,18 +231,23 @@ fn main_hand_displacement_matches_the_forge_preview() {
             .filter_map(|worn| {
                 let slot = worn.get("equipSlot").to_number();
                 (slot == 19.0 || slot == 21.0)
-                    .then_some(worn.get("templateIndex").to_number() as i64)
+                    .then_some((slot as i64, worn.get("templateIndex").to_number() as i64))
             })
             .collect();
-        let mut edited_hands: Vec<i64> = [Slot::right_hand(), Slot::left_hand()]
+        let mut edited_hands: Vec<(i64, i64)> = [Slot::right_hand(), Slot::left_hand()]
             .iter()
-            .filter_map(|slot| outcome.build.gear.slots.get(slot))
-            .map(|item| i64::from(item.template))
+            .filter_map(|slot| {
+                outcome
+                    .build
+                    .gear
+                    .slots
+                    .get(slot)
+                    .map(|item| (i64::from(slot.0), i64::from(item.template)))
+            })
             .collect();
         preview_hands.sort_unstable();
         edited_hands.sort_unstable();
         assert_eq!(preview_hands, edited_hands, "{candidate:?}");
-        // The main hand now holds the candidate.
         assert_eq!(
             outcome.build.gear.slots.get(&Slot::right_hand()),
             Some(&candidate)
@@ -185,7 +258,6 @@ fn main_hand_displacement_matches_the_forge_preview() {
 #[test]
 fn equip_a_two_hander_takes_the_off_hand() {
     let base = theory_build();
-    // Fill both hands first.
     let both = apply_edit(
         &base,
         &Edit::Batch(vec![
@@ -195,7 +267,6 @@ fn equip_a_two_hander_takes_the_off_hand() {
     )
     .unwrap();
     assert!(both.build.gear.slots.contains_key(&Slot::left_hand()));
-    // A two-hander in the main hand clears the off hand.
     let outcome = apply_edit(&both.build, &Edit::Equip(Slot::right_hand(), claymore())).unwrap();
     assert!(!outcome.build.gear.slots.contains_key(&Slot::left_hand()));
     assert_eq!(
@@ -210,14 +281,13 @@ fn equip_a_two_hander_takes_the_off_hand() {
 
 #[test]
 fn a_shield_cannot_be_worn_in_the_main_hand() {
-    let base = theory_build();
-    let fault = apply_edit(&base, &Edit::Equip(Slot::right_hand(), shield())).unwrap_err();
+    let fault =
+        apply_edit(&theory_build(), &Edit::Equip(Slot::right_hand(), shield())).unwrap_err();
     assert!(matches!(fault, EditFault::HandLaw(_)), "{fault:?}");
 }
 
 #[test]
 fn a_minted_piece_failing_the_strict_spec_is_refused_by_the_edit() {
-    // An Armor line of 999 is far out of the Rare band.
     let mut bad = ItemSpec::minted(
         118,
         9,
@@ -235,13 +305,7 @@ fn a_minted_piece_failing_the_strict_spec_is_refused_by_the_edit() {
 
 #[test]
 fn allocate_and_refund_use_the_forge_previews() {
-    let mut base = theory_build();
-    base.firmament.budget = Some(Budget::new(98.0, 0.0));
-    base.firmament.sky = dfo_core::build::Sky::Tree(Tree {
-        start: Some("sp.start".to_owned()),
-        keys: vec![],
-    });
-    // The first star the law lets join the start, found with the law itself.
+    let base = tree_build();
     let start_tree = Tree::from_value(&tree_value(&base));
     let key = dfo_core::generated::firmament::FIRM_NODES
         .iter()
@@ -265,38 +329,32 @@ fn allocate_and_refund_use_the_forge_previews() {
     }
 }
 
-fn tree_value(build: &Build) -> Value {
+fn tree_value(build: &Build) -> dfo_core::value::Value {
+    use dfo_core::value::Value;
     match &build.firmament.sky {
         dfo_core::build::Sky::Tree(tree) => {
-            let mut out = dfo_core::value::Value::Obj(vec![]);
+            let mut out = Value::Obj(vec![]);
             out.set(
                 "start",
                 tree.start
                     .as_deref()
-                    .map_or(dfo_core::value::Value::Null, |s| {
-                        dfo_core::value::Value::Str(s.to_owned())
-                    }),
+                    .map_or(Value::Null, |s| Value::Str(s.to_owned())),
             );
             out.set(
                 "keys",
-                dfo_core::value::Value::Arr(
-                    tree.keys
-                        .iter()
-                        .map(|k| dfo_core::value::Value::Str(k.clone()))
-                        .collect(),
-                ),
+                Value::Arr(tree.keys.iter().map(|k| Value::Str(k.clone())).collect()),
             );
             out
         }
-        _ => dfo_core::value::Value::Null,
+        _ => Value::Null,
     }
 }
 
 #[test]
 fn refund_uses_the_forge_preview() {
     use dfo_core::forge::preview_refund;
-    let mut base = theory_build();
-    base.firmament.budget = Some(Budget::new(98.0, 0.0));
+    let mut base = tree_build();
+    base.character.renown = Some(0.0);
     base.firmament.sky = dfo_core::build::Sky::Tree(Tree {
         start: Some("sp.start".to_owned()),
         keys: vec!["mg.bt".to_owned()],
@@ -308,6 +366,18 @@ fn refund_uses_the_forge_preview() {
         dfo_core::build::Sky::Tree(tree) => assert_eq!(*tree, preview.resulting_tree),
         _ => unreachable!(),
     }
+}
+
+#[test]
+fn refund_without_renown_is_refused() {
+    let mut base = tree_build();
+    base.character.renown = None;
+    base.firmament.sky = dfo_core::build::Sky::Tree(Tree {
+        start: Some("sp.start".to_owned()),
+        keys: vec!["mg.bt".to_owned()],
+    });
+    let fault = apply_edit(&base, &Edit::Refund("mg.bt".to_owned())).unwrap_err();
+    assert_eq!(fault, EditFault::RenownUnknown);
 }
 
 #[test]
@@ -385,46 +455,45 @@ fn compare_slot_answers_each_candidate_with_its_delta() {
         &base,
         Slot::right_hand(),
         &candidates,
-        &options(&book),
+        &eval_options(),
     );
     assert_eq!(rows.len(), 2);
     for (row, candidate) in rows.iter().zip(&candidates) {
         let row = row.as_ref().unwrap();
         assert_eq!(&row.item, candidate);
-        // The longsword's row differs from a claymore's.
         assert!(row.headline.dps > 0.0);
+        assert!(row.delta.is_some());
     }
 }
 
 #[test]
 fn star_deltas_covers_the_whole_sky() {
     let book = Spellbook::default();
-    let mut base = theory_build();
-    base.firmament.budget = Some(Budget::new(98.0, 0.0));
-    base.firmament.sky = dfo_core::build::Sky::Tree(Tree {
-        start: Some("sp.start".to_owned()),
-        keys: vec![],
-    });
+    let base = tree_build();
     let mut ev = fresh_evaluator(&book);
-    let deltas = star_deltas(&mut ev, &base, &options(&book));
+    let deltas = star_deltas(&mut ev, &base, &eval_options()).expect("the base prices");
     let node_count = dfo_core::generated::firmament::FIRM_NODES.len();
     assert_eq!(deltas.len(), node_count);
-    // A start is never allocatable, and its own sign is already chosen.
     let start = deltas.iter().find(|(k, _)| k == "sp.start").unwrap();
     assert!(start.1.is_err());
-    // At least one star next to the start is reachable and prices.
     assert!(deltas.iter().any(|(_, r)| r.is_ok()));
 }
 
 #[test]
-fn every_preset_id_is_a_firmament_preset() {
-    // A harmless wire to the generated preset table the star tests lean on.
-    for id in build_ids() {
-        assert!(id.as_str().is_some());
-    }
+fn star_deltas_does_not_evict_the_caller_memo() {
+    let book = Spellbook::default();
+    let base = tree_build();
+    let mut ev = fresh_evaluator(&book);
+    ev.evaluate(&base, &eval_options()).unwrap();
+    let cached_before = ev.cached_reports();
+    let _ = star_deltas(&mut ev, &base, &eval_options()).unwrap();
+    assert_eq!(
+        ev.cached_reports(),
+        cached_before,
+        "the scratch evaluator holds the ~500 star builds"
+    );
 }
 
-/// A `ScenarioEdit` replaces one field and leaves the rest.
 #[test]
 fn a_scenario_edit_replaces_one_field() {
     let base = theory_build();
@@ -443,7 +512,7 @@ fn edits_never_mutate_the_input() {
     let before = format!("{base:?}");
     let _ = apply_edit(&base, &Edit::Equip(Slot::right_hand(), longsword()));
     let _ = apply_edit(&base, &Edit::Scenario(ScenarioEdit::Pierce(3.0)));
-    let _ = apply_edit(&base, &Edit::Level(50.0));
+    let _ = apply_edit(&base, &Edit::Level(40.0));
     assert_eq!(format!("{base:?}"), before);
 }
 
@@ -454,23 +523,31 @@ fn the_caveats_still_ride_along() {
     assert!(report.caveats.contains(&Caveat::CareerUnknown));
 }
 
+#[test]
+fn what_if_returns_a_shared_report() {
+    let book = Spellbook::default();
+    let mut ev = fresh_evaluator(&book);
+    let (report, _delta) = what_if(
+        &mut ev,
+        &theory_build(),
+        &Edit::Level(40.0),
+        &eval_options(),
+    )
+    .unwrap();
+    let _: Arc<Report> = report;
+}
+
 /// Timings, ignored by default: `cargo test -p dfo-core --test edit -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn timing_bench_prints_star_deltas_and_compare_slot() {
     use std::time::Instant;
     let book = Spellbook::default();
-    let mut base = theory_build();
-    base.firmament.budget = Some(Budget::new(98.0, 0.0));
-    base.firmament.sky = dfo_core::build::Sky::Tree(Tree {
-        start: Some("sp.start".to_owned()),
-        keys: vec![],
-    });
+    let base = tree_build();
     let mut ev = fresh_evaluator(&book);
-    // Warm the tables.
-    let _ = star_deltas(&mut ev, &base, &options(&book));
+    let _ = star_deltas(&mut ev, &base, &eval_options());
     let started = Instant::now();
-    let deltas = star_deltas(&mut ev, &base, &options(&book));
+    let deltas = star_deltas(&mut ev, &base, &eval_options()).unwrap();
     let star_ms = started.elapsed().as_secs_f64() * 1000.0;
     let priced = deltas.iter().filter(|(_, r)| r.is_ok()).count();
     println!(
@@ -489,7 +566,7 @@ fn timing_bench_prints_star_deltas_and_compare_slot() {
         &theory_build(),
         Slot::right_hand(),
         &candidates,
-        &options(&book),
+        &eval_options(),
     );
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
     println!(

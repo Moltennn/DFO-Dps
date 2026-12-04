@@ -38,6 +38,22 @@ pub struct Options<'b> {
     pub sampled: Option<Sampled>,
 }
 
+/// The options an [`Evaluator`] call needs: the book is fixed at construction, so it is not here.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EvalOptions {
+    pub sidebar: bool,
+    pub sampled: Option<Sampled>,
+}
+
+impl From<&Options<'_>> for EvalOptions {
+    fn from(options: &Options<'_>) -> EvalOptions {
+        EvalOptions {
+            sidebar: options.sidebar,
+            sampled: options.sampled,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     Pct,
@@ -990,9 +1006,14 @@ impl Evaluator {
         }
     }
 
+    /// The book every price uses, for a caller that needs a scratch evaluator on the same book.
+    pub fn book(&self) -> &Spellbook {
+        &self.book
+    }
+
     /// Price a build, reusing the character when only the scenario moved and the report when nothing did.
     /// `options.book` is ignored in favour of the book the evaluator was built with.
-    pub fn evaluate(&mut self, build: &Build, options: &Options) -> Result<Arc<Report>, Fault> {
+    pub fn evaluate(&mut self, build: &Build, options: &EvalOptions) -> Result<Arc<Report>, Fault> {
         let opts = Options {
             book: &self.book,
             sidebar: options.sidebar,

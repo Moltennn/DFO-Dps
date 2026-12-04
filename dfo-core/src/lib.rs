@@ -51,6 +51,7 @@ pub mod round;
 pub mod save;
 pub mod scenario;
 pub mod share;
+mod share_tables;
 pub mod sidebar;
 pub mod simulate_fight;
 pub mod sockets;

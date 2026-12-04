@@ -267,6 +267,94 @@ fn common_pieces_refuse_lines_by_origin() {
     assert_eq!(issue.severity, dfo_core::build::Severity::Warning);
 }
 
+/// Review finding 0: an Imported Common keeps its own lines through `mint` (`loose_item` lays them), so the
+/// Minted-only `affixes: []` reset does not drop a game piece's affixes.
+#[test]
+fn an_imported_common_keeps_its_lines_through_mint() {
+    let line = Line {
+        kind: AffixKind::Damage,
+        param: None,
+        value: 5.0,
+    };
+    let mut imported = ItemSpec {
+        origin: Origin::Imported,
+        ..ItemSpec::minted(118, 0, Rarity::Common, vec![line])
+    };
+    imported.origin = Origin::Imported;
+    let minted = imported.mint().expect("an Imported Common mints leniently");
+    assert_eq!(
+        minted.get("affixes").items().len(),
+        1,
+        "the imported line survives mint"
+    );
+    assert_eq!(
+        minted.get("affixes").items()[0].get("value").to_number(),
+        5.0
+    );
+
+    // A Minted Common, by contrast, has an empty affixes list (and refuses the line).
+    let minted_common = ItemSpec::minted(118, 0, Rarity::Common, vec![]);
+    let minted_value = minted_common.mint().expect("a plain Minted Common mints");
+    assert!(minted_value.get("affixes").items().is_empty());
+}
+
+/// Review finding 9: `Hands::Main` with an off-hand piece is a hand-law conflict, and `Pair` reads the hand law,
+/// not a template id.
+#[test]
+fn the_main_hand_layout_refuses_an_off_hand_piece() {
+    let mut build = theory_build();
+    build.scenario.hands = Hands::Main;
+    build.gear.slots.insert(
+        Slot::left_hand(),
+        ItemSpec::minted(118, 9, Rarity::Common, vec![]),
+    );
+    assert!(
+        validate(&build).iter().any(|i| {
+            i.code == IssueCode::HandLawConflict
+                && i.path == dfo_core::build::FieldPath::Slot(Slot::left_hand())
+        }),
+        "a main-hand layout with an off-hand piece is refused"
+    );
+
+    // A shield in the off hand is fine for Dual beside a one-handed blade: the hand law lets it be held left.
+    let mut dual = theory_build();
+    dual.scenario.hands = Hands::Dual;
+    dual.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec::minted(118, 9, Rarity::Common, vec![]),
+    );
+    dual.gear.slots.insert(
+        Slot::left_hand(),
+        ItemSpec::minted(109, 0, Rarity::Common, vec![]),
+    );
+    assert!(dual
+        .gear
+        .slots
+        .get(&Slot::left_hand())
+        .is_some_and(|it| it.mint().is_ok()));
+    assert!(!validate(&dual)
+        .iter()
+        .any(|i| i.code == IssueCode::HandLawConflict));
+
+    // A Pair needs a Pistolet in each hand; a long sword in the main hand is refused.
+    let mut pair = theory_build();
+    pair.scenario.hands = Hands::Pair;
+    assert!(validate(&pair)
+        .iter()
+        .any(|i| i.code == IssueCode::HandLawConflict));
+    pair.gear.slots.insert(
+        Slot::right_hand(),
+        ItemSpec::minted(562, 0, Rarity::Common, vec![]),
+    );
+    pair.gear.slots.insert(
+        Slot::left_hand(),
+        ItemSpec::minted(562, 0, Rarity::Common, vec![]),
+    );
+    assert!(!validate(&pair)
+        .iter()
+        .any(|i| i.code == IssueCode::HandLawConflict));
+}
+
 /// A slot outside the 27-slot table is refused rather than silently accepted.
 #[test]
 fn a_slot_past_the_table_is_refused() {

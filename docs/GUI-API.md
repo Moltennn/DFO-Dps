@@ -136,7 +136,8 @@ build difference: `Report::model` carries the `dfo-core` version and the generat
 pub struct Evaluator { .. }
 impl Evaluator {
     pub fn new(book: Spellbook) -> Self;
-    pub fn evaluate(&mut self, b: &Build, o: &Options) -> Result<Arc<Report>, Fault>;
+    pub fn evaluate(&mut self, b: &Build, o: &EvalOptions) -> Result<Arc<Report>, Fault>;
+    pub fn book(&self) -> &Spellbook;
     pub fn clear(&mut self);
 }
 ```
@@ -151,33 +152,37 @@ slice) can reuse its shape.
 ## 3. Edits, what-ifs, compare (`dfo_core::edit`)
 
 An edit changes one part of a build, then prices the result through the same `Evaluator`. Nothing here adds a
-rule: gear and Firmament edits are the Forge's own previews.
+rule: gear and Firmament edits are the Forge's own previews. The `Evaluator` calls take [`EvalOptions`] (the
+book is fixed at construction), not the `Options` that [`evaluate`] needs.
 
 ```rust
-pub enum Edit { Stat(u8, f64), Skill(u8, f64), Level(f64), Race(RaceId), Path(Option<String>),
-                Equip(Slot, ItemSpec), Unequip(Slot), Line(Slot, u8, Option<Line>),
-                Socket(Slot, u8, Option<String>), Allocate(String), Refund(String), Tree(Tree),
-                Scenario(ScenarioEdit), GameBuild(GameBuild), Batch(Vec<Edit>) }
+pub struct EvalOptions { pub sidebar: bool, pub sampled: Option<Sampled> }
 pub fn apply_edit(b: &Build, e: &Edit) -> Result<EditOutcome, EditFault>; // { build, displaced }
-pub fn what_if(ev: &mut Evaluator, b: &Build, e: &Edit, o: &Options) -> Result<(Report, Delta), Fault>;
+pub fn what_if(ev: &mut Evaluator, b: &Build, e: &Edit, o: &EvalOptions)
+    -> Result<(Arc<Report>, Option<Delta>), Fault>;
 pub fn compare(a: &Report, b: &Report) -> Delta;
-pub fn compare_slot(ev: &mut Evaluator, b: &Build, slot: Slot, cands: &[ItemSpec], o: &Options)
+pub fn compare_slot(ev: &mut Evaluator, b: &Build, slot: Slot, cands: &[ItemSpec], o: &EvalOptions)
     -> Vec<Result<SlotRow, Fault>>;
-pub fn star_deltas(ev: &mut Evaluator, b: &Build, o: &Options) -> Vec<(String, Result<Delta, AllocateFault>)>;
+pub fn star_deltas(ev: &mut Evaluator, b: &Build, o: &EvalOptions)
+    -> Result<Vec<(String, Result<Delta, AllocateFault>)>, Fault>;
 ```
 
 - `apply_edit` is pure (the input is cloned) and a `Minted` piece is held to the strict spec it would be
   minted under. `Equip` is `gear::leavers_for` over the wear's own hand law, so a two-hander clears both hands,
   a shield is refused in the main hand, and a piece in the wrong hand is `EditFault::HandLaw`. `Allocate` and
   `Refund` are `forge::preview_allocate` / `preview_refund`, so their faults are the law's own
-  (`EditFault::Allocate`/`Refund`). `Line`/`Socket` edits append at the list's length and remove by index.
-- `what_if` == `evaluate(apply_edit(e))`, tested for every arm; the baseline is a memo hit when the GUI has
-  just shown that build. `compare(a, a)` is all zeros. `Delta` is a list of `DeltaRow { metric, a, b, abs, pct }`
+  (`EditFault::Allocate`/`Refund`); a `Refund` with an unknown Renown is `EditFault::RenownUnknown`, never a
+  zero. `Line`/`Socket` edits append at the list's length and remove by index.
+- `what_if` prices the EDITED build first, so an invalid base does not stop it; its delta is `None` when the
+  base itself faults (nothing to compare against), otherwise == `compare(base, evaluate(apply_edit(e)))`,
+  tested for all 15 arms. `compare(a, a)` is all zeros. `Delta` is a list of `DeltaRow { metric, a, b, abs, pct }`
   over the headline figures (dps, capped dps, per-swing, hit chance, damage min/max, swings a second); a zero
   baseline gives `pct: None`, never a divide-by-zero.
-- `compare_slot` prices each candidate against one base report and returns its headline, delta and the pieces
-  it would displace. `star_deltas` walks every star of the sky once, answering the law's refusal or the priced
-  delta; a star the law allows always prices.
+- `compare_slot` prices each candidate against one base report (its delta is `None` if the base faults) and
+  returns its headline, delta and the pieces it would displace. `star_deltas` walks every star of the sky once
+  on a scratch `Evaluator` (so the caller's memo is not evicted), returning the base's `Fault` in the outer
+  `Result` and each star's law refusal or priced delta within; a real model fault while pricing a star is
+  surfaced, not hidden as a refusal.
 
 ## 4. Catalogues (`dfo_core::catalog`)
 
@@ -191,18 +196,28 @@ build starts from; a build's Custom editor edits the typed `CareerField`s direct
 ## 5. The share code (`dfo_core::share`)
 
 ```rust
-pub fn encode(b: &Build) -> String;
+pub fn encode(b: &Build) -> Result<String, ShareFault>;
 pub fn decode(code: &str) -> Result<Build, ShareFault>;
 ```
 
 `DFO` + base64url (no pad) of `version:u8 | flags:u8 | payload | crc32:u32le`. Version 1; flag bit 0
-(deflate) is reserved and must be 0. The payload is a varint stream: integral numbers as zigzag varints,
-other numbers as a tag + eight exact bytes; catalogue ids as indices into the frozen v1 tables
-(`v1_nodes`/`v1_affixes`/`v1_gems`/`v1_legendaries`/`v1_paths`/`v1_traits`/`v1_encounters`/`v1_imprints`/
-`v1_presets`). `notes` (file-only) and `stash` never travel. Caps: 8 KiB of text and 4 KiB decoded are
-`TooLong`, checked before allocation. A data regeneration that changes a frozen table fails the table test and
-forces a v2, while this decoder keeps reading v1. The CRC catches paste damage, not tampering. Sizes: a theory
-build is ~250 characters and an all-fields build ~363; the design's 700-character hard target holds.
+(deflate) is reserved and must be 0.
+
+**The name travels; notes and the stash do not.** `Build::name` is the user's own label and is shared on
+purpose, so a pasted code arrives with the build's name. `notes` is a file-only scratchpad and `stash` is the
+file-only bag for item comparison, so neither is in the code. `encode` writes the canonical build
+(`build::canonical`), so `-0`, an unsorted `mastered` list and trailing empty sockets share one code, and it
+refuses whatever `decode` would (an over-256-byte text, a count past its limit, a payload over 4 KiB).
+
+The payload is a varint stream: integral numbers as zigzag varints, other numbers as a tag + eight exact bytes;
+catalogue ids as indices into the literal frozen v1 tables (`share_tables::{V1_NODES, V1_AFFIXES, V1_GEMS,
+V1_LEGENDARIES, V1_PATHS, V1_TRAITS, V1_ENCOUNTERS, V1_IMPRINTS, V1_PRESETS}`). The decoder is strict: it checks
+the CRC before the version and flags, refuses overlong varints, a duplicate or out-of-order slot, a text that
+is not UTF-8 (`ShareFault::Utf8`), and a body whose length is 1 mod 4. Caps: 8 KiB of text and 4 KiB decoded
+are `TooLong`, checked before allocation. A data regeneration that changes a live table fails
+`the_frozen_tables_equal_live` and forces a v2, while this decoder keeps reading the literal v1 tables. The CRC
+catches paste damage, not tampering. Sizes: a theory build is ~250 characters and an all-fields build ~363; the
+design's 700-character hard target holds.
 
 ## Decisions this layer follows
 

@@ -6,12 +6,13 @@
 //! GUI already uses, and [`compare`] is pure arithmetic over two [`Report`]s. No edit mutates its input.
 
 use crate::build::{Build, Fault, ItemSpec, Line, Slot};
-use crate::evaluate::{compare_priced, Delta, Evaluator, Options, Report};
+use crate::evaluate::{compare_priced, Delta, EvalOptions, Evaluator, Report};
 use crate::firmament_law::{Node, Tree, TreeFault};
 use crate::forge::{AllocateFault, Budget, RefundFault};
 use crate::forge_gear::GearFault;
 use crate::scenario::{CoreRules, GameBuild, Hands, ScenarioSpec, Swing, TargetSpec, Trait};
 use crate::value::Value::{Num, Obj, Str};
+use std::sync::Arc;
 
 /// One edit of a build. [`Edit::Batch`] applies its children in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +71,8 @@ pub enum EditFault {
     OutOfRange(&'static str, u8),
     /// An allocation or refund needs a known sky.
     NoSky,
+    /// A refund's silver depends on Renown; an unknown Renown cannot price it.
+    RenownUnknown,
     Allocate(AllocateFault),
     Refund(RefundFault),
     Tree(TreeFault),
@@ -82,6 +85,9 @@ impl EditFault {
             EditFault::HandLaw(why) => (*why).to_owned(),
             EditFault::OutOfRange(what, index) => format!("no {what} {index}"),
             EditFault::NoSky => "the Firmament is unknown: choose a sign first".to_owned(),
+            EditFault::RenownUnknown => {
+                "Renown is unknown, so a refund's silver cannot be priced".to_owned()
+            }
             EditFault::Allocate(fault) => fault.message(),
             EditFault::Refund(fault) => fault.message(),
             EditFault::Tree(fault) => fault.message(),
@@ -308,7 +314,8 @@ fn allocate(out: &mut EditOutcome, key: &str) -> Result<(), EditFault> {
 
 fn refund(out: &mut EditOutcome, key: &str) -> Result<(), EditFault> {
     let (tree, _) = known_tree(&out.build)?;
-    let renown = out.build.character.renown.unwrap_or(0.0);
+    // A refund costs silver by Renown; an unknown Renown is a caveat, never a zero.
+    let renown = out.build.character.renown.ok_or(EditFault::RenownUnknown)?;
     let preview = crate::forge::preview_refund(&tree, key, renown).map_err(EditFault::Refund)?;
     out.build.firmament.sky = crate::build::Sky::Tree(preview.resulting_tree);
     Ok(())
@@ -322,19 +329,25 @@ pub fn nodes() -> Vec<Node> {
         .collect()
 }
 
-/// Price `build`, apply `edit`, price that, and compare. The baseline is a memo hit when the GUI has already
-/// shown this build.
+/// Apply `edit`, price the edited build, and compare it to the base. The edited build is priced FIRST, so an
+/// invalid base does not stop the edit from being answered; the delta is `None` when the base itself faults
+/// (there is nothing to compare against). Both reports are memo hits when the GUI has already shown them.
 pub fn what_if(
     evaluator: &mut Evaluator,
     build: &Build,
     edit: &Edit,
-    options: &Options,
-) -> Result<(Report, Delta), Fault> {
-    let before = evaluator.evaluate(build, options)?;
+    options: &EvalOptions,
+) -> Result<(Arc<Report>, Option<Delta>), Fault> {
     let outcome = apply_edit(build, edit).map_err(Fault::Edit)?;
     let after = evaluator.evaluate(&outcome.build, options)?;
-    let delta = compare_priced(&before, &after);
-    Ok(((*after).clone(), delta))
+    let before = evaluator.evaluate(build, options);
+    let delta = match before {
+        Ok(before) => Some(compare_priced(&before, &after)),
+        // An invalid base has nothing to compare against: the edited build still prices.
+        Err(Fault::Invalid(_)) => None,
+        Err(fault) => return Err(fault),
+    };
+    Ok((after, delta))
 }
 
 /// The rows [`compare_slot`] answers for one candidate.
@@ -342,27 +355,20 @@ pub fn what_if(
 pub struct SlotRow {
     pub item: ItemSpec,
     pub headline: crate::evaluate::Headline,
-    pub delta: Delta,
+    pub delta: Option<Delta>,
     pub displaced: Vec<(Slot, ItemSpec)>,
 }
 
-/// Price every candidate in `slot`, each against the same base report.
+/// Price every candidate in `slot`, each against the same base report. A base that faults leaves every row
+/// priced but with `delta: None`.
 pub fn compare_slot(
     evaluator: &mut Evaluator,
     build: &Build,
     slot: Slot,
     candidates: &[ItemSpec],
-    options: &Options,
+    options: &EvalOptions,
 ) -> Vec<Result<SlotRow, Fault>> {
-    let base = match evaluator.evaluate(build, options) {
-        Ok(report) => report,
-        Err(fault) => {
-            return candidates
-                .iter()
-                .map(|_| Err(fault.clone()))
-                .collect::<Vec<_>>()
-        }
-    };
+    let base = evaluator.evaluate(build, options).ok();
     candidates
         .iter()
         .map(|item| {
@@ -372,40 +378,42 @@ pub fn compare_slot(
             Ok(SlotRow {
                 item: item.clone(),
                 headline: report.headline.clone(),
-                delta: compare_priced(&base, &report),
+                delta: base.as_ref().map(|base| compare_priced(base, &report)),
                 displaced: outcome.displaced,
             })
         })
         .collect()
 }
 
-/// What allocating each star of the sky would do, from the build's current tree. A star the law refuses is
-/// `Err` with that refusal; the base report is computed once.
+/// What allocating each star of the sky would do, from the build's current tree. The outer error is the price
+/// of the base build; a star the law refuses is `Err` with that refusal. It prices each star on a scratch
+/// [`Evaluator`], so the caller's memo is not evicted by ~500 one-off builds.
+pub type StarDeltas = Vec<(String, Result<Delta, AllocateFault>)>;
+
 pub fn star_deltas(
     evaluator: &mut Evaluator,
     build: &Build,
-    options: &Options,
-) -> Vec<(String, Result<Delta, AllocateFault>)> {
-    let base = match evaluator.evaluate(build, options) {
-        Ok(report) => report,
-        Err(_) => return Vec::new(),
-    };
-    crate::generated::firmament::FIRM_NODES
-        .iter()
-        .map(|(key, _)| {
-            let key = (*key).to_owned();
-            match apply_edit(build, &Edit::Allocate(key.clone())) {
-                Err(EditFault::Allocate(fault)) => (key, Err(fault)),
-                // An unknown sky is "no sign chosen"; the other edits cannot arise from an `Allocate`.
-                Err(_) => (key, Err(AllocateFault::NoStart)),
-                Ok(outcome) => match evaluator.evaluate(&outcome.build, options) {
-                    Ok(report) => (key, Ok(compare_priced(&base, &report))),
-                    // `preview_allocate` already proved the tree whole and within budget, so the priced build
-                    // cannot fault; if it ever does, the star reads as unreachable rather than as a wrong number.
-                    // shortcut: an unpriced allocation loses its delta, upgrade if `validate` grows a tree rule.
-                    Err(_) => (key, Err(AllocateFault::NotReachable)),
-                },
-            }
-        })
-        .collect()
+    options: &EvalOptions,
+) -> Result<StarDeltas, Fault> {
+    let base = evaluator.evaluate(build, options)?;
+    let mut scratch = Evaluator::new(evaluator.book().clone());
+    let mut out = Vec::with_capacity(crate::generated::firmament::FIRM_NODES.len());
+    for (key, _) in crate::generated::firmament::FIRM_NODES {
+        let key = (*key).to_owned();
+        let entry = match apply_edit(build, &Edit::Allocate(key.clone())) {
+            Err(EditFault::Allocate(fault)) => (key, Err(fault)),
+            // An unknown sky is "no sign chosen"; the other edits cannot arise from an `Allocate`.
+            Err(_) => (key, Err(AllocateFault::NoStart)),
+            Ok(outcome) => match scratch.evaluate(&outcome.build, options) {
+                Ok(report) => (key, Ok(compare_priced(&base, &report))),
+                // `preview_allocate` proved the tree whole and within budget, so the priced build cannot fault.
+                // If it ever does, that is a real model fault, not a star refusal: surface it.
+                Err(fault) => {
+                    return Err(fault);
+                }
+            },
+        };
+        out.push(entry);
+    }
+    Ok(out)
 }

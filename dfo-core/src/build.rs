@@ -463,9 +463,10 @@ impl ItemSpec {
             (Origin::Minted, Rarity::Common) => common_item(&self.gear_spec())?,
             (Origin::Minted, _) => build_item(&self.gear_spec())?,
         };
-        if self.rarity == Rarity::Common {
+        if self.origin == Origin::Minted && self.rarity == Rarity::Common {
             // The slot placeholder sits before `affixes`/`sockets`, which is where `theory_character`
-            // writes it; `mint_for_slot` replaces it in place.
+            // writes it; `mint_for_slot` replaces it in place. Only a Minted Common is rebuilt this way:
+            // an Imported Common keeps its own lines (`loose_item` already laid them).
             item.set("equipSlot", Null);
             item.set("affixes", Arr(Vec::new()));
         }
@@ -1120,44 +1121,88 @@ pub fn validate(b: &Build) -> Vec<Issue> {
         }
     }
     // The hand law across both hands, read from the same `item_hands_of` the wear uses: a two-hander in
-    // either hand leaves no room for the other, and a pair needs one pistol in the main hand.
+    // either hand leaves no room for the other, a dual build needs an off hand the law lets be held left,
+    // and a pair needs one pistol in the main hand (read from the hand record, not a template id).
     let right = b.gear.slots.get(&Slot::right_hand());
     let left = b.gear.slots.get(&Slot::left_hand());
     let hands = b.scenario.hands;
-    let two_handed = |item: Option<&ItemSpec>| {
-        item.map(|it| {
-            it.mint()
-                .map(|v| crate::gear::is_two_handed(&v, &crate::forge_gear::shipped_ctx()))
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
+    let ctx = crate::forge_gear::shipped_ctx();
+    let hand_record = |item: &ItemSpec| {
+        let group = crate::forge_gear::item_group(f64::from(item.template)).unwrap_or("Weapons");
+        let mut out = crate::value::Value::Obj(vec![]);
+        out.set("group", crate::value::Value::Str(group.to_owned()));
+        out.set(
+            "templateIndex",
+            crate::value::Value::Num(f64::from(item.template)),
+        );
+        out
     };
-    if hands == crate::scenario::Hands::Dual {
-        if (two_handed(right) && left.is_some()) || (two_handed(left) && right.is_some()) {
-            out.push(issue(
-                FieldPath::Slot(Slot::right_hand()),
-                Severity::Error,
-                IssueCode::HandLawConflict,
-                "a two-handed weapon leaves no off hand",
-            ));
+    let two_handed = |item: Option<&ItemSpec>| {
+        item.map(|it| crate::gear::is_two_handed(&hand_record(it), &ctx))
+            .unwrap_or(false)
+    };
+    let holds_off = |item: Option<&ItemSpec>| {
+        item.map(|it| crate::gear::can_hold_off_hand(&hand_record(it), &ctx))
+            .unwrap_or(false)
+    };
+    let holds_main = |item: Option<&ItemSpec>| {
+        item.map(|it| crate::gear::can_hold_main_hand(&hand_record(it), &ctx))
+            .unwrap_or(false)
+    };
+    match hands {
+        crate::scenario::Hands::Main => {
+            // The off hand is not priced: a piece there would make the card's wear a fiction.
+            if left.is_some() {
+                out.push(issue(
+                    FieldPath::Slot(Slot::left_hand()),
+                    Severity::Error,
+                    IssueCode::HandLawConflict,
+                    "a main-hand build prices one hand: remove the off-hand piece or choose Dual/Pair",
+                ));
+            }
         }
-    } else if hands == crate::scenario::Hands::Pair {
-        let is_pistol = right.is_some_and(|it| it.template == 562);
-        if !is_pistol {
-            out.push(issue(
-                FieldPath::Slot(Slot::right_hand()),
-                Severity::Error,
-                IssueCode::HandLawConflict,
-                "a paired build needs a Pistolet in the main hand",
-            ));
+        crate::scenario::Hands::Dual => {
+            if (two_handed(right) && left.is_some()) || (two_handed(left) && right.is_some()) {
+                out.push(issue(
+                    FieldPath::Slot(Slot::right_hand()),
+                    Severity::Error,
+                    IssueCode::HandLawConflict,
+                    "a two-handed weapon leaves no off hand",
+                ));
+            }
+            if left.is_some() && !holds_off(left) {
+                out.push(issue(
+                    FieldPath::Slot(Slot::left_hand()),
+                    Severity::Error,
+                    IssueCode::HandLawConflict,
+                    "that piece cannot be held in the off hand",
+                ));
+            }
         }
-        if two_handed(left) {
-            out.push(issue(
-                FieldPath::Slot(Slot::left_hand()),
-                Severity::Error,
-                IssueCode::HandLawConflict,
-                "a two-handed off hand cannot pair",
-            ));
+        crate::scenario::Hands::Pair => {
+            // A pair is one pistol in each hand: both must be the pistol the hand law lets either way.
+            let right_pistol = right.is_some_and(|it| {
+                it.template == crate::generated::item_facts::PISTOLET_TEMPLATE as u16
+            });
+            let left_pistol = left.is_some_and(|it| {
+                it.template == crate::generated::item_facts::PISTOLET_TEMPLATE as u16
+            });
+            if !right_pistol || !holds_main(right) {
+                out.push(issue(
+                    FieldPath::Slot(Slot::right_hand()),
+                    Severity::Error,
+                    IssueCode::HandLawConflict,
+                    "a paired build needs a Pistolet in the main hand",
+                ));
+            }
+            if !left_pistol || !holds_off(left) {
+                out.push(issue(
+                    FieldPath::Slot(Slot::left_hand()),
+                    Severity::Error,
+                    IssueCode::HandLawConflict,
+                    "a paired build needs a Pistolet in the off hand",
+                ));
+            }
         }
     }
     // Scenario numbers.
@@ -1379,22 +1424,47 @@ fn zero(value: f64) -> f64 {
     }
 }
 
-/// Normalize what the model cannot tell apart: `-0` becomes `0`, `mastered` is sorted, and a piece's
-/// trailing empty sockets are dropped. A canonical build prices identically to its input.
+/// Normalize what the model cannot tell apart: `-0` becomes `0` everywhere, `mastered` is sorted, and a
+/// piece's trailing empty sockets are dropped. A canonical build prices identically to its input, and
+/// [`crate::share::encode`] writes the canonical form so two equal builds share one code.
 pub fn canonical(b: &Build) -> Build {
     let mut out = b.clone();
-    out.character.level = zero(out.character.level);
-    for v in &mut out.character.stats {
+    let c = &mut out.character;
+    c.level = zero(c.level);
+    for v in &mut c.stats {
         *v = zero(*v);
     }
-    for v in &mut out.character.skills {
+    for v in &mut c.skills {
         *v = zero(*v);
     }
-    out.character.reflexes = zero(out.character.reflexes);
-    out.character.mastered.sort_unstable();
+    c.reflexes = zero(c.reflexes);
+    c.mastered.sort_unstable();
+    if let Some(career) = c.career.as_mut() {
+        for value in career.fields.values_mut() {
+            *value = zero(*value);
+        }
+    }
+    for fact in [
+        &mut c.vitals.max_health,
+        &mut c.vitals.max_magicka,
+        &mut c.vitals.health,
+        &mut c.vitals.magicka,
+        &mut c.vitals.spell_point_bitfield,
+        &mut c.vitals.hit_points_per_level,
+    ] {
+        if let crate::sidebar::Fact::Known(value) = fact {
+            *value = zero(*value);
+        }
+    }
+    if let Some(renown) = c.renown.as_mut() {
+        *renown = zero(*renown);
+    }
     for item in out.gear.slots.values_mut() {
         for line in &mut item.lines {
             line.value = zero(line.value);
+            if let Some(Param::Id(id)) = line.param.as_mut() {
+                *id = zero(*id);
+            }
         }
         while item.sockets.last().is_some_and(Option::is_none) {
             item.sockets.pop();
@@ -1404,7 +1474,58 @@ pub fn canonical(b: &Build) -> Build {
             *max = zero(*max);
         }
     }
+    if let Some(budget) = out.firmament.budget.as_mut() {
+        budget.stars = zero(budget.stars);
+        budget.craft = zero(budget.craft);
+    }
+    let s = &mut out.scenario;
+    for value in [
+        &mut s.health,
+        &mut s.stacks,
+        &mut s.health_share,
+        &mut s.attacker_health_share,
+        &mut s.backstab_uptime,
+        &mut s.potency_pct,
+        &mut s.pierce,
+    ] {
+        *value = zero(*value);
+    }
+    match &mut s.target {
+        crate::scenario::TargetSpec::Reference { level, .. } => normalize_opt(level),
+        crate::scenario::TargetSpec::Boss {
+            level,
+            health,
+            armor,
+            ..
+        } => {
+            *level = zero(*level);
+            *health = zero(*health);
+            *armor = zero(*armor);
+        }
+        crate::scenario::TargetSpec::Gate {
+            level,
+            players,
+            blow_x,
+            health,
+            ..
+        } => {
+            normalize_opt(level);
+            *players = zero(*players);
+            *blow_x = zero(*blow_x);
+            normalize_opt(health);
+        }
+        crate::scenario::TargetSpec::Encounter { level, players, .. } => {
+            normalize_opt(level);
+            *players = zero(*players);
+        }
+    }
     out
+}
+
+fn normalize_opt(value: &mut Option<f64>) {
+    if let Some(inner) = value.as_mut() {
+        *inner = zero(*inner);
+    }
 }
 
 // ─── to the Value world ─────────────────────────────────────────────

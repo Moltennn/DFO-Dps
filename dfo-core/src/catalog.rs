@@ -81,13 +81,13 @@ pub struct LegendaryEntry {
     pub name: &'static str,
 }
 
-/// One enchantment price row.
+/// One enchantment price row. `kind`/`param` are the typed `i16` pair an [`crate::build::Enchantment`] carries.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnchantmentEntry {
-    /// The type's name (`CastWhenUsed`, ...).
+    /// The type's display name (`Cast When Used`, ...).
     pub kind: &'static str,
-    pub kind_id: f64,
-    pub param: f64,
+    pub kind_id: i16,
+    pub param: i16,
     pub name: String,
     pub cost: f64,
 }
@@ -132,6 +132,27 @@ pub struct KeyedEntry {
     pub name: &'static str,
 }
 
+/// A race: its typed id and display name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RaceEntry {
+    pub id: crate::build::RaceId,
+    pub name: &'static str,
+}
+
+/// A skill: its typed id (0..=34) and display name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkillEntry {
+    pub id: u8,
+    pub name: &'static str,
+}
+
+/// An equip slot: its typed value and display name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotEntry {
+    pub slot: crate::build::Slot,
+    pub name: &'static str,
+}
+
 /// A target the scenario can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TargetEntry {
@@ -143,7 +164,6 @@ pub struct TargetEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Targets {
     pub reference: Vec<TargetEntry>,
-    pub bosses: Vec<TargetEntry>,
     pub gate: TargetEntry,
     pub encounters: Vec<TargetEntry>,
 }
@@ -191,7 +211,7 @@ pub fn items_for(slot: crate::build::Slot) -> Vec<TemplateEntry> {
     let mut out = Vec::new();
     if slot == crate::build::Slot::right_hand() || slot == crate::build::Slot::left_hand() {
         for (template, w) in WEAPONS {
-            if w.max <= 0.0 {
+            if w.name.is_empty() || w.max <= 0.0 {
                 continue;
             }
             let hands = hands_of(*template);
@@ -208,7 +228,8 @@ pub fn items_for(slot: crate::build::Slot) -> Vec<TemplateEntry> {
                 });
             }
         }
-        return out;
+        // The off hand also takes a shield: the armor table's `LeftHand` rows. The right hand's loop above has
+        // no `RightHand` armor row, so the armour pass below only adds anything for the left hand.
     }
     for (template, rule) in SLOT_RULES.armor {
         if rule.slot == name {
@@ -451,8 +472,8 @@ pub fn enchantments() -> Vec<EnchantmentEntry> {
         .iter()
         .map(|(kind, param, cost)| EnchantmentEntry {
             kind: enchantment_kind_name(*kind),
-            kind_id: *kind,
-            param: *param,
+            kind_id: *kind as i16,
+            param: *param as i16,
             name: enchantment_param_label(*kind, *param),
             cost: *cost,
         })
@@ -540,29 +561,15 @@ pub fn presets() -> Vec<PresetEntry> {
         .collect()
 }
 
-/// The eight races. The id is the numeric `RACE_NAMES` key as a string.
-pub fn races() -> Vec<KeyedEntry> {
+/// The eight races.
+pub fn races() -> Vec<RaceEntry> {
     RACE_NAMES
         .iter()
-        .map(|(id, name)| KeyedEntry {
-            id: race_id_str(*id),
+        .map(|(id, name)| RaceEntry {
+            id: crate::build::RaceId(*id as u8),
             name,
         })
         .collect()
-}
-
-fn race_id_str(id: i64) -> &'static str {
-    match id {
-        1 => "1",
-        2 => "2",
-        3 => "3",
-        4 => "4",
-        5 => "5",
-        6 => "6",
-        7 => "7",
-        8 => "8",
-        _ => "",
-    }
 }
 
 /// The fifteen martial paths.
@@ -591,25 +598,13 @@ pub fn martial_paths() -> Vec<KeyedEntry> {
     }
 }
 
-/// The 35 skills, in id order. The id is its numeric index as a string.
-pub fn skills() -> Vec<KeyedEntry> {
+/// The 35 skills, in id order.
+pub fn skills() -> Vec<SkillEntry> {
     SKILL_NAMES
         .iter()
         .enumerate()
-        .map(|(id, name)| KeyedEntry {
-            id: skill_id_str(id),
-            name,
-        })
+        .map(|(id, name)| SkillEntry { id: id as u8, name })
         .collect()
-}
-
-fn skill_id_str(id: usize) -> &'static str {
-    const IDS: [&str; 35] = [
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
-        "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
-        "32", "33", "34",
-    ];
-    IDS[id]
 }
 
 /// The boss traits, with their descriptions.
@@ -659,14 +654,8 @@ pub fn targets() -> Targets {
                 name: "Human reference foe",
             },
         ],
-        // The relay bosses are the CLI's boss presets; a bare boss takes its own body.
-        bosses: crate::generated::boss_traits::RELAY_BOSSES
-            .iter()
-            .map(|(id, boss)| TargetEntry {
-                id,
-                name: boss.name,
-            })
-            .collect(),
+        // A relay boss is a CLI `--boss` preset; no `TargetSpec` carries one, so the catalogue does not offer it.
+        // A bare boss is built from its own fields (`TargetSpec::Boss`).
         gate: TargetEntry {
             id: "gate",
             name: "The Gate",
@@ -690,11 +679,14 @@ pub fn game_builds() -> Vec<KeyedEntry> {
 }
 
 /// The 27 equip slots, in table order (the `None` slot is the table's sentinel, not offered).
-pub fn slots() -> Vec<KeyedEntry> {
+pub fn slots() -> Vec<SlotEntry> {
     EQUIP_SLOT_NAMES
         .iter()
         .filter(|(name, _)| *name != "None")
-        .map(|(name, _)| KeyedEntry { id: name, name })
+        .map(|(name, id)| SlotEntry {
+            slot: crate::build::Slot(*id as u8),
+            name,
+        })
         .collect()
 }
 
@@ -787,7 +779,100 @@ mod tests {
         assert_eq!(targets.reference.len(), 4);
         assert_eq!(targets.encounters.len(), 3);
         assert_eq!(slots().len(), 27);
+        // The slots carry their typed value, not just a name.
+        let right = slots().into_iter().find(|s| s.name == "RightHand").unwrap();
+        assert_eq!(right.slot, crate::build::Slot::right_hand());
         assert_eq!(game_builds().len(), 2);
+    }
+
+    #[test]
+    fn the_left_hand_offers_the_shields() {
+        let left = items_for(crate::build::Slot::left_hand());
+        for template in [109u16, 110, 111, 112] {
+            assert!(
+                left.iter().any(|entry| entry.template == template),
+                "shield {template} is not offered in the off hand"
+            );
+        }
+        // A shield is never offered in the main hand.
+        let right = items_for(crate::build::Slot::right_hand());
+        assert!(!right.iter().any(|entry| entry.template == 109));
+    }
+
+    #[test]
+    fn every_items_for_entry_mints() {
+        for slot in (0u8..=26).map(crate::build::Slot) {
+            for entry in items_for(slot) {
+                let item = default_item(entry.template);
+                assert!(
+                    item.mint().is_ok(),
+                    "slot {slot:?} offers template {} ({}) that does not mint",
+                    entry.template,
+                    entry.name
+                );
+            }
+        }
+    }
+
+    /// Review finding 7: every catalogue entry the editor offers validates when worn in its slot.
+    #[test]
+    fn every_items_for_entry_validates() {
+        use crate::build::{Build, CharacterSpec, FirmamentSpec, Gear, ItemSpec, Rarity, Severity};
+        use crate::scenario::{Hands, ScenarioSpec};
+        for slot in (0u8..=26).map(crate::build::Slot) {
+            for entry in items_for(slot) {
+                let mut gear = Gear::empty();
+                gear.slots.insert(
+                    slot,
+                    ItemSpec::minted(entry.template, 0, Rarity::Common, vec![]),
+                );
+                let mut scenario = ScenarioSpec::theory();
+                // A left-hand piece is priced as the off hand; an empty main hand keeps the hand law happy.
+                scenario.hands = if slot == crate::build::Slot::left_hand() {
+                    Hands::Dual
+                } else {
+                    Hands::Main
+                };
+                let build = Build {
+                    name: "catalogue".to_owned(),
+                    notes: String::new(),
+                    character: CharacterSpec::theory(),
+                    gear,
+                    firmament: FirmamentSpec::none(),
+                    scenario,
+                    stash: vec![],
+                };
+                let errors: Vec<_> = crate::build::validate(&build)
+                    .into_iter()
+                    .filter(|i| i.severity == Severity::Error)
+                    .collect();
+                assert!(
+                    errors.is_empty(),
+                    "slot {slot:?} offers template {} ({}) that does not validate: {errors:?}",
+                    entry.template,
+                    entry.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_typed_catalogues_name_their_ids() {
+        for race in races() {
+            assert!((1..=8).contains(&race.id.0), "{race:?}");
+            assert!(!race.name.is_empty());
+        }
+        for skill in skills() {
+            assert!(skill.id < 35);
+            assert!(!skill.name.is_empty());
+        }
+        // Enchantments carry the typed `i16` pair an `Enchantment` holds.
+        for entry in enchantments() {
+            let _ = crate::build::Enchantment {
+                kind: entry.kind_id,
+                param: entry.param,
+            };
+        }
     }
 
     #[test]

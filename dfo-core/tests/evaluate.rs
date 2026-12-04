@@ -7,7 +7,7 @@ use dfo_core::build::{
     to_character, to_scenario, Build, CharacterSpec, Enchantment, FirmamentSpec, Gear, ItemSpec,
     Rarity, Slot,
 };
-use dfo_core::evaluate::{evaluate, Caveat, Evaluator, Fault, Options};
+use dfo_core::evaluate::{evaluate, Caveat, EvalOptions, Evaluator, Fault, Options};
 use dfo_core::scenario::ScenarioSpec;
 use dfo_core::spells::Spellbook;
 use std::sync::Arc;
@@ -35,6 +35,13 @@ fn theory_build() -> Build {
 fn options(book: &Spellbook) -> Options<'_> {
     Options {
         book,
+        sidebar: true,
+        sampled: None,
+    }
+}
+
+fn eval_options() -> EvalOptions {
+    EvalOptions {
         sidebar: true,
         sampled: None,
     }
@@ -114,8 +121,8 @@ fn a_memo_hit_returns_the_same_arc() {
     let book = Spellbook::default();
     let build = theory_build();
     let mut ev = evaluator(&book);
-    let first = ev.evaluate(&build, &options(&book)).expect("prices");
-    let second = ev.evaluate(&build, &options(&book)).expect("prices");
+    let first = ev.evaluate(&build, &eval_options()).expect("prices");
+    let second = ev.evaluate(&build, &eval_options()).expect("prices");
     assert!(Arc::ptr_eq(&first, &second), "a memo hit is the same Arc");
 }
 
@@ -124,10 +131,10 @@ fn a_scenario_edit_reuses_the_character() {
     let book = Spellbook::default();
     let build = theory_build();
     let mut ev = evaluator(&book);
-    ev.evaluate(&build, &options(&book)).unwrap();
+    ev.evaluate(&build, &eval_options()).unwrap();
     let mut moved = build.clone();
     moved.scenario.health_share = 0.5;
-    ev.evaluate(&moved, &options(&book)).unwrap();
+    ev.evaluate(&moved, &eval_options()).unwrap();
     assert!(ev.has_character(&moved), "the character key is unchanged");
     assert_eq!(ev.cached_reports(), 2);
 }
@@ -150,8 +157,8 @@ fn enchantment_params_and_materials_above_a_byte_do_not_collide() {
     let mut b = a.clone();
     b.gear.slots.get_mut(&Slot(18)).unwrap().enchantments[0].param = 266;
     let mut ev = evaluator(&book);
-    let ra = ev.evaluate(&a, &options(&book)).expect("a prices");
-    let rb = ev.evaluate(&b, &options(&book)).expect("b prices");
+    let ra = ev.evaluate(&a, &eval_options()).expect("a prices");
+    let rb = ev.evaluate(&b, &eval_options()).expect("b prices");
     assert!(!Arc::ptr_eq(&ra, &rb), "two params past 255 are distinct");
 
     // Two imported pieces whose material differs only in the high byte (0 vs 256).
@@ -167,8 +174,8 @@ fn enchantment_params_and_materials_above_a_byte_do_not_collide() {
     let mut b = a.clone();
     b.gear.slots.get_mut(&Slot(18)).unwrap().material = 256;
     let mut ev = evaluator(&book);
-    let _ = ev.evaluate(&a, &options(&book)).unwrap();
-    let _ = ev.evaluate(&b, &options(&book)).unwrap();
+    let _ = ev.evaluate(&a, &eval_options()).unwrap();
+    let _ = ev.evaluate(&b, &eval_options()).unwrap();
     assert_eq!(ev.cached_reports(), 2, "two materials are distinct keys");
 }
 
@@ -181,20 +188,20 @@ fn a_real_core_fault_through_evaluate_clears_the_memo() {
     let book = Spellbook::default();
     let build = theory_build();
     let mut ev = evaluator(&book);
-    ev.evaluate(&build, &options(&book)).unwrap();
+    ev.evaluate(&build, &eval_options()).unwrap();
     assert!(ev.cached_reports() > 0, "the good build is cached");
     // A scenario-moved build has a novel evaluation key, so the price runs rather than a memo hit.
     let mut moved = build.clone();
     moved.scenario.health_share = 0.5;
     dfo_core::evaluate::arm_core_fault_for_test();
-    let fault = ev.evaluate(&moved, &options(&book)).unwrap_err();
+    let fault = ev.evaluate(&moved, &eval_options()).unwrap_err();
     assert!(
         matches!(fault, Fault::Core(_)),
         "the armed fault is the core's RangeError: {fault:?}"
     );
     assert_eq!(ev.cached_reports(), 0, "a Core fault clears the memo");
     // The memo works again after the fault.
-    ev.evaluate(&build, &options(&book)).unwrap();
+    ev.evaluate(&build, &eval_options()).unwrap();
     assert_eq!(ev.cached_reports(), 1);
 }
 
@@ -204,7 +211,7 @@ fn an_invalid_build_is_a_fault() {
     let mut build = theory_build();
     build.character.level = 0.0;
     let mut ev = evaluator(&book);
-    let fault = ev.evaluate(&build, &options(&book)).unwrap_err();
+    let fault = ev.evaluate(&build, &eval_options()).unwrap_err();
     assert!(matches!(fault, Fault::Invalid(_)));
     assert_eq!(ev.cached_reports(), 0);
 }
@@ -217,8 +224,8 @@ fn timing_bench_prints_p50_and_p95() {
     use std::time::Instant;
     let book = Spellbook::default();
     let build = theory_build();
-    let opts = options(&book);
-    let _ = evaluate(&build, &opts).unwrap();
+    let opts = eval_options();
+    let _ = evaluate(&build, &options(&book)).unwrap();
     let mut cold = Vec::new();
     for _ in 0..200 {
         let mut ev = evaluator(&book);
