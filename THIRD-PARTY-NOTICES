@@ -14,10 +14,12 @@ edge of a registry crate as linked. `serde` and `serde_core` are linked:
 `dfo-forge` uses `serde` directly for the save reader's node cap.
 
 `serde_derive` and the macro tooling it would run
-(`proc-macro2`, `quote`, `syn`, `unicode-ident`) are recorded in the lock but
-never compiled: `serde_core` names `serde_derive` only under `cfg(any())`, a
-condition that is never true, to keep the two versions in step, and serde's
-own `derive` feature is off. They stay listed because the lock names them.
+(`proc-macro2`, `quote`, `syn`, `unicode-ident`) are recorded in the lock.
+`serde_derive` is compiled for the `dfo-buildfile` library (its `derive`
+feature turns it on) but is not linked into the `dfo-forge` binary: the binary
+does not depend on `dfo-buildfile`, and `serde_core` names `serde_derive` only
+under `cfg(any())` for the runtime crate. They stay listed because the lock
+names them and the notices cover the whole workspace build.
 
 `flate2` and the crates it pulls in are
 dev-dependencies of `dfo-core` and `dfo-forge` and a dependency of the `xtask`

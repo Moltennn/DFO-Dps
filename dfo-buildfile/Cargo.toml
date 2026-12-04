@@ -1,0 +1,17 @@
+[package]
+# The package is the crate; the library is `dfo_buildfile`.
+name = "dfo-buildfile"
+version = "0.1.0"
+edition = "2021"
+# `slice::as_chunks` (dfo-core's SPELLS.STD reader) is the workspace's newest std call: 1.88.
+rust-version = "1.88"
+description = "DFO Forge build file: the versioned JSON document a GUI opens and saves"
+license = "MIT"
+publish = false
+
+[dependencies]
+dfo-core = { path = "../dfo-core" }
+# Both are already in the lock via `dfo-forge`; `derive` turns on `serde_derive`, already locked (see
+# THIRD-PARTY-NOTICES for what that changes about the linked closure).
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip", "preserve_order"] }

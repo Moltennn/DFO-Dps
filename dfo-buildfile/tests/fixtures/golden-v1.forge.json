@@ -1,0 +1,146 @@
+{
+  "format": "dfo-forge-build",
+  "version": 1,
+  "build": {
+    "name": "Golden theory",
+    "notes": "kept in the file",
+    "character": {
+      "level": 45,
+      "race": 4,
+      "gender": "male",
+      "career": null,
+      "stats": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "skills": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        200,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        200,
+        100,
+        100,
+        100,
+        100,
+        200
+      ],
+      "masterSkills": true,
+      "mastered": [
+        19,
+        29,
+        34
+      ],
+      "martialPath": null,
+      "online": true,
+      "reflexes": 2,
+      "vitals": {
+        "maxHealth": 700,
+        "maxMagicka": null,
+        "health": 700,
+        "magicka": null,
+        "spellPointBitfield": null,
+        "hitPointsPerLevel": null
+      },
+      "renown": null
+    },
+    "gear": [
+      {
+        "slot": 19,
+        "item": {
+          "template": 123,
+          "material": 9,
+          "rarity": "common",
+          "record": null,
+          "lines": [],
+          "sockets": [],
+          "enchantments": [],
+          "imprints": [],
+          "condition": [
+            100,
+            100
+          ],
+          "name": null,
+          "origin": "minted"
+        }
+      }
+    ],
+    "firmament": {
+      "sky": null,
+      "preset": "longblade",
+      "budget": null
+    },
+    "scenario": {
+      "target": {
+        "kind": "reference",
+        "preset": "tough",
+        "level": null
+      },
+      "core": "overhaul",
+      "gameBuild": "14631",
+      "rri": true,
+      "traits": [],
+      "health": 0,
+      "swing": "random",
+      "critDamage": true,
+      "passiveOn": true,
+      "stacks": 5,
+      "rhythm": false,
+      "unaware": false,
+      "firstBlow": false,
+      "healthShare": 1,
+      "attackerHealthShare": 1,
+      "backstabUptime": 0,
+      "hands": "main",
+      "bowSpam": false,
+      "potencyPct": 0,
+      "pierce": 0
+    },
+    "stash": [
+      {
+        "template": 118,
+        "material": 9,
+        "rarity": "common",
+        "record": null,
+        "lines": [],
+        "sockets": [],
+        "enchantments": [],
+        "imprints": [],
+        "condition": null,
+        "name": null,
+        "origin": "minted"
+      }
+    ]
+  }
+}

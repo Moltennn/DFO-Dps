@@ -6,6 +6,7 @@
 //! golden vectors written by `tools/rust-vectors.mjs` (at `last-js`), replayed from the committed
 //! sample in the repository's `tests/frozen/`.
 
+pub mod adapters;
 pub mod allowance;
 pub mod analyze;
 pub mod blow_outcomes;
@@ -33,6 +34,7 @@ pub mod gear;
 pub mod gear_lines;
 pub mod gear_profile;
 pub mod generated;
+pub mod import;
 pub mod imprints;
 pub mod loadout_shortlist;
 pub mod loot;

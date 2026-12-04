@@ -1,17 +1,19 @@
 # Architecture
 
-DFO Forge is two Rust crates and a tooling crate:
+DFO Forge is three Rust crates and a tooling crate:
 
 | Crate | Role |
 |---|---|
 | `dfo-core` | The rules: pure functions and small state machines, plain data in and numbers out. No file I/O, no clock, no ambient randomness. |
+| `dfo-buildfile` | The build file: a versioned JSON document (`serde`/`serde_json`) the GUI opens and saves. Kept out of `dfo-core` so the rules stay std-only. |
 | `dfo-forge` | The `dfo-forge` binary: argument parsing, save and spellbook reading, formatting, HTML pages and exit codes. Every number comes from `dfo-core`. |
 | `xtask` | `cargo xtask`: the gate, the docs tier, the snapshot recorder, the generated-table lock, the frozen-manifest tools, the dist pin check and the mutation tool. |
 
 `Cargo.toml` at the root is the workspace; `Cargo.lock` is committed, so
 `cargo install --locked --path dfo-forge` is reproducible. `dfo-core` has no
 dependencies beyond std; `dfo-forge` uses `serde_json` and `serde` (the node
-cap in `js_json` is a `serde` visitor). `flate2` is a dev-dependency of both
+cap in `js_json` is a `serde` visitor), and `dfo-buildfile` uses `serde` with
+`derive` and `serde_json`. `flate2` is a dev-dependency of both
 crates, whose tests read the gzipped sample and snapshots, and `xtask` uses
 `flate2`, `serde_json` and `libc`. Neither `flate2` nor `libc` is linked into
 the binary; [`THIRD-PARTY-NOTICES`](../THIRD-PARTY-NOTICES) lists what is.

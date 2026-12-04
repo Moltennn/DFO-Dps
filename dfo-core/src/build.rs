@@ -776,6 +776,8 @@ fn ratio(code: IssueCode, key: &'static str, value: f64, out: &mut Vec<Issue>) {
 /// power cap), because no game-minted piece carries more.
 const MAX_HEALTH: f64 = 1_000_000_000.0;
 const MAX_PLAYERS: f64 = 1_000.0;
+/// The Firmament's stars are 98 combat + craft; a purse past this is not a real tree budget.
+const MAX_PURSE: f64 = 1_000.0;
 const MAX_BLOW_X: f64 = 1_000.0;
 const MAX_POTENCY_PCT: f64 = 1_000.0;
 const MAX_PIERCE: f64 = 1_000.0;
@@ -887,19 +889,30 @@ pub fn validate(b: &Build) -> Vec<Issue> {
         }
     }
     // A budget can only be judged when it is known.
+    if let Some(budget) = b.firmament.budget {
+        // A budget is a purse of whole stars, and both purses must be real numbers.
+        for (key, value) in [
+            ("firmament.budget.stars", budget.stars),
+            ("firmament.budget.craft", budget.craft),
+        ] {
+            bounded(&FieldPath::Scenario(key), value, 0.0, MAX_PURSE, &mut out);
+        }
+    }
     if let (Sky::Tree(tree), Some(budget)) = (&b.firmament.sky, b.firmament.budget) {
-        if let Some(fault) = tree_fault_of(tree, budget) {
-            out.push(issue(
-                FieldPath::Tree,
-                Severity::Error,
-                IssueCode::TreeFault,
-                match fault {
-                    TreeFault::Key => "the tree has a key the sky has not",
-                    TreeFault::Start => "the tree has no sign the sky has",
-                    TreeFault::Path => "a star is not joined to the sign",
-                    TreeFault::Points => "the tree costs more than the purses hold",
-                },
-            ));
+        if budget.stars.is_finite() && budget.craft.is_finite() {
+            if let Some(fault) = tree_fault_of(tree, budget) {
+                out.push(issue(
+                    FieldPath::Tree,
+                    Severity::Error,
+                    IssueCode::TreeFault,
+                    match fault {
+                        TreeFault::Key => "the tree has a key the sky has not",
+                        TreeFault::Start => "the tree has no sign the sky has",
+                        TreeFault::Path => "a star is not joined to the sign",
+                        TreeFault::Points => "the tree costs more than the purses hold",
+                    },
+                ));
+            }
         }
     }
     if b.firmament.sky == Sky::Unknown {
@@ -978,7 +991,14 @@ pub fn validate(b: &Build) -> Vec<Issue> {
                 ));
             }
             if let Some(Param::Id(id)) = &line.param {
-                if !id.is_finite() || *id < 0.0 || *id > 34.0 {
+                if !id.is_finite() {
+                    out.push(issue(
+                        FieldPath::Line(*slot, i as u8),
+                        Severity::Error,
+                        IssueCode::NonFinite,
+                        "a skill param must be finite",
+                    ));
+                } else if *id < 0.0 || *id > 34.0 {
                     out.push(issue(
                         FieldPath::Line(*slot, i as u8),
                         Severity::Error,

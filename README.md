@@ -180,6 +180,8 @@ output defaults. Pages default to `dfo-dps-report.html`, `weapons.html`,
 - [`docs/SOURCES.md`](docs/SOURCES.md): the upstream pin, provenance and how
   citations resolve.
 - [`docs/FORGE-API.md`](docs/FORGE-API.md): the GUI-facing `dfo-core` API.
+- [`docs/GUI-API.md`](docs/GUI-API.md): the build model, evaluation, edits, catalogues, share code,
+  build file and save import the iced GUI uses, and the new `dfo-buildfile` crate.
 - [`docs/WAIVERS.md`](docs/WAIVERS.md) and [`docs/BUILD-14631.md`](docs/BUILD-14631.md):
   recorded waivers and the 0.1.14631 build drift.
 - [`CHANGELOG-MECHANICS.md`](CHANGELOG-MECHANICS.md): every change to a

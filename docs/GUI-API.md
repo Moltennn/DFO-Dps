@@ -1,10 +1,10 @@
-# The GUI API: builds, evaluation and the report so far
+# The GUI API: builds, evaluation and the report
 
-`dfo_core::build`, `dfo_core::scenario`, `dfo_core::evaluate`, `dfo_core::edit`, `dfo_core::catalog` and
-`dfo_core::share` are the typed layer a GUI (the iced app) uses over the existing rules. This page covers what
-is implemented today (slices 1–6 of the plan in `/tmp/opencode/forge/gui-api-design.md`); the design's
-remaining slices are not here yet. The Forge's manual Firmament and gear editing is documented separately in
-[`FORGE-API.md`](FORGE-API.md).
+`dfo_core::build`, `dfo_core::scenario`, `dfo_core::evaluate`, `dfo_core::edit`, `dfo_core::catalog`,
+`dfo_core::share`, `dfo_core::import` and `dfo_core::adapters`, plus the `dfo_buildfile` crate, are the typed
+layer a GUI (the iced app) uses over the existing rules. This page covers slices 1–10 of the plan in
+`/tmp/opencode/forge/gui-api-design.md` (the optional CLI hooks of slice 11 are not implemented). The Forge's
+manual Firmament and gear editing is documented separately in [`FORGE-API.md`](FORGE-API.md).
 
 Everything prices through the same `analyze` the CLI uses. These modules add typed data, validation, one
 normalization path for the character, a memo, edits, catalogues and a share code; they add no rules and change
@@ -219,6 +219,64 @@ are `TooLong`, checked before allocation. A data regeneration that changes a liv
 catches paste damage, not tampering. Sizes: a theory build is ~250 characters and an all-fields build ~363; the
 design's 700-character hard target holds.
 
+## 6. The build file (`dfo_buildfile`, a separate crate)
+
+```rust
+pub fn write_build(b: &Build) -> String;
+pub fn read_build(text: &str) -> Result<Build, FileFault>;
+pub enum FileFault { NotJson, WrongFormat, TooLarge, NewerVersion { found, supported }, UnsupportedVersion(u32),
+                     Schema(String, String), Invalid(Vec<Issue>) }
+```
+
+The document is `{ "format": "dfo-forge-build", "version": 1, "build": { .. } }`, written pretty with 2-space
+indent, LF, a trailing newline, and integral numbers without `.0` (a `num` serializer prints `45`, not `45.0`).
+Keys follow struct declaration order; unknown fields are refused; a file over 1 MiB is `TooLarge`; the version
+is checked before the body, and a newer file is `NewerVersion` (never guessed). `write_build` canonicalizes
+first, so `read_build` then `write_build` is byte-identical. Only `v0 → v1` exists in tests, to prove the
+migration chain runs; the released reader accepts `1..=BUILD_VERSION` and always writes the latest. This crate
+is the only place `serde` runs on a build; `dfo-core` stays std-only.
+
+## 7. Import from a save (`dfo_core::import`)
+
+```rust
+pub struct ImportOpts { pub online: bool, pub martial_path: Option<String>, pub stash: bool }
+pub fn import_save(save: &Value, opts: &ImportOpts) -> Result<Imported, ImportFault>;
+pub struct Imported { pub build: Build, pub report: ImportReport }
+pub struct ImportReport { pub dropped: Vec<String>, pub warnings: Vec<String>, pub pieces: usize }
+```
+
+The import is read-only and one-way. It calls `save::character_from_save` (the CLI's own normalization), lifts
+each worn record into an `ItemSpec` with `origin: Imported`, and drops the document. **Parity is the
+acceptance test:** `to_character(import(save))` equals `character_from_save(save)` on the model-read fields,
+for the fixture shapes (offline `items[].equipSlot` and live `equipSlots`). A piece the strict builder would
+refuse still imports and prices, with a warning. `ImportReport::dropped` names what the build cannot carry:
+active effects (the build prices the permanent character, Q3), spells, the unworn bag unless `stash`, the
+carried `_mods` (re-folded from gear), item fields no battle reads, slot/file metadata, the Firmament when the
+save has no allocation (`Sky::Unknown`), Renown, and the game build (set to the default). The hand layout
+follows what is worn: an off hand prices as `Hands::Dual`, else `Hands::Main`.
+
+## 8. Sidebar in the report
+
+`evaluate` already fills `Report.sidebar` from the build's typed vitals (`sidebar::vitals`,
+`firmament_layer`, `armor_display`); `tests/report_sidebar.rs` proves the report's `SidebarBlock` reproduces the
+`sidebar` module's own composition, and that `spell_points_from_career` answers `Unknown` for an unknown
+Spell-Points bitfield (never a zero).
+
+## 9. Background adapters (`dfo_core::adapters`)
+
+```rust
+marginals(&Build, &Spellbook) -> Result<Value, Fault>;
+rank_weapons(&Build, top: f64, &Spellbook) -> Result<Value, Fault>;
+rank_all(&Build, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
+plan_enchants_with(&Build, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
+legal_gear(&Build, template: u16, &Value, &mut maxprofile::Profiles) -> Result<Value, Fault>;
+shortlist_loadouts(&Build, &ShortlistOpts, &Spellbook) -> Result<Value, Fault>;
+```
+
+Each mints the build's character and scenario (`Prepared::new`, which validates first), then calls the existing
+planner, so a build equal to the CLI's character yields the CLI's numbers (`tests/adapters.rs` compares the
+Value bytes). These are the SLOW tier: the design puts them behind an explicit "Run", never on the edit path.
+
 ## Decisions this layer follows
 
 The owner's answers from the design's open questions are in force: `career: Option<CareerRecord>` defaults to
@@ -229,6 +287,5 @@ refused (Q7); an unknown figure is a caveat, never a zero (Q8); sampled runs use
 
 ## What is not here yet
 
-Slices 7–10 of the plan: the build file (`dfo-buildfile`), import from a save, the sidebar inside the report,
-the background planners, and the CLI hooks. `Sampled` is reserved in `Options` but no sampled metric is priced
-by this layer.
+The optional slice 11 CLI hooks (`--build-file` / `--share-code` on `dfo-forge build`). `Sampled` is reserved
+in `Options` but no sampled metric is priced by this layer.
